@@ -461,6 +461,16 @@ button.blk:hover{filter:brightness(.97)}
 .att-x svg{width:14px;height:14px}
 .fillmsg{margin:0;font-size:.85rem;color:var(--ink-2);display:flex;gap:8px;align-items:flex-start}
 .fillmsg.err{color:var(--warn)}
+.fill-list{display:grid;gap:6px}
+.fill-h{font-size:.8rem;font-weight:600;color:var(--muted)}
+.fill-row{display:flex;gap:10px;align-items:flex-start;text-align:left;border:1px solid var(--line);border-radius:6px;background:var(--panel);padding:8px 10px;font:inherit;color:var(--ink);cursor:pointer}
+.fill-row .mono{font-family:var(--f-mono);font-size:.78rem;color:var(--ink-2);min-width:88px;padding-top:2px}
+.fill-row b{display:block;font-size:.88rem}
+.fill-row .note{display:block;font-size:.78rem}
+.fill-row.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.fill-row.done{opacity:.55;cursor:default}
+.target{display:grid;gap:4px;border:1px solid var(--accent);border-radius:var(--r);padding:10px;background:var(--accent-soft)}
+.target .note:empty{display:none}
 .fillmsg .spin{width:15px;height:15px;border:2px solid var(--line-2);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;flex:none;margin-top:2px}
 @keyframes spin{to{transform:rotate(360deg)}}
 .or{display:flex;align-items:center;gap:10px;font-family:var(--f-mono);font-size:.68rem;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
@@ -1808,7 +1818,10 @@ function readSchedule(){
     var rows=(r&&r.slots)||[];
     IMPROWS=rows.filter(function(x){return /^\d{2}:\d{2}$/.test(x.start||"")&&/^\d{2}:\d{2}$/.test(x.end||"")&&(x.day||/^\d{4}-\d{2}-\d{2}$/.test(x.date||""))}).map(function(x){return {person:p,kind:kind,day:x.date?null:+x.day,date:x.date||null,start:x.start,end:x.end,label:String(x.label||"").slice(0,60),place:String(x.place||"").replace(/\s+\S*(\.\.\.|…)\s*$/,"").replace(/(\.\.\.|…)\s*$/,"").slice(0,80),note:String(x.note||"").slice(0,80)}});
     msg.className="fillmsg";msg.textContent=IMPROWS.length?"Found "+IMPROWS.length+" "+(kind==="work"?"shifts":"slots")+". Untick any that are wrong, then save.":"Couldn’t find any slots. Try a sharper photo, or add them by hand.";
-    var has=S.timetable.some(function(s){return s.person===p&&s.kind===kind&&!s.date});
+    /* only offer to replace the weekly timetable when what was read IS a weekly timetable;
+       a one-off dated item (a party, a trip) must never wipe the weekly lessons */
+    var weeklyIn=IMPROWS.some(function(x){return !x.date});
+    var has=weeklyIn&&S.timetable.some(function(s){return s.person===p&&s.kind===kind&&!s.date});
     var noun=kind==="work"?"shifts":"slots";
     document.getElementById("i-rows").innerHTML=IMPROWS.length?'<div class="imp-list">'+IMPROWS.map(function(x,i){return '<label class="imp-row"><input type="checkbox" checked data-imp="'+i+'"><div><b>'+esc(x.date?fDay.format(parseLocal(x.date)):DOWN[x.day])+' · '+esc(x.start)+'–'+esc(x.end)+'</b><span>'+esc(x.label)+(x.place?' · '+esc(x.place):'')+(x.note?' · '+esc(x.note):'')+'</span></div></label>'}).join("")+'</div>'+
       (has?'<label class="check"><input type="checkbox" id="i-replace" checked>Replace '+esc(PEOPLE[p].name)+'’s current weekly '+esc(TTKIND[kind].toLowerCase())+' slots</label>':'')+
@@ -1821,7 +1834,7 @@ function saveImport(){
   var keep=IMPROWS.filter(function(x,i){var c=drawerRoot.querySelector('[data-imp="'+i+'"]');return c&&c.checked});
   if(!keep.length){toast("Nothing selected");return}
   var rp=document.getElementById("i-replace"),p=keep[0].person,kind=keep[0].kind,ps=[];
-  if(rp&&rp.checked)S.timetable.filter(function(s){return s.person===p&&s.kind===kind&&!s.date}).forEach(function(s){ps.push(S.db.doc("timetable/"+s.id).delete())});
+  if(rp&&rp.checked&&keep.some(function(x){return !x.date}))S.timetable.filter(function(s){return s.person===p&&s.kind===kind&&!s.date}).forEach(function(s){ps.push(S.db.doc("timetable/"+s.id).delete())});
   /* dated shifts: the new roster replaces whatever was stored for those same dates */
   var dates={};keep.forEach(function(x){if(x.date)dates[x.date]=1});
   S.timetable.filter(function(s){return s.person===p&&s.kind===kind&&s.date&&dates[s.date]}).forEach(function(s){ps.push(S.db.doc("timetable/"+s.id).delete())});
@@ -1884,7 +1897,7 @@ function openEvent(id,refresh){
     b+='<p class="note" style="margin:0">This is '+esc(e.team||'one team')+'’s match day from the league schedule. '+esc(KIDS[e.kid]?KIDS[e.kid].name:'She')+' only plays if her SportAdmin call-up names this day; the board confirms it automatically when that call-up arrives.</p>';
     if(ov.length) b+='<div class="alert">'+ICON.warn+'<div><b>Possible clash.</b> If she plays this one, it overlaps '+ov.map(function(o){return '<button data-open="'+esc(o.id)+'">'+esc(o.title)+'</button> ('+hm(o._s)+')'}).join(", ")+'.</div></div>';
   }
-  b+='<dl class="detail">'+row("When",esc(when))+row("Meet (samling)",e.meet?'<span class="mono">'+esc(e.meet)+'</span>':'')+row("Where",esc(e.place||''))+row("Club",(e.club?'<button class="linkish" data-act="club-open" data-id="'+esc(e.club)+'">'+esc(clubName(e.club))+'</button>':''))+
+  b+='<dl class="detail">'+row("When",esc(when))+row("Meet (samling)",e.meet?'<span class="mono">'+esc(e.meet)+'</span>':'')+row("Where",e.place?'<a href="'+mapsUrl(e.place)+'" target="_blank" rel="noopener">'+esc(e.place)+'</a>':'')+row("Club",(e.club?'<button class="linkish" data-act="club-open" data-id="'+esc(e.club)+'">'+esc(clubName(e.club))+'</button>':''))+
     row("Reply by",e.rsvpBy?esc(fDay.format(parseLocal(e.rsvpBy)))+(hasTime(e.rsvpBy)?' '+hm(parseLocal(e.rsvpBy)):'')+(parseLocal(e.rsvpBy)<now?' <span class="tag">passed</span>':''):'')+
     row("Team",e.team?esc(e.team)+(e.series?' · '+esc(e.series):''):'')+
     row("Notes",e.notes?esc(e.notes):'')+'</dl>';
@@ -1903,6 +1916,8 @@ function openEvent(id,refresh){
   }
   var btns='';
   if(e.rsvpUrl) btns+='<a class="btn primary" href="'+esc(e.rsvpUrl)+'" target="_blank" rel="noopener">Answer the club</a>';
+  if(e.place) btns+='<a class="btn" href="'+mapsUrl(e.place)+'" target="_blank" rel="noopener">Directions</a>';
+  if(e.infoUrl) btns+='<a class="btn" href="'+esc(e.infoUrl)+'" target="_blank" rel="noopener">'+esc(e.infoLabel||'More info')+'</a>';
   if(e.sourceUrl) btns+='<a class="btn" href="'+esc(e.sourceUrl)+'" target="_blank" rel="noopener">Open email</a>';
   if(btns) b+='<div class="toolbar">'+btns+'</div>';
   if(e.status!=="cancelled"&&e.attend!=="not"){
@@ -1992,7 +2007,7 @@ function addPending(files){
   renderPend();
 }
 function openAdd(date,editId){
-  drawerEventId=null;drawerBreaks=false;PEND=[];
+  drawerEventId=null;drawerBreaks=false;PEND=[];FILL=null;
   var ex=editId?S.events.find(function(x){return x.id===editId}):null;
   var d=ex?String(ex.start).slice(0,10):(date||ymd(new Date()));
   var tm=ex&&hasTime(ex.start)?String(ex.start).slice(11,16):"";
@@ -2006,7 +2021,7 @@ function openAdd(date,editId){
       (S.sample?'<textarea id="a-paste" rows="4" maxlength="8000" placeholder="Paste the message here…" aria-label="Message text"></textarea>':'')+
       '<div class="att-row">'+(S.assets?'<label class="btn" for="a-file">'+ICON.clip+'Screenshot or file</label><input id="a-file" type="file" multiple accept="image/*,application/pdf,text/plain" hidden>':S.sample?'<label class="btn" for="a-file">'+ICON.clip+'Screenshot</label><input id="a-file" type="file" multiple accept="image/*" hidden>':'')+
       (S.sample?'<button type="button" class="btn primary" id="a-fill" data-act="fill" disabled>'+ICON.spark+'Fill in for me</button>':'')+'</div>'+
-      '<div class="att-list" id="a-files"></div><p class="fillmsg" id="a-fillmsg" hidden></p></div>'+
+      '<div class="att-list" id="a-files"></div><p class="fillmsg" id="a-fillmsg" hidden></p><div class="fill-list" id="a-multi" hidden></div></div>'+
       '<div class="or">Details</div>';
   }
   b+='<label for="a-title">What<input id="a-title" required maxlength="120" placeholder="e.g. {{examples.party|curly}}" value="'+val("title")+'"></label>'+
@@ -2018,7 +2033,9 @@ function openAdd(date,editId){
     '<label for="a-place">Where<input id="a-place" maxlength="160" value="'+val("place")+'"></label>'+
     '<label for="a-rsvp">Reply by<input id="a-rsvp" type="date" value="'+esc(ex&&ex.rsvpBy?String(ex.rsvpBy).slice(0,10):"")+'"></label>'+
     '<label for="a-notes">Notes<textarea id="a-notes" rows="3" maxlength="800" placeholder="What to bring, gift, pickup time…">'+val("notes")+'</textarea></label>'+
+    '<label for="a-url">Link (match program, details page)<input id="a-url" type="url" maxlength="500" placeholder="https://…" value="'+val("infoUrl")+'"></label>'+
     '<label class="check"><input type="checkbox" id="a-opt"'+(ex&&ex.optional?' checked':'')+'>Optional</label>'+
+    (ex?'':'<div class="target" id="a-target-wrap" hidden><label for="a-target">Save to<select id="a-target"></select></label><span class="note" id="a-target-note"></span></div>')+
     '<p class="note" id="a-err" hidden></p>'+
     '<div class="toolbar"><button class="btn primary" type="submit" id="a-save">'+(ex?'Save changes':'Add to board')+'</button><button class="btn" type="button" data-act="close">Cancel</button></div>';
   if(!ex) b+='<p class="fwd">On your phone it can be quicker to forward the email or share the message to <code>'+esc(FORWARD)+'</code><button type="button" class="copy" data-copy="'+esc(FORWARD)+'">Copy</button>. The next sync (06:55 or 17:55) adds it to the board.</p>';
@@ -2027,6 +2044,78 @@ function openAdd(date,editId){
   var t=document.getElementById(ex?"a-title":(S.sample?"a-paste":"a-title"));if(t)t.focus();
 }
 function setField(id,v){var el=document.getElementById(id);if(el&&v!=null&&v!==""){el.value=v}}
+/* "Fill in from a message": a message can hold several events, and each one can either become a new
+   event or update one already on the board (FILL.items[i].target = that event's id, "" = new). */
+var FILL=null;
+var FILL_KEYS=["title","kid","kind","date","start","end","meet","place","club","rsvpBy","notes","url"];
+function normItem(r){
+  r=r&&typeof r==="object"?r:{};
+  var hm_=function(x){return /^\d{2}:\d{2}$/.test(x||"")?x:""},dt=function(x){return /^\d{4}-\d{2}-\d{2}$/.test(x||"")?x:""};
+  return {title:String(r.title||"").slice(0,120),kid:KIDS[r.kid]||r.kid==="both"?r.kid:"",kind:KINDS[r.kind]?r.kind:"",date:dt(r.date),start:hm_(r.start),end:hm_(r.end),meet:hm_(r.meet),
+    place:String(r.place||"").slice(0,160),club:r.club&&S.clubs.some(function(c){return c.id===r.club})?r.club:"",rsvpBy:dt(r.rsvpBy),
+    notes:(Array.isArray(r.notes)?r.notes.join("\n"):String(r.notes||"")).slice(0,800),url:/^https?:\/\//.test(r.url||"")?String(r.url).slice(0,500):"",target:"",saved:false};
+}
+function fillWords(t){return String(t||"").toLowerCase().replace(/[^a-z0-9åäöéü ]/g," ").split(/\s+/).filter(function(w){return w.length>3})}
+/* events already on the board that this item probably describes, best first */
+function fillCandidates(it){
+  if(!it.date)return [];
+  var d0=parseLocal(it.date),tw=fillWords(it.title);
+  return S.events.filter(function(e){
+    if(e.hidden||e.cancelsRoutine||e.overrideRoutine||!e.start)return false;
+    if(it.kid&&e.kid&&it.kid!==e.kid&&it.kid!=="both"&&e.kid!=="both")return false;
+    var days=Math.round((parseLocal(String(e.start).slice(0,10))-d0)/864e5);
+    return Math.abs(days)<=3;
+  }).map(function(e){
+    var days=Math.abs(Math.round((parseLocal(String(e.start).slice(0,10))-d0)/864e5));
+    var sc=(days===0?3:days===1?1:0)+(it.club&&e.club===it.club?2:0)+(it.kind&&e.kind===it.kind?1:0)+
+      (fillWords(e.title).some(function(w){return tw.indexOf(w)>=0})?1:0)+(it.place&&e.place&&fillWords(e.place).some(function(w){return fillWords(it.place).indexOf(w)>=0})?1:0);
+    return {e:e,score:sc};
+  }).filter(function(c){return c.score>=2}).sort(function(a,b){return b.score-a.score});
+}
+function fillLabel(e){var s=parseLocal(e.start);return e.title+" · "+fDay.format(s)+(hasTime(e.start)?" "+hm(s):"")}
+function setVal(id,v){var el=document.getElementById(id);if(el)el.value=v==null?"":v}
+/* put item i in the form; fields the message didn't give keep the target event's value */
+function loadItem(i){
+  if(!FILL||!FILL.items[i])return;FILL.cur=i;
+  var it=FILL.items[i],base=it.target?S.events.find(function(e){return e.id===it.target}):null;
+  var bs=base?String(base.start):"",be=base&&base.end?String(base.end):"";
+  var pick=function(k,bv){return it[k]||bv||""};
+  setVal("a-title",pick("title",base&&base.title));
+  setVal("a-kid",pick("kid",base&&base.kid)||"{{kid1.id}}");
+  setVal("a-kind",pick("kind",base&&base.kind)||"social");
+  setVal("a-date",pick("date",bs.slice(0,10)));
+  setVal("a-time",pick("start",hasTime(bs)?bs.slice(11,16):""));
+  setVal("a-end",pick("end",hasTime(be)?be.slice(11,16):""));
+  setVal("a-meet",pick("meet",base&&base.meet));
+  setVal("a-club",pick("club",base&&base.club));
+  setVal("a-place",pick("place",base&&base.place));
+  setVal("a-rsvp",pick("rsvpBy",base&&base.rsvpBy?String(base.rsvpBy).slice(0,10):""));
+  setVal("a-notes",pick("notes",base&&base.notes));
+  setVal("a-url",pick("url",base&&base.infoUrl));
+  var opt=document.getElementById("a-opt");if(opt)opt.checked=!!(base&&base.optional);
+  var wrap=document.getElementById("a-target-wrap"),sel=document.getElementById("a-target"),note=document.getElementById("a-target-note");
+  if(wrap&&sel){
+    var cands=it.cands||[];
+    if(it.target&&!cands.some(function(c){return c.e.id===it.target})){var te=S.events.find(function(e){return e.id===it.target});if(te)cands=[{e:te}].concat(cands)}
+    sel.innerHTML='<option value="">Add as a new event</option>'+cands.map(function(c){return '<option value="'+esc(c.e.id)+'"'+(c.e.id===it.target?' selected':'')+'>Update: '+esc(fillLabel(c.e))+'</option>'}).join("");
+    wrap.hidden=!cands.length;
+    note.textContent=it.target?"Only what you see here is changed; Going / Not going and attached files stay.":"";
+  }
+  var save=document.getElementById("a-save");if(save)save.textContent=it.target?"Update event":"Add to board";
+  renderFillList();
+}
+function renderFillList(){
+  var box=document.getElementById("a-multi");if(!box)return;
+  if(!FILL||FILL.items.length<2){box.hidden=true;box.innerHTML="";return}
+  var left=FILL.items.filter(function(x){return !x.saved}).length;
+  box.hidden=false;
+  box.innerHTML='<div class="fill-h">'+FILL.items.length+' events in this message</div>'+FILL.items.map(function(it,i){
+    var t=it.target?S.events.find(function(e){return e.id===it.target}):null;
+    var when=it.date?fDay.format(parseLocal(it.date))+(it.start?" "+it.start:""):"No date";
+    return '<button type="button" class="fill-row'+(i===FILL.cur?' on':'')+(it.saved?' done':'')+'" data-act="fill-pick" data-i="'+i+'"'+(it.saved?' disabled':'')+'>'+
+      '<span class="mono">'+esc(when)+'</span><span><b>'+esc(it.title||"Untitled")+'</b><span class="note">'+(it.saved?'Saved':t?'Updates “'+esc(t.title)+'”':'New event')+'</span></span></button>';
+  }).join("")+(left>1&&S.canWrite?'<button type="button" class="btn primary" data-act="fill-all">Save all '+left+'</button>':'');
+}
 function fillFromMessage(){
   var pa=document.getElementById("a-paste"),msg=document.getElementById("a-fillmsg"),btn=document.getElementById("a-fill");
   var txt=pa?pa.value.trim():"";
@@ -2034,36 +2123,34 @@ function fillFromMessage(){
   if(S.sampleImg){imgs=imgs.filter(function(f){return !S.sampleImg.mediaTypes||S.sampleImg.mediaTypes.indexOf(f.type)>=0}).slice(0,S.sampleImg.maxCount||4)}else imgs=[];
   if(!txt&&!imgs.length){msg.hidden=false;msg.className="fillmsg err";msg.textContent=PEND.length?"Claude can read pasted text and images, not PDFs. Paste the text, or fill in the form.":"Paste the message or add a screenshot first.";return}
   var now=new Date();
-  var prompt='You read a message a parent in {{board.home_area|js}} received about one of their kids\' activities (for example a birthday party invitation, a club message, a school or sports event). Today is '+fLong.format(now)+' '+now.getFullYear()+' ('+ymd(now)+').\n'+
+  var prompt='You read a message a parent in {{board.home_area|js}} received about their kids\' activities (for example a birthday party invitation, a club or coach message, a school or sports event). Today is '+fLong.format(now)+' '+now.getFullYear()+' ('+ymd(now)+').\n'+
     '{{board.fill_context|js}}\n'+
-    'Return ONLY a JSON object with exactly these keys:\n'+
-    '"title": short event name in English, e.g. "{{examples.party|js}}" (max 60 characters);\n'+
-    '"kid": "{{kid1.id}}", "{{kid2.id}}" or "both" (use "both" if it is unclear who is invited);\n'+
+    'The message may describe more than one event (e.g. two match days). Return ONLY a JSON object {"events":[...],"missing":""} with one entry per separate event (at most 6), each with exactly these keys:\n'+
+    '"title": short event name in English, e.g. "{{examples.party|js}}" (max 60 characters); for club matches or tournaments name the place, e.g. "Basketball tournament in <town>";\n'+
+    '"kid": "{{kid1.id}}", "{{kid2.id}}" or "both" (use "both" if it is unclear who it is for);\n'+
     '"kind": one of "social","match","tournament","training","team","meet","camp","other" (birthday parties and playdates are "social");\n'+
     '"date": "YYYY-MM-DD" or null (resolve weekday names and relative dates against today; if the year is missing use the next upcoming date);\n'+
-    '"start": "HH:MM" 24-hour or null; "end": "HH:MM" or null; "meet": drop-off time "HH:MM" if different from start, else null;\n'+
-    '"place": venue or address or null;\n'+
+    '"start": "HH:MM" 24-hour when the activity starts (first match), or null; "end": "HH:MM" or null; "meet": meeting / drop-off time "HH:MM" if earlier than start, else null;\n'+
+    '"place": venue and street address if given, or null;\n'+
     '"club": one of {{js.fill_club_ids}}: the club where that kid does the sport the message is about (a match or training in a sport the kid plays belongs to that club), or null if it is not about one of these clubs;\n'+
     '"rsvpBy": "YYYY-MM-DD" or null;\n'+
-    '"notes": up to three short lines in English with practical details (what to bring, gift, who to reply to and how, pickup), or "";\n'+
-    '"missing": one short sentence naming anything important you could not find, or "".\n\n'+
+    '"notes": up to three short lines in English with practical details (what to bring, who plays, rides, parking, driving time, who to reply to), or "";\n'+
+    '"url": a link in the message to a page about this event (match program, schedule, details), not a reply link, or null.\n'+
+    '"missing" (outside the list): one short sentence naming anything important you could not find, or "".\n\n'+
     'Message text:\n"""\n'+(txt||"(no text pasted; read the attached screenshot)")+'\n"""'+(imgs.length?'\n'+imgs.length+' attached image(s) are screenshots of the message or invitation.':'');
   btn.disabled=true;msg.hidden=false;msg.className="fillmsg";msg.innerHTML='<span class="spin" aria-hidden="true"></span><span>Reading the message…</span>';
   var opts={modelTier:"default"};if(imgs.length)opts.images=imgs;
   S.sample.json(prompt,opts).then(function(r){
     r=r&&typeof r==="object"?r:{};
-    setField("a-title",r.title);
-    if(r.kid&&KIDS[r.kid])setField("a-kid",r.kid);
-    if(r.kind&&KINDS[r.kind])setField("a-kind",r.kind);
-    if(/^\d{4}-\d{2}-\d{2}$/.test(r.date||""))setField("a-date",r.date);
-    if(/^\d{2}:\d{2}$/.test(r.start||""))setField("a-time",r.start);
-    if(/^\d{2}:\d{2}$/.test(r.end||""))setField("a-end",r.end);
-    if(/^\d{2}:\d{2}$/.test(r.meet||""))setField("a-meet",r.meet);
-    if(r.club&&S.clubs.some(function(c){return c.id===r.club}))setField("a-club",r.club);
-    setField("a-place",r.place);
-    if(/^\d{4}-\d{2}-\d{2}$/.test(r.rsvpBy||""))setField("a-rsvp",r.rsvpBy);
-    if(r.notes)setField("a-notes",Array.isArray(r.notes)?r.notes.join("\n"):String(r.notes));
-    msg.className="fillmsg";msg.textContent="Filled in. Check the details below, then save."+(r.missing?" Not found: "+r.missing:"");
+    var list=Array.isArray(r.events)?r.events:Array.isArray(r)?r:(r.title?[r]:[]);
+    var items=list.slice(0,6).map(normItem).filter(function(it){return it.title||it.date});
+    if(!items.length){msg.className="fillmsg err";msg.textContent="Couldn’t find an event in that. Fill in the form yourself.";btn.disabled=false;return}
+    items.forEach(function(it){it.cands=fillCandidates(it);var top=it.cands[0];if(top&&top.score>=4)it.target=top.e.id});
+    FILL={items:items,cur:0};
+    loadItem(0);
+    var upd=items.filter(function(x){return x.target}).length;
+    msg.className="fillmsg";
+    msg.textContent=(items.length>1?"Found "+items.length+" events. ":"Filled in. ")+(upd?(upd===items.length&&items.length===1?"It looks like an event already on the board, so saving updates it. ":upd+" of them update events already on the board. "):"")+"Check the details below, then save."+(r.missing?" Not found: "+r.missing:"");
     btn.disabled=false;
   },function(e){
     var c=e&&e.code,t={not_granted:"Claude wasn’t allowed to read it. Fill in the form yourself.",rate_limited:"Claude is busy right now. Try again in a minute.",image_rejected:"That image couldn’t be read. Try a smaller screenshot.",images_unavailable:"Screenshots can’t be read here. Paste the text instead.",cancelled:""}[c];
@@ -2165,37 +2252,81 @@ function delEvent(id){
   if(btn&&btn.dataset.confirm!=="1"){btn.dataset.confirm="1";btn.textContent="Tap again to delete";return}
   S.db.doc("events/"+id).delete().then(function(){closeDrawer();toast("Deleted")},writeFail);
 }
+/* form -> fields, so "Save all" can keep what was typed for the item on screen */
+function readForm(){
+  var v=function(id){var el=document.getElementById(id);return el?el.value.trim():""};
+  return {title:v("a-title"),kid:v("a-kid"),kind:v("a-kind"),date:v("a-date"),start:v("a-time"),end:v("a-end"),meet:v("a-meet"),club:v("a-club"),place:v("a-place"),rsvpBy:v("a-rsvp"),notes:v("a-notes"),url:v("a-url"),optional:!!(document.getElementById("a-opt")||{}).checked};
+}
+function eventDoc(f,base){
+  var doc={title:f.title,kid:f.kid||"both",kind:f.kind||"other",start:f.date+(f.start?"T"+f.start:""),place:f.place,notes:f.notes,club:f.club,optional:!!f.optional,updatedAt:new Date().toISOString()};
+  doc.end=f.end&&f.start?f.date+"T"+f.end:null;
+  doc.meet=f.meet||null;
+  doc.rsvpBy=f.rsvpBy||null;
+  doc.infoUrl=/^https?:\/\//.test(f.url||"")?f.url:null;
+  if(doc.infoUrl&&!(base&&base.infoLabel&&base.infoUrl===doc.infoUrl))doc.infoLabel=/match|tournament/.test(doc.kind)?"Match program":"More info";
+  if(!doc.infoUrl)doc.infoLabel=null;
+  if(!doc.club){var gc=guessClub(doc);if(gc)doc.club=gc}
+  return doc;
+}
+/* write one event: update the target (merge, so attend/attachments/sourceUrl stay) or create a new one */
+function writeEvent(f,target,atts,n){
+  var base=target?S.events.find(function(e){return e.id===target}):null;
+  var doc=eventDoc(f,base);
+  if(base){if(base.status==="tentative")doc.status="confirmed";return S.db.doc("events/"+target).update(doc).then(function(){return "updated"})}
+  doc.status="confirmed";doc.source="manual";
+  if(atts&&atts.length)doc.attachments=atts;
+  return S.db.doc("events/m-"+(Date.now()+(n||0)).toString(36)).set(doc).then(function(){return "added"});
+}
+function afterFillSave(what){
+  if(FILL){FILL.items[FILL.cur].saved=true;var next=FILL.items.findIndex(function(x){return !x.saved});
+    if(next>=0){PEND=[];renderPend();loadItem(next);var save=document.getElementById("a-save");if(save)save.disabled=false;var err=document.getElementById("a-err");if(err)err.hidden=true;toast((what==="updated"?"Updated":"Added")+". Next: "+(FILL.items[next].title||"event "+(next+1)));return}}
+  PEND=[];closeDrawer();toast(what==="updated"?"Event updated":"Added to the board");
+}
 function submitAdd(){
   var form=document.getElementById("addForm"),editId=form&&form.dataset.edit;
-  var v=function(id){var el=document.getElementById(id);return el?el.value.trim():""};
   var err=document.getElementById("a-err"),save=document.getElementById("a-save");
-  var title=v("a-title"),date=v("a-date"),time=v("a-time"),end=v("a-end");
-  if(!title||!/^\d{4}-\d{2}-\d{2}$/.test(date)){err.hidden=false;err.textContent="Add a name and a date.";return}
+  var f=readForm();
+  if(!f.title||!/^\d{4}-\d{2}-\d{2}$/.test(f.date)){err.hidden=false;err.textContent="Add a name and a date.";return}
   if(!S.db){err.hidden=false;err.textContent="The board can’t save right now.";return}
-  var doc={title:title,kid:v("a-kid"),kind:v("a-kind"),start:date+(time?"T"+time:""),place:v("a-place"),notes:v("a-notes"),club:v("a-club"),optional:document.getElementById("a-opt").checked,updatedAt:new Date().toISOString()};
-  doc.end=end&&time?date+"T"+end:null;
-  doc.meet=v("a-meet")||null;
-  doc.rsvpBy=v("a-rsvp")||null;
-  if(!doc.club){var gc=guessClub(doc);if(gc)doc.club=gc}
-  save.disabled=true;err.hidden=false;err.textContent=PEND.length&&S.assets?"Uploading files…":"Saving…";
   var fail=function(e){save.disabled=false;err.textContent=(e&&e.code==="invalid_argument")?"Couldn’t save: you don’t have edit access to this board.":(e&&e.code&&!/invalid_argument|quota_exceeded|unavailable/.test(e.code))?uploadErr(e):"Couldn’t save. Try again."};
+  save.disabled=true;err.hidden=false;err.textContent=PEND.length&&S.assets?"Uploading files…":"Saving…";
   if(editId){
-    S.db.doc("events/"+editId).update(doc).then(function(){closeDrawer();toast("Saved")},fail);
+    var ex=S.events.find(function(e){return e.id===editId});
+    S.db.doc("events/"+editId).update(eventDoc(f,ex)).then(function(){closeDrawer();toast("Saved")},fail);
     return;
   }
+  var sel=document.getElementById("a-target"),target=sel&&!document.getElementById("a-target-wrap").hidden?sel.value:"";
+  if(FILL)FILL.items[FILL.cur].target=target;
   uploadAll(PEND).then(function(atts){
-    var id="m-"+Date.now().toString(36);
-    doc.status="confirmed";doc.source="manual";
-    if(atts.length)doc.attachments=atts;
-    return S.db.doc("events/"+id).set(doc).then(function(){PEND=[];closeDrawer();toast("Added to the board")});
-  }).catch(fail);
+    if(target&&atts.length){var e=S.events.find(function(x){return x.id===target});return writeEvent(f,target).then(function(w){return S.db.doc("events/"+target).update({attachments:((e&&e.attachments)||[]).concat(atts)}).then(function(){return w})})}
+    return writeEvent(f,target,atts);
+  }).then(afterFillSave).catch(fail);
+}
+function fillSaveAll(){
+  if(!FILL||!S.db)return;
+  var cur=FILL.items[FILL.cur];if(!cur.saved){var f=readForm();FILL_KEYS.forEach(function(k){cur[k]=f[k]});cur.optional=f.optional;var sel=document.getElementById("a-target");if(sel&&!document.getElementById("a-target-wrap").hidden)cur.target=sel.value}
+  var todo=FILL.items.filter(function(x){return !x.saved&&x.title&&/^\d{4}-\d{2}-\d{2}$/.test(x.date)});
+  var skipped=FILL.items.filter(function(x){return !x.saved}).length-todo.length;
+  var n=0,up=0,add=0;
+  todo.reduce(function(p,it){return p.then(function(){
+    var base=it.target?S.events.find(function(e){return e.id===it.target}):null;
+    /* fields the message didn't give keep the target's value */
+    var f={};FILL_KEYS.forEach(function(k){f[k]=it[k]});f.optional=it===cur?cur.optional:!!(base&&base.optional);
+    if(base){var bs=String(base.start),be=base.end?String(base.end):"";
+      f.title=f.title||base.title;f.kid=f.kid||base.kid;f.kind=f.kind||base.kind;f.start=f.start||(hasTime(bs)?bs.slice(11,16):"");f.end=f.end||(hasTime(be)?be.slice(11,16):"");
+      f.meet=f.meet||base.meet||"";f.club=f.club||base.club||"";f.place=f.place||base.place||"";f.rsvpBy=f.rsvpBy||(base.rsvpBy?String(base.rsvpBy).slice(0,10):"");f.notes=f.notes||base.notes||"";f.url=f.url||base.infoUrl||""}
+    return writeEvent(f,it.target,it===cur?[]:null,n++).then(function(w){it.saved=true;if(w==="updated")up++;else add++});
+  })},Promise.resolve()).then(function(){
+    PEND=[];closeDrawer();toast([add?add+" added":"",up?up+" updated":"",skipped?skipped+" skipped (no name or date)":""].filter(Boolean).join(", "));
+  },function(e){renderFillList();writeFail(e)});
 }
 
 /* ---------- calendar export ---------- */
 function icsDate(d,timed){return d.getFullYear()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0")+(timed?"T"+String(d.getHours()).padStart(2,"0")+String(d.getMinutes()).padStart(2,"0")+"00":"")}
 function icsEsc(s){return String(s||"").replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\n/g,"\\n")}
 function calTitle(e){return (KIDS[e.kid]&&e.kid!=="both"?KIDS[e.kid].name+": ":"")+e.title}
-function calDesc(e){var d=[];if(e.meet&&(!e._timed||e.meet!==hm(e._s)))d.push("Meet (samling) "+e.meet);if(e.notes)d.push(e.notes);if(e.rsvpUrl)d.push("Reply to the club: "+e.rsvpUrl);return d.join("\n")}
+function mapsUrl(place){return "https://www.google.com/maps/dir/?api=1&destination="+encodeURIComponent(place)}
+function calDesc(e){var d=[];if(e.meet&&(!e._timed||e.meet!==hm(e._s)))d.push("Meet (samling) "+e.meet);if(e.notes)d.push(e.notes);if(e.infoUrl)d.push((e.infoLabel||"More info")+": "+e.infoUrl);if(e.rsvpUrl)d.push("Reply to the club: "+e.rsvpUrl);return d.join("\n")}
 function gcalUrl(e){
   var dates=e._timed?icsDate(e._s,true)+"/"+icsDate(e._e,true):icsDate(e._s,false)+"/"+icsDate(e._e,false);
   var p="action=TEMPLATE&text="+encodeURIComponent(calTitle(e))+"&dates="+dates+"&ctz=Europe%2FStockholm";
@@ -2253,6 +2384,8 @@ document.addEventListener("click",function(ev){
   else if(a==="add")openAdd(t.dataset.date);
   else if(a==="edit")openAdd(null,t.dataset.id);
   else if(a==="fill")fillFromMessage();
+  else if(a==="fill-pick"){if(FILL){var cf=readForm(),ci=FILL.items[FILL.cur];if(!ci.saved){FILL_KEYS.forEach(function(k){ci[k]=cf[k]});var cs=document.getElementById("a-target");if(cs&&!document.getElementById("a-target-wrap").hidden)ci.target=cs.value}loadItem(+t.dataset.i)}}
+  else if(a==="fill-all")fillSaveAll();
   else if(a==="m-prev"){UI.month=new Date(UI.month.getFullYear(),UI.month.getMonth()-1,1);render()}
   else if(a==="m-next"){UI.month=new Date(UI.month.getFullYear(),UI.month.getMonth()+1,1);render()}
   else if(a==="m-today"){UI.month=new Date(now.getFullYear(),now.getMonth(),1);UI.selDay=sod(now);render()}
@@ -2306,6 +2439,7 @@ document.addEventListener("change",function(ev){
   if(t.dataset&&t.dataset.todo){setTodo(t.dataset.todo,t.checked);return}
   if(t.dataset&&t.dataset.imp!=null){var n=drawerRoot.querySelectorAll('[data-imp]:checked').length,k=((document.getElementById("i-kind")||document.getElementById("s-kind")||{}).value==="work")?"shifts":"slots";drawerRoot.querySelectorAll('[data-act="tt-save-import"]').forEach(function(b){b.textContent="Save "+n+" "+k;b.disabled=!n});return}
   if(t.id==="a-file"){addPending(t.files);t.value="";return}
+  if(t.id==="a-target"){if(FILL){FILL.items[FILL.cur].target=t.value;loadItem(FILL.cur)}else{var sv=document.getElementById("a-save");if(sv)sv.textContent=t.value?"Update event":"Add to board"}return}
   if(t.id==="i-file"){addImp(t.files);t.value="";return}
   if(t.id==="s-rep"){var dw=document.getElementById("s-dayw"),dd=document.getElementById("s-datew");if(dw)dw.hidden=t.value!=="weekly";if(dd)dd.hidden=t.value==="weekly";return}
   if(t.id==="ev-file"){attachFiles(t.dataset.attach,t.files);t.value="";return}

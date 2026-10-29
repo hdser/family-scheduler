@@ -17,13 +17,13 @@ import argparse, json, pathlib
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 MOCK = r"""<script>
-(function(){var D=%DATA%;
+(function(){var D=%DATA%;window.__mockDB=D;
 %CLOCK%
 function snap(col){var docs=Object.keys(D[col]||{}).map(function(k){return {id:k,exists:true,data:function(){return D[col][k]}}});return {docs:docs,size:docs.length,empty:!docs.length,docChanges:function(){return[]},metadata:{}}}
 var subs={};function emit(c){(subs[c]||[]).forEach(function(n){n(snap(c))})}
 function ref(c,id){return {update:function(x){D[c]=D[c]||{};D[c][id]=Object.assign({},D[c][id]||{},x);setTimeout(function(){emit(c)},0);return Promise.resolve()},set:function(x){D[c]=D[c]||{};D[c][id]=x;setTimeout(function(){emit(c)},0);return Promise.resolve()},delete:function(){if(D[c])delete D[c][id];setTimeout(function(){emit(c)},0);return Promise.resolve()}}}
 var db={collection:function(c){return {onSnapshot:function(n){(subs[c]=subs[c]||[]).push(n);setTimeout(function(){n(snap(c))},10);return function(){}},doc:function(id){return ref(c,id)}}},doc:function(c,id){if(id===undefined){var p=String(c).split("/");id=p.pop();c=p.join("/")}return ref(c,id)}};
-window.claude={use:function(n){return Promise.resolve(n==="db"?db:n==="user"?{can:function(){return Promise.resolve(true)}}:n==="downloads"?{save:function(){}}:n==="assets"?{upload:function(){return Promise.resolve({id:"x",contentType:"image/png",sizeBytes:1})}}:n==="sample"?Object.assign(function(){},{json:function(){return Promise.resolve({})},limits:function(){return Promise.resolve({images:{maxCount:4,mediaTypes:["image/png","image/jpeg"]}})}}):null)}};
+window.claude={use:function(n){return Promise.resolve(n==="db"?db:n==="user"?{can:function(){return Promise.resolve(true)}}:n==="downloads"?{save:function(){}}:n==="assets"?{upload:function(){return Promise.resolve({id:"x",contentType:"image/png",sizeBytes:1})}}:n==="sample"?Object.assign(function(){},{json:function(p,o){window.__lastPrompt=p;return Promise.resolve(window.__fillReply||{})},limits:function(){return Promise.resolve({images:{maxCount:4,mediaTypes:["image/png","image/jpeg"]}})}}):null)}};
 })();
 </script>"""
 

@@ -19,6 +19,7 @@ Doc ids: `ev-YYYYMMDD-<club>-<slug>` (from email), `ev-YYYYMMDD-<club>-<suffix><
 | status | confirmed · cancelled · tentative (possible league day) |
 | team, series, games | League days: team, series and `[{time, home, away, place}]` |
 | rsvpBy, rsvpUrl | Reply deadline and the club's reply link |
+| infoUrl, infoLabel | A public page about the event (match program, tournament page) shown as a button labelled infoLabel |
 | sourceUrl, source | Gmail link; `email` · `league` · `forward` · `manual` |
 | cancelsRoutine | Routine id this event cancels on its date |
 | overrideRoutine | Routine id chosen instead of its partner on that date |

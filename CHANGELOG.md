@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-10-29
+- "Fill in from a message" finds every event in a message (up to 6) and lists them; save them one by one in the form or with "Save all".
+- Each found event is matched against the board (same kid, within 3 days, same club / type / words in the title or place). A good match is pre-selected under "Save to: Update …", so a corrected time, date or place updates the existing event instead of adding a copy. Going / Not going and attached files are kept.
+- New "Link" field in the add and edit forms, shown on the event as a "Match program" or "More info" button.
+- `scripts/preview.py`: tests can set `window.__fillReply` to fake Claude's answer and read `window.__mockDB`.
+
+## 2026-10-26
+- Event details: "Where" opens Google Maps directions, plus a Directions button. New optional `infoUrl`/`infoLabel` fields show a button such as "Match program"; the calendar sync puts both links in the calendar entry, and the Gmail sync asks for full street addresses.
+- Timetable import: a one-off day (e.g. a class party on one date) no longer wipes the weekly timetable. "Replace the current schedule" is only pre-ticked, and only applied, when the import itself contains weekly rows.
+- Scheduled syncs failed from 21 Oct on the account usage limit; a week of email and both calendars were caught up by hand.
+
 ## 2026-10-20
 - Board can be shared by invitation again: no `data:` URLs left in the page (logos stored as base64 and turned into blob: URLs at runtime; select arrow drawn from script). The build refuses to produce a page with a `data:` URL. No visible change.
 - `assets` capability (attaching screenshots to events) turned off.

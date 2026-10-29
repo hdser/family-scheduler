@@ -58,3 +58,9 @@ When a club has several teams in one league and the child's team is only known f
 
 ## 2026-10-08: Coach emails are the source of truth for weekly trainings
 Club systems don't send a call-up for every training; season times come in coach emails. The sync reads every page of search results so it doesn't miss them.
+
+## 2026-10-26: Dated imports never replace the weekly timetable
+A screenshot or message about a single day (a party, an excursion) is added next to the weekly schedule as a dated entry. Only an import that contains weekday rows may replace a person's weekly schedule, and the replace box starts unticked otherwise. Triggered by a one-day class party that wiped a child's whole weekly timetable.
+
+## 2026-10-29: Fill-in updates before it adds
+Coaches send the same match two or three times as details firm up (date fixed, programme drafted, programme final), and one message often covers two match days. "Fill in from a message" therefore returns a list, matches each item to an existing event and pre-selects "Update" for a strong match. The person can always switch to "Add as a new event". An update merges only the form fields, so the Going choice and attachments survive.
