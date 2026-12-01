@@ -23,3 +23,4 @@ android/*.keystore
 android/*.jks
 android/.idea/
 web/tests/golden/__screens__/
+!functions/.env.demo-teamsheet

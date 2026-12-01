@@ -3,6 +3,34 @@
 Newest first. Each entry says what was decided and why. The board's own decisions are in
 `../../docs/decisions.md`.
 
+## 2026-12-01: First run, invitations, and settings behind one button
+- A new person sets up their household on one short screen: its name, time zone (detected),
+  the kids, and their own name on the board. The add sheet opens straight after; reminders
+  and inviting the other parent are offered only once the first event is on the board. A
+  sample family and a look-around mode (nothing saved) are one tap away.
+- Invitations are links (`/?invite=CODE`, single use, 7 days) sent through the phone's share
+  sheet; the code survives a sign-in redirect. "Parent" can change the board and gets a
+  person of their own on it; "can view" (grandparents, a nanny) can only see it.
+- Settings (account, household name and time zone, people, who can see it, invitations,
+  appearance, notifications, widget, sign out) open from one account button: in the phone
+  header where the appearance switch was, and in the desktop rail. Changes to people restart
+  the board, which is drawn for a fixed set of people. A person can't be removed while
+  something on the board is theirs.
+- "Up next" is now "Today". On touch screens the frequent controls are at least 48px tall
+  and the rest at least 44px; the page leaves room under the last row for the add button;
+  Android's back gesture closes an open sheet instead of leaving the app.
+
+## 2026-12-01: Functions are defined after their region is set
+They were created in us-central1, not europe-west1: ES modules run their imports before
+their own code, so `setGlobalOptions` in `index.js` came after the functions were defined.
+`src/setup.js` is imported first now, and `test/region.test.js` checks every function. Found
+by the invitation test running against the functions emulator.
+
+## 2026-12-01: Firebase CLI 14.27, pinned in the project
+firebase-tools 13 can't run functions written for firebase-functions 7 (it calls the removed
+`functions.config()`), and 15 needs Java 21. 14.27 runs both here (Java 20) and in CI. The
+emulators read `functions/.env.demo-teamsheet` so they don't stop to ask for settings.
+
 ## 2026-12-01: The board moved into the app, driven by the household
 `web/src/board/board.js` and `board.css` are the board from `board/index.src.html`, with the
 build-time placeholders replaced by the household passed in at run time: its people

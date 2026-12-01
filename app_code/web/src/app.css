@@ -7,6 +7,7 @@
   z-index: 100;
   display: grid;
   place-items: center;
+  place-items: safe center; /* a tall form scrolls instead of being cut off at the top */
   padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
   background: var(--bg, #f7f8fa);
   color: var(--ink, #12161d);
@@ -75,42 +76,11 @@
   }
 }
 
-/* Account button: bottom left on phones (the add button is bottom right), top right on wide screens. */
-.fts-account {
-  position: fixed;
-  z-index: 29;
-  right: 16px;
-  top: 16px;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: 1px solid var(--line, #e3e6eb);
-  background: var(--panel, #fff);
-  color: var(--ink, #12161d);
-  font: 700 0.95rem var(--f-body, system-ui, sans-serif);
-  box-shadow: var(--shadow, none);
-  cursor: pointer;
-}
-@media (max-width: 860px) {
-  .fts-account {
-    top: auto;
-    right: auto;
-    left: 16px;
-    bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-    width: 48px;
-    height: 48px;
-    background: var(--glass, rgba(255, 255, 255, 0.92));
-    -webkit-backdrop-filter: saturate(1.6) blur(18px);
-    backdrop-filter: saturate(1.6) blur(18px);
-    box-shadow: var(--shadow-lg, none);
-  }
-}
-
 /* Status line: offline, update ready, sample board. */
 .fts-banner {
   position: fixed;
   z-index: 28;
-  left: 16px;
+  right: 16px;
   bottom: 16px;
   max-width: calc(100vw - 32px);
   padding: 8px 12px;
@@ -132,7 +102,7 @@
 }
 @media (max-width: 860px) {
   .fts-banner {
-    left: 76px;
+    left: 16px;
     right: 82px;
     bottom: calc(82px + env(safe-area-inset-bottom, 0px));
     max-width: none;
@@ -158,4 +128,109 @@
 }
 .fts-sec .btn {
   min-height: 44px;
+}
+
+/* Onboarding and settings forms. */
+.fts-setup {
+  gap: 16px;
+}
+.fts-field {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+  font: 600 0.9rem var(--f-body, system-ui, sans-serif);
+  color: var(--ink, #12161d);
+}
+.fts-field legend {
+  padding: 0;
+  margin-bottom: 6px;
+}
+.fts-field input,
+.fts-field select,
+.fts-row input,
+.fts-row select,
+.fts-people input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2, #d5dae1);
+  border-radius: 8px;
+  background: var(--panel, #fff);
+  color: var(--ink, #12161d);
+  font: 400 1rem var(--f-body, system-ui, sans-serif);
+}
+.fts-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  margin-bottom: 10px;
+}
+.fts-row select {
+  width: auto;
+}
+.fts-btn-2 {
+  background: var(--panel-2, #f2f4f7);
+  color: var(--ink, #12161d);
+  border: 1px solid var(--line-2, #d5dae1);
+}
+.fts-kids,
+.fts-people,
+.fts-members {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.fts-kids li {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 4px 0 14px;
+  border-radius: 8px;
+  background: var(--panel-2, #f2f4f7);
+  font-weight: 600;
+}
+.fts-kids button,
+.fts-x {
+  min-width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--muted, #5b6370);
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+.fts-people li {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  align-items: center;
+}
+.fts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.fts-link {
+  word-break: break-all;
+  font-family: var(--f-mono, monospace);
+  font-size: 0.8rem;
+}
+.fts-small {
+  font-size: 0.85rem;
+}
+.fts-small a {
+  color: var(--accent-ink, #1f4fd8);
+}
+.fts-gate {
+  overflow-y: auto;
 }

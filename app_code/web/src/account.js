@@ -1,6 +1,5 @@
-// The account button and its sheet: who is signed in, notifications, the widget,
-// installing the app, and signing out. (Step 2 folds the board's own appearance
-// switch into this, as one profile control.)
+// The account button and its sheet: the household (name, time zone, people), who can see
+// it and invitations, notifications, the widget, installing the app, and signing out.
 
 import { firebaseConfig, installed } from "./config.js";
 
@@ -10,22 +9,27 @@ window.addEventListener("beforeinstallprompt", (e) => {
   installEvent = e;
 });
 
-export function setupAccount(board, ctx) {
-  const btn = document.getElementById("fts-account");
-  const name = ctx.user?.displayName || ctx.user?.email || "";
-  const initial = name.trim()[0];
-  if (initial) btn.textContent = initial.toUpperCase();
-  else btn.innerHTML = PERSON;
-  btn.title = name ? `${name} · settings` : "Settings";
-  btn.hidden = false;
-  btn.addEventListener("click", () => open(board, ctx));
+const ROLE = { owner: "owner", adult: "parent", viewer: "can view" };
+
+/** What the board shows on its account button (an initial, or a person icon). */
+export function accountLabel(user) {
+  const initial = String(user?.displayName || user?.email || "").trim()[0];
+  return { initial: initial ? initial.toUpperCase() : "" };
 }
 
-function open(board, ctx) {
+/** Returns the function that opens the settings sheet (the board's account button calls it). */
+export function setupAccount(board, ctx) {
+  return () => open(board, ctx);
+}
+
+const canEdit = (ctx) => ["owner", "adult"].includes(ctx.household?.role);
+const section = (title, body) => `<section class="fts-sec"><h3>${title}</h3>${body}</section>`;
+
+async function open(board, ctx) {
   const esc = board.esc;
-  const sections = [];
+  const parts = [];
   if (ctx.mode === "demo") {
-    sections.push(
+    parts.push(
       section(
         "Sample board",
         "<p>This is a sample family's board. Try anything: changes stay until you reload, and nothing is sent anywhere.</p>" +
@@ -34,52 +38,141 @@ function open(board, ctx) {
     );
   } else {
     const hh = ctx.household;
-    sections.push(
+    const edit = canEdit(ctx);
+    parts.push(
       section(
         "Account",
-        `<p><b>${esc(ctx.user.displayName || ctx.user.email || "Signed in")}</b><br><span class="note">${esc(ctx.user.email || "")}</span></p>` +
-          `<p>Household: <b>${esc(hh.family.name || "")}</b> · ${esc(roleName(hh.role))}${hh.family.sample ? " · sample data" : ""}</p>`,
+        `<p><b>${esc(ctx.user.displayName || ctx.user.email || "Signed in")}</b><br><span class="note">${esc(ctx.user.email || "")}</span></p>`,
       ),
     );
-    const perm = ctx.pushPermission();
-    sections.push(
+    parts.push(
       section(
-        "Notifications",
-        perm === "granted"
-          ? '<p>Notifications are on for this phone.</p><p><button type="button" class="btn" data-fts="test-push">Send a test notification</button></p>'
-          : perm === "unsupported"
-            ? "<p>This browser can't show notifications. Use the installed app.</p>"
-            : '<p>Get reminders before matches and trainings, and a note when plans change.</p><p><button type="button" class="btn primary" data-fts="enable-push">Turn on notifications</button></p>',
+        "Household",
+        edit
+          ? `<label class="fts-field">Name<input data-f="name" maxlength="60" value="${esc(hh.house.name || "")}"></label>` +
+              `<label class="fts-field">Time zone<select data-f="timezone">${zoneOptions(hh.house.timezone)}</select></label>` +
+              '<p><button type="button" class="btn" data-fts="save-household">Save</button></p>'
+          : `<p><b>${esc(hh.house.name || "")}</b> · ${esc(hh.house.timezone || "")}</p>`,
       ),
     );
+    parts.push(section("People on the board", peopleHtml(board, ctx)));
+    parts.push(section("Who can see it", '<div data-members><p class="note">Loading…</p></div>' + (edit ? inviteHtml() : "")));
+    parts.push(notificationsHtml(ctx));
   }
-  sections.push(
+  parts.push(section("Appearance", `<p>${board.themeSeg()}</p>`));
+  parts.push(
     section(
       "Home-screen widget",
       "<p>With the Team Sheet app from Google Play: touch and hold your home screen, choose <b>Widgets</b>, then <b>Team Sheet</b>. It asks you to connect once and then shows what's next.</p>",
     ),
   );
   if (!installed && installEvent) {
-    sections.push(section("Install", '<p><button type="button" class="btn" data-fts="install">Add Team Sheet to the home screen</button></p>'));
+    parts.push(section("Install", '<p><button type="button" class="btn" data-fts="install">Add Team Sheet to the home screen</button></p>'));
   }
   if (ctx.mode !== "demo") {
-    sections.push(
+    parts.push(
       section("Sign out", '<p class="note">Removes this household\'s data from this phone.</p><p><button type="button" class="btn" data-fts="sign-out">Sign out</button></p>'),
     );
   }
-  board.showDrawer("Settings", `<div class="fts-sheet">${sections.join("")}</div>`);
-  const root = document.getElementById("drawerRoot");
-  root.querySelectorAll("[data-fts]").forEach((b) => b.addEventListener("click", () => act(b, board, ctx)));
+  board.showDrawer("Settings", `<div class="fts-sheet">${parts.join("")}</div>`);
+  wire(board, ctx);
+  if (ctx.mode !== "demo") loadMembers(board, ctx);
+}
+
+/** After the first event: reminders, then the other parent. Shown once, in context. */
+export function offerNextSteps(board, ctx) {
+  const parts = [];
+  if (ctx.pushPermission() === "default") {
+    parts.push(section("Reminders", "<p>Get a reminder the evening before and an hour before, and a note when plans change.</p><p><button type=\"button\" class=\"btn primary\" data-fts=\"enable-push\">Turn on reminders</button></p>"));
+  }
+  parts.push(section("The other parent", "<p>Send them a link to join; they'll see and change the same board.</p>" + inviteHtml()));
+  board.showDrawer("It's on the board", `<div class="fts-sheet">${parts.join("")}<p><button type="button" class="btn" data-act="close">Not now</button></p></div>`);
+  wire(board, ctx);
+}
+
+function notificationsHtml(ctx) {
+  const perm = ctx.pushPermission();
+  return section(
+    "Notifications",
+    perm === "granted"
+      ? '<p>Notifications are on for this phone.</p><p><button type="button" class="btn" data-fts="test-push">Send a test notification</button></p>'
+      : perm === "unsupported"
+        ? "<p>This browser can't show notifications. Use the installed app.</p>"
+        : '<p>Get reminders before matches and trainings, and a note when plans change.</p><p><button type="button" class="btn primary" data-fts="enable-push">Turn on notifications</button></p>',
+  );
+}
+
+function inviteHtml() {
+  return (
+    '<div class="fts-actions"><button type="button" class="btn" data-fts="invite" data-role="adult">Invite a parent</button>' +
+    '<button type="button" class="btn" data-fts="invite" data-role="viewer">Invite someone to view</button></div>' +
+    '<p class="note">A link works once, for 7 days. Parents can change the board; viewers (grandparents, a nanny) can only see it.</p>' +
+    '<p class="fts-link" data-invite-link hidden></p>'
+  );
+}
+
+function peopleHtml(board, ctx) {
+  const esc = board.esc;
+  const people = ctx.household.house.people || [];
+  const rows = people
+    .map(
+      (p) =>
+        `<li data-pid="${esc(p.id)}"><input data-name maxlength="40" value="${esc(p.name)}" aria-label="Name"${canEdit(ctx) ? "" : " disabled"}>` +
+        `<span class="note">${p.kind === "kid" ? "child" : "adult"}</span>` +
+        (canEdit(ctx) ? `<button type="button" class="fts-x" data-fts="remove-person" aria-label="Remove ${esc(p.name)}">×</button>` : "") +
+        "</li>",
+    )
+    .join("");
+  if (!canEdit(ctx)) return `<ul class="fts-people">${rows}</ul>`;
+  return (
+    `<ul class="fts-people">${rows}</ul>` +
+    '<div class="fts-row"><input data-new-name maxlength="40" placeholder="Name" aria-label="New person\'s name">' +
+    '<select data-new-kind aria-label="Child or adult"><option value="kid">Child</option><option value="adult">Adult</option></select>' +
+    '<button type="button" class="btn" data-fts="add-person">Add</button></div>' +
+    '<p><button type="button" class="btn" data-fts="save-people">Save names</button></p>'
+  );
+}
+
+function zoneOptions(current) {
+  const zones = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+  if (current && !zones.includes(current)) zones.unshift(current);
+  return zones.map((z) => `<option${z === current ? " selected" : ""}>${z}</option>`).join("");
+}
+
+async function loadMembers(board, ctx) {
+  const box = document.querySelector("#drawerRoot [data-members]");
+  if (!box) return;
+  try {
+    const { collection, getDocs } = await import("firebase/firestore");
+    const snap = await getDocs(collection(ctx.fb.db, "families", ctx.household.fid, "members"));
+    box.innerHTML =
+      '<ul class="fts-members">' +
+      snap.docs
+        .map((d) => {
+          const m = d.data();
+          const you = d.id === ctx.user.uid ? " (you)" : "";
+          return `<li><b>${board.esc(m.name || m.email || "Someone")}${you}</b> <span class="note">${board.esc(ROLE[m.role] || m.role)}</span></li>`;
+        })
+        .join("") +
+      "</ul>";
+  } catch {
+    box.innerHTML = '<p class="note">Couldn\'t load this right now.</p>';
+  }
+}
+
+function wire(board, ctx) {
+  document.querySelectorAll("#drawerRoot [data-fts]").forEach((b) => b.addEventListener("click", () => act(b, board, ctx)));
 }
 
 async function act(button, board, ctx) {
   const what = button.dataset.fts;
+  const root = document.getElementById("drawerRoot");
   button.disabled = true;
   try {
     if (what === "enable-push") {
       await ctx.enablePush();
       board.toast("Notifications are on");
-      open(board, ctx);
+      board.closeDrawer();
     } else if (what === "test-push") {
       const res = await ctx.sendTestPush();
       board.toast(res.sent ? "Sent. It should arrive in a few seconds." : "No phone to send to. Turn notifications on again.");
@@ -89,6 +182,54 @@ async function act(button, board, ctx) {
       board.closeDrawer();
     } else if (what === "sign-out") {
       await ctx.signOut();
+    } else if (what === "invite") {
+      await invite(button.dataset.role, root, board, ctx);
+    } else if (what === "save-household") {
+      const name = root.querySelector('[data-f="name"]').value.trim();
+      const timezone = root.querySelector('[data-f="timezone"]').value;
+      if (!name) throw new Error("Give your household a name.");
+      const { doc, updateDoc } = await import("firebase/firestore");
+      await updateDoc(doc(ctx.fb.db, "families", ctx.household.fid), { name, timezone });
+      reloadWith(board, "Saved");
+    } else if (what === "save-people") {
+      const { doc, updateDoc } = await import("firebase/firestore");
+      const people = ctx.household.house.people || [];
+      const changes = [...root.querySelectorAll("[data-pid]")]
+        .map((li) => ({ p: people.find((x) => x.id === li.dataset.pid), name: li.querySelector("[data-name]").value.trim() }))
+        .filter((c) => c.p && c.name && c.name !== c.p.name);
+      for (const c of changes) {
+        await updateDoc(doc(ctx.fb.db, "families", ctx.household.fid, "people", c.p.id), { name: c.name, initial: c.name[0].toUpperCase() });
+      }
+      reloadWith(board, changes.length ? "Saved" : "Nothing changed");
+    } else if (what === "add-person") {
+      const name = root.querySelector("[data-new-name]").value.trim();
+      const kind = root.querySelector("[data-new-kind]").value;
+      if (!name) throw new Error("Type a name first.");
+      const { personIdFor } = await import("@teamsheet/shared/people");
+      const { doc, setDoc } = await import("firebase/firestore");
+      const people = ctx.household.house.people || [];
+      const id = personIdFor(name, people.map((p) => p.id));
+      const order = kind === "kid" ? Math.max(0, ...people.filter((p) => p.kind === "kid").map((p) => p.order || 0)) + 1 : 10 + people.filter((p) => p.kind === "adult").length;
+      await setDoc(doc(ctx.fb.db, "families", ctx.household.fid, "people", id), { kind, name, initial: name[0].toUpperCase(), order });
+      reloadWith(board, `${name} added`);
+    } else if (what === "remove-person") {
+      const li = button.closest("[data-pid]");
+      const id = li.dataset.pid;
+      const S = board.S;
+      const uses =
+        S.events.filter((e) => e.kid === id).length +
+        S.routine.filter((r) => r.kid === id).length +
+        S.todos.filter((t) => t.kid === id).length +
+        S.timetable.filter((t) => t.person === id).length;
+      if (uses) throw new Error(`Still on the board ${uses} time${uses > 1 ? "s" : ""}. Remove or change those first.`);
+      if (button.dataset.confirm !== "1") {
+        button.dataset.confirm = "1";
+        button.textContent = "Remove?";
+        return;
+      }
+      const { deleteDoc, doc } = await import("firebase/firestore");
+      await deleteDoc(doc(ctx.fb.db, "families", ctx.household.fid, "people", id));
+      reloadWith(board, "Removed");
     }
   } catch (e) {
     board.toast(e?.message || "That didn't work. Try again.");
@@ -97,7 +238,33 @@ async function act(button, board, ctx) {
   }
 }
 
-const PERSON =
-  '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
-const section = (title, body) => `<section class="fts-sec"><h3>${title}</h3>${body}</section>`;
-const roleName = (r) => ({ owner: "owner", adult: "parent", viewer: "can view" })[r] || r;
+async function invite(role, root, board, ctx) {
+  const { data } = await ctx.fb.call("createInvite")({ role });
+  const url = data.url.startsWith("http") ? data.url : `${location.origin}${data.url}`;
+  const who = role === "viewer" ? "see" : "share";
+  const text = `Join ${ctx.household.house.name || "our family"} on Team Sheet to ${who} the kids' matches, trainings and plans:`;
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: "Team Sheet", text, url });
+      board.toast("Invitation sent");
+      return;
+    } catch (e) {
+      if (e?.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    board.toast("Link copied");
+  } catch {}
+  const p = root.querySelector("[data-invite-link]");
+  if (p) {
+    p.textContent = url;
+    p.hidden = false;
+  }
+}
+
+// The board is drawn for a fixed set of people, so changes to people and settings restart it.
+function reloadWith(board, message) {
+  board.toast(message);
+  setTimeout(() => location.reload(), 600);
+}

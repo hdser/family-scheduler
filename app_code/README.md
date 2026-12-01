@@ -23,8 +23,8 @@ scheduled tasks in `../tasks/`) is untouched and keeps running until the cut-ove
 ## Run it
 
 Needs Node 22+ (Python 3 only for one test that compares with `scripts/calendar_plan.py`). The emulators and deploys also need
-the Firebase CLI (`npm install -g firebase-tools`) and Java; firebase-tools 15 needs Java 21
-(older CLIs run on earlier Java). From this folder:
+Java (11 or later; 21 recommended). The Firebase CLI comes with the project (firebase-tools
+14.27, pinned: 13.x can't run these functions and 15 needs Java 21). From this folder:
 
 ```bash
 npm install
@@ -98,6 +98,9 @@ widget, tap through to an event, share a screenshot from another app, and receiv
 notification with the app closed. If the Trusted Web Activity can't pass those reliably,
 the fallback is a Capacitor wrapper around the same `web/` build.
 
-New households currently start with the fictional sample board. Step 2 replaces that with
-onboarding (name the household, add people, invite the other adult) and splits the board
-into modules so it can show any number of people.
+Step 2, *ship a private, usable agenda*, is well under way: the board runs from the
+household (any number of kids and adults), new people set up their household on first
+run, invite the other parent or a viewer by link, and manage everything from one settings
+button; "Up next" is "Today", touch targets are larger, and back closes a sheet. Still to
+do in step 2: per-person attendance, the household time zone in the board's own date
+maths, information that only lives in tooltips, and English/Swedish text.

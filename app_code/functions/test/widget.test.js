@@ -3,7 +3,7 @@
 
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
-import { initializeApp } from "firebase-admin/app";
+import { getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 
 const emulator = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
@@ -11,7 +11,7 @@ let w;
 
 before(async () => {
   if (!emulator) return;
-  initializeApp({ projectId: "demo-teamsheet" });
+  if (!getApps().length) initializeApp({ projectId: "demo-teamsheet" });
   w = await import("../src/widget.js");
   const db = getFirestore();
   const fid = "famW";

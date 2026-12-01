@@ -21,7 +21,7 @@ async function controlled(page) {
 
 test("the sample board opens on a phone", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Up next" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Today", exact: true, level: 1 })).toBeVisible();
   await expect(page.locator("#fts-banner")).toHaveText(/Sample board/);
   await expect(page.getByRole("button", { name: "Account and settings" })).toBeVisible();
 });
@@ -30,6 +30,7 @@ test("the settings sheet opens from the account button", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Account and settings" }).click();
   await expect(page.getByRole("dialog")).toContainText("Home-screen widget");
+  await expect(page.getByRole("dialog")).toContainText("Appearance");
 });
 
 test("a widget or notification link opens the event", async ({ page }) => {
@@ -41,6 +42,25 @@ test("a widget or notification link opens the event", async ({ page }) => {
 test("a widget link opens a weekly session on its date", async ({ page }) => {
   await page.goto(`/#routine=r-northside-tue@${thisWeekday(2)}`);
   await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("the back gesture closes a sheet and stays in the app", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Today", exact: true, level: 1 })).toBeVisible();
+  await page.goto("/#todos");
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "To-dos" })).toBeVisible();
+  // Closing with the × doesn't leave an extra step behind: back then goes to the previous view.
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.waitForFunction(() => !history.state?.sheet);
+  await expect(page).toHaveURL(/#todos$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/$/);
 });
 
 test("#add opens the add sheet", async ({ page }) => {
@@ -78,7 +98,7 @@ test("the app opens offline once it has been visited", async ({ page, context })
   await controlled(page);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Up next" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Today", exact: true, level: 1 })).toBeVisible();
   await expect(page.locator("#fts-banner")).toHaveText(/Offline/);
   await context.setOffline(false);
 });

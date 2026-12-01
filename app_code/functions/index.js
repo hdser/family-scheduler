@@ -3,14 +3,12 @@
 //   createWidgetCode  callable: a one-time code to connect the Android widget
 //   sendTestPush      callable: a test notification to the caller's phones
 //   readMessage       callable: Claude reads a message or screenshot for the add sheet
+//   createInvite, acceptInvite  callables: invite a parent or a viewer by link
 
-import { initializeApp } from "firebase-admin/app";
-import { setGlobalOptions } from "firebase-functions/options";
-
-initializeApp();
-setGlobalOptions({ region: "europe-west1", maxInstances: 10 });
+import "./src/setup.js"; // first: the region and the Admin SDK, before any function is defined
 
 export { api } from "./src/api.js";
 export { createWidgetCode } from "./src/widget.js";
 export { sendTestPush } from "./src/push.js";
 export { readMessage } from "./src/ai.js";
+export { acceptInvite, createInvite } from "./src/invites.js";

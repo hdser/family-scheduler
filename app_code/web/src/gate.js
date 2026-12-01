@@ -28,10 +28,10 @@ export function hideGate() {
   el().innerHTML = "";
 }
 
-export function showSignIn(onSignIn) {
+export function showSignIn(onSignIn, message) {
   showGate({
     title: "Team Sheet",
-    body: "Matches, trainings, school and to-dos for the whole family, on every parent's phone.",
+    body: message || "Matches, trainings, school and to-dos for the whole family, on every parent's phone.",
     action: {
       label: "Continue with Google",
       onClick: async (ev) => {

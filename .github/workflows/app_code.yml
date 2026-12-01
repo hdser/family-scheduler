@@ -28,7 +28,6 @@ jobs:
           distribution: temurin
           java-version: 21
       - run: npm ci
-      - run: npm install -g firebase-tools@15
       - name: Unit tests (scheduling rules, functions)
         run: npm test
       - name: Security rules and widget feed (Firestore emulator)

@@ -8,8 +8,9 @@ import { registerServiceWorker, set as setBanner, startBanner } from "./banner.j
 import { gateError, hideGate, showGate, showSignIn } from "./gate.js";
 import { makeClaude } from "./runtime/shim.js";
 import { handleDeepLinks } from "./deeplink.js";
+import { closeSheetsOnBack } from "./back.js";
 import { takeShare } from "./share.js";
-import { setupAccount } from "./account.js";
+import { accountLabel, setupAccount } from "./account.js";
 import { startBoard as runBoard } from "./board/board.js";
 import { installBoardCss, withSlots } from "./board/board-css.js";
 import demoHousehold from "./demo/household.json";
@@ -48,14 +49,37 @@ async function startDemo() {
   afterBoard(board, { mode: "demo" });
 }
 
+// An invitation link (/?invite=CODE) is kept through sign-in, which may leave the page.
+const INVITE_KEY = "teamsheet-invite";
+function pendingInvite() {
+  const params = new URLSearchParams(location.search);
+  const code = params.get("invite");
+  if (code) {
+    try {
+      sessionStorage.setItem(INVITE_KEY, code);
+    } catch {}
+    params.delete("invite");
+    history.replaceState(null, "", location.pathname + (params.size ? `?${params}` : "") + location.hash);
+  }
+  try {
+    return code || sessionStorage.getItem(INVITE_KEY);
+  } catch {
+    return code;
+  }
+}
+
 async function startFirebase() {
   const fb = await import("./firebase.js");
+  const invite = pendingInvite();
   const user = await fb.currentUser();
   if (!user) {
-    showSignIn(async () => {
-      const u = await fb.signInWithGoogle(); // a redirect leaves the page; a popup returns the user
-      if (u) await openBoard(fb, u);
-    });
+    showSignIn(
+      async () => {
+        const u = await fb.signInWithGoogle(); // a redirect leaves the page; a popup returns the user
+        if (u) await openBoard(fb, u);
+      },
+      invite ? "You've been invited to a family's Team Sheet. Sign in to join." : undefined,
+    );
     return;
   }
   await openBoard(fb, user);
@@ -63,15 +87,42 @@ async function startFirebase() {
 
 async function openBoard(fb, user) {
   showGate({ title: "Team Sheet", body: "Opening your board…", busy: true });
-  const [{ ensureHousehold }, { familyDb }, { serverSample }, push] = await Promise.all([
+  const [hh, { familyDb }, { serverSample }, push] = await Promise.all([
     import("./household.js"),
     import("./runtime/firestore-db.js"),
     import("./ai.js"),
     import("./push.js"),
   ]);
   let household;
+  let fresh = false;
   try {
-    household = await ensureHousehold(fb.db, user, (status) => showGate({ title: "Team Sheet", body: status, busy: true }));
+    const invite = pendingInvite();
+    if (invite) {
+      showGate({ title: "Team Sheet", body: "Joining the family…", busy: true });
+      try {
+        await fb.call("acceptInvite")({ code: invite });
+      } catch (e) {
+        await new Promise((resolve) =>
+          showGate({
+            title: "Couldn't join",
+            body: e?.message || "This invitation didn't work. Ask for a new link.",
+            action: { label: "Continue", onClick: resolve },
+          }),
+        );
+      } finally {
+        try {
+          sessionStorage.removeItem(INVITE_KEY);
+        } catch {}
+      }
+    }
+    household = await hh.findHousehold(fb.db, user);
+    if (!household) {
+      const { askForHousehold } = await import("./onboarding.js");
+      const answer = await askForHousehold(user);
+      showGate({ title: "Team Sheet", body: "Setting up your board…", busy: true });
+      household = answer.sample ? await hh.createSampleHousehold(fb.db, user) : await hh.createHousehold(fb.db, user, answer);
+      fresh = !answer.sample;
+    }
   } catch (e) {
     if (e?.code === "unavailable" || !navigator.onLine) {
       showGate({ title: "You're offline", body: "Connect to the internet once to set up Team Sheet on this phone." });
@@ -82,32 +133,54 @@ async function openBoard(fb, user) {
   }
   const canWrite = household.role === "owner" || household.role === "adult";
   const db = familyDb(fb.db, household.fid, user.uid);
-  const board = startBoard(makeClaude({ db, canWrite, sample: serverSample(fb.call("readMessage"), notify) }), household.house);
+  const board = startBoard(makeClaude({ db, canWrite, sample: serverSample(fb.call("readMessage"), notify) }), household.house, user);
   hideGate();
   window.addEventListener("teamsheet:write-error", (e) =>
     notify(e.detail?.code === "invalid_argument" ? "A change couldn't be saved: you can view this board but not change it." : "A change couldn't be saved."),
   );
-  afterBoard(board, {
+  const ctx = {
     mode: "firebase",
+    fb,
     user,
     household,
     pushPermission: push.pushPermission,
     enablePush: () => push.enablePush(fb, user),
     sendTestPush: async () => (await fb.call("sendTestPush")({})).data,
     signOut: fb.signOutAndForget,
-  });
+  };
+  afterBoard(board, ctx);
+  if (fresh) firstSteps(board, ctx);
+}
+
+// A new household: open the add sheet for the first event, and only once something is on
+// the board suggest reminders and inviting the other parent.
+async function firstSteps(board, ctx) {
+  const { offerNextSteps } = await import("./account.js");
+  setTimeout(() => {
+    board.openAdd();
+    notify("Add your first event: paste a message, add a screenshot, or fill in the form.");
+  }, 400);
+  const timer = setInterval(() => {
+    if (board.S.events.length) {
+      clearInterval(timer);
+      setTimeout(() => offerNextSteps(board, ctx), 1500);
+    }
+  }, 1000);
 }
 
 /** Starts the board for one household: its people's colours first, then the board itself. */
-function startBoard(claude, house) {
+let openSettings = () => {};
+function startBoard(claude, house, user = null) {
   const people = withSlots(house.people);
   installBoardCss(people);
-  window.__board = runBoard(claude, { ...house, people });
+  window.__board = runBoard(claude, { ...house, people, account: accountLabel(user), onAccount: () => openSettings() });
   return window.__board;
 }
 
 function afterBoard(board, ctx) {
-  setupAccount(board, ctx);
+  openSettings = setupAccount(board, ctx);
+  board.render(); // now with the account button
+  closeSheetsOnBack(board);
   handleDeepLinks(board);
   takeShare(board, notify).catch((e) => console.error("share", e));
 }

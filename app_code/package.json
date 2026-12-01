@@ -18,12 +18,13 @@
     "test": "npm test -w shared && npm test -w functions",
     "test:emulator": "npm run copy-shared -w functions && firebase emulators:exec --only firestore --project demo-teamsheet \"node --test tests/*.test.js && npm test -w functions\"",
     "test:e2e": "npm run test:e2e -w web",
-    "test:e2e:emulator": "npm run prepare-board -w web && firebase emulators:exec --only auth,firestore --project demo-teamsheet \"npx playwright test -c web/playwright.emulator.config.js\"",
-    "emulators": "npm run copy-shared -w functions && firebase emulators:start --project demo-teamsheet",
+    "test:e2e:emulator": "npm run prepare-board -w web && npm run copy-shared -w functions && node functions/scripts/emulator-secrets.mjs && firebase emulators:exec --only auth,firestore,functions --project demo-teamsheet \"npx playwright test -c web/playwright.emulator.config.js\"",
+    "emulators": "npm run copy-shared -w functions && node functions/scripts/emulator-secrets.mjs && firebase emulators:start --project demo-teamsheet",
     "deploy": "npm run build && firebase deploy"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^6.0.0",
-    "firebase": "^13.4.0"
+    "firebase": "^13.4.0",
+    "firebase-tools": "14.27.0"
   }
 }

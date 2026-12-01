@@ -55,9 +55,10 @@ var ICON={
   auto:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17a8.5 8.5 0 0 0 0-17Z" fill="currentColor"/></svg>',
   school:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-5 9 5-9 5-9-5Z"/><path d="M7 11.5V16c0 1.5 2.2 3 5 3s5-1.5 5-3v-4.5"/></svg>',
   search:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/></svg>',
-  right:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>'
+  right:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
+  user:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>'
 };
-var VIEWS=[["overview","Up next"],["cal","Sports & events"],["timetable","School & work"],["todos","To-dos"]];
+var VIEWS=[["overview","Today"],["cal","Sports & events"],["timetable","School & work"],["todos","To-dos"]];
 var NAV_ICON={overview:"agenda",cal:"calendar",week:"week",calendar:"calendar",timetable:"school",todos:"todos",clubs:"clubs"};
 var UI_VIEWS=["overview","cal","timetable","todos","clubs","agenda"];
 function isPhone(){try{return window.matchMedia("(max-width:860px)").matches}catch(e){return false}}
@@ -71,6 +72,9 @@ try{var saved=JSON.parse(localStorage.getItem("teamsheet-ui")||"{}");if(saved.ki
 function saveUI(){try{localStorage.setItem("teamsheet-ui",JSON.stringify({kid:UI.kid,tent:UI.tent,theme:UI.theme,ttPerson:UI.ttPerson,layers:UI.layers,calView:UI.calView}))}catch(e){}}
 function applyTheme(){var r=document.documentElement;if(UI.theme==="light"||UI.theme==="dark")r.setAttribute("data-mode",UI.theme);else r.removeAttribute("data-mode")}
 applyTheme();
+/* the account and settings button (appearance, household, people, invitations); the app opens the sheet */
+function acctAvatar(){var a=HOUSE.account||{};return '<span class="acct-av" aria-hidden="true">'+(a.initial?esc(a.initial):ICON.user)+'</span>'}
+function acctBtn(){return HOUSE.onAccount?'<button class="acct theme-m" data-act="account" aria-label="Account and settings">'+acctAvatar()+'</button>':''}
 function themeSeg(extra){
   return '<div class="seg theme'+(extra?' '+extra:'')+'" role="group" aria-label="Appearance">'+[["auto","Match device","auto"],["light","Light","sun"],["dark","Dark","moon"]].map(function(o){
     return '<button data-theme-set="'+o[0]+'" aria-pressed="'+(UI.theme===o[0])+'" aria-label="'+o[1]+'" title="'+o[1]+'">'+ICON[o[2]]+'</button>';
@@ -184,7 +188,7 @@ function renderNav(){
     foot+='<span class="sync'+(stale?' stale':'')+'"><i></i>Synced from Gmail '+esc(agoText(S.sync.lastRun))+'</span>';
     if(S.sync.schedule) foot+='<span>'+esc(S.sync.schedule)+'</span>';
   }
-  foot+='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span>Appearance</span>'+themeSeg()+'</div>';
+  foot+='<button class="btn acct-row" data-act="account">'+acctAvatar()+'<span>Settings</span></button>';
   if(S.canWrite) foot+='<button class="btn primary" data-act="add">'+ICON.plus+'Add event</button>';
   document.getElementById("railFoot").innerHTML=foot;
   document.getElementById("fabRoot").innerHTML=S.canWrite?(UI.view==="timetable"?'<button class="fab" data-act="tt-add" aria-label="Add slots">':'<button class="fab" data-act="add" aria-label="Add event">')+ICON.plus+'</button>':'';
@@ -196,7 +200,7 @@ function kidSeg(){
   }).join("")+'</div>';
 }
 function topbar(title,sub,noKids){
-  return '<div class="topbar"><div class="head"><div class="left"><h1>'+esc(title)+'</h1><div class="sub">'+sub+'</div></div>'+themeSeg("theme-m")+'</div>'+(noKids?'':'<div class="right">'+kidSeg()+'</div>')+'</div>';
+  return '<div class="topbar"><div class="head"><div class="left"><h1>'+esc(title)+'</h1><div class="sub">'+sub+'</div></div>'+acctBtn()+'</div>'+(noKids?'':'<div class="right">'+kidSeg()+'</div>')+'</div>';
 }
 function evRow(e,clashIds,opts){
   opts=opts||{};
@@ -444,7 +448,7 @@ function openInbox(){
 function vOverview(){
   var now=new Date();
   var sync=S.sync&&S.sync.lastRun?' · <button class="synclink" data-act="inbox">Synced '+esc(agoText(S.sync.lastRun))+'</button>':'';
-  var h='<div class="topbar"><div class="head"><div class="left"><h1>Up next</h1><div class="sub">'+esc(fDay.format(now))+sync+'</div></div><div class="headr">'+themeSeg("theme-m")+'<button class="ib" data-nav="agenda" aria-label="All events and filters" title="All events and filters">'+ICON.search+'</button></div></div><div class="right">'+kidSeg()+'</div></div>';
+  var h='<div class="topbar"><div class="head"><div class="left"><h1>Today</h1><div class="sub">'+esc(fDay.format(now))+sync+'</div></div><div class="headr">'+acctBtn()+'<button class="ib" data-nav="agenda" aria-label="All events and filters" title="All events and filters">'+ICON.search+'</button></div></div><div class="right">'+kidSeg()+'</div></div>';
   if(S.dbState==="none") return h+emptyBoard();
   var main='<div class="uptop">'+upHero(now)+upTodos(now)+'</div>';
   for(var i=0;i<UI.feedDays;i++){
@@ -1070,7 +1074,7 @@ function openEvent(id,refresh){
   if(S.canWrite&&UI.cancelAsk===e.id&&!e.hidden){
     b+='<div class="cancelbox"><b>Cancel this event</b><label class="lbl" for="cx-reason">Why? (optional)</label><input id="cx-reason" maxlength="160" placeholder="e.g. Birthday party, only going to part of it" value="'+esc(draft!=null?draft:(e.cancelReason||''))+'">'+
       '<div class="toolbar"><button class="btn primary" data-act="cancel" data-id="'+esc(e.id)+'">Mark cancelled</button><button class="btn danger" data-act="hide" data-id="'+esc(e.id)+'">Cancel and remove from board</button><button class="btn" data-act="cancel-no">Never mind</button></div>'+
-      '<span class="note">“Remove from board” hides it from Up next, Week and Month. Agenda › Only removed events brings it back.</span></div>';
+      '<span class="note">“Remove from board” hides it from Today, Week and Month. Agenda › Only removed events brings it back.</span></div>';
   } else if(S.canWrite) b+='<div class="toolbar">'+(e.source==="manual"?'<button class="btn" data-act="edit" data-id="'+esc(e.id)+'">'+ICON.edit+'Edit</button>':'')+
     (e.hidden?'<button class="btn primary" data-act="unhide" data-id="'+esc(e.id)+'">Put back on the board</button>':
       (e.status==="cancelled"?'<button class="btn" data-act="uncancel" data-id="'+esc(e.id)+'">Mark as on</button><button class="btn" data-act="hide" data-id="'+esc(e.id)+'">Remove from board</button>':'<button class="btn" data-act="cancel-ask" data-id="'+esc(e.id)+'">Cancel…</button>'))+
@@ -1514,6 +1518,7 @@ document.addEventListener("click",function(ev){
   }
   var a=t.dataset.act,now=new Date();
   if(a==="close")closeDrawer();
+  else if(a==="account"){if(HOUSE.onAccount)HOUSE.onAccount()}
   else if(a==="add")openAdd(t.dataset.date);
   else if(a==="edit")openAdd(null,t.dataset.id);
   else if(a==="fill")fillFromMessage();
@@ -1630,5 +1635,5 @@ setTimeout(function(){if(S.dbState==="loading"){S.dbState="none";render()}},1100
 
 /* ---------- what the app around the board uses ---------- */
 var bsub=document.querySelector(".brand div span");if(bsub)bsub.textContent=kidNamesLine();
-return {S:S,UI:UI,render:render,openEvent:openEvent,openRoutine:openRoutine,openAdd:openAdd,addPending:addPending,renderPend:renderPend,showDrawer:showDrawer,closeDrawer:closeDrawer,toast:toast,esc:esc,setLogos:setLogos};
+return {S:S,UI:UI,render:render,openEvent:openEvent,openRoutine:openRoutine,openAdd:openAdd,addPending:addPending,renderPend:renderPend,showDrawer:showDrawer,themeSeg:themeSeg,setTheme:function(t){UI.theme=t;applyTheme();saveUI();render()},closeDrawer:closeDrawer,toast:toast,esc:esc,setLogos:setLogos};
 }

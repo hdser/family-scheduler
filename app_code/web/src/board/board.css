@@ -501,7 +501,7 @@ button.blk:hover{filter:brightness(.97)}
   .app{grid-template-columns:minmax(0,1fr)}
   .rail{display:none}
   .topbar .theme-m{display:inline-flex}
-  .main{padding-inline:16px;padding-block:16px calc(96px + env(safe-area-inset-bottom,0px));gap:18px}
+  .main{padding-inline:16px;padding-block:16px calc(150px + env(safe-area-inset-bottom,0px));gap:18px}
   .topbar{align-items:stretch;flex-direction:column;gap:12px}
   .topbar .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
   .topbar .right{display:grid;grid-template-columns:1fr;gap:8px}
@@ -874,4 +874,21 @@ button.slotbtn:hover b{text-decoration:underline;text-underline-offset:2px}
 .club h3 .crest{vertical-align:-4px}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
+}
+
+/* ---------- the app around the board ---------- */
+/* Account and settings: a round button in the phone header (where the appearance switch was),
+   and a row in the desktop rail. */
+.acct{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;padding:0;cursor:pointer;color:var(--ink);flex:none}
+.acct-av{display:grid;place-items:center;width:100%;height:100%;font-weight:700;font-size:.95rem}
+.acct-av svg{width:20px;height:20px}
+.acct-row{width:100%;justify-content:flex-start;gap:10px}
+.acct-row .acct-av{width:28px;height:28px;border-radius:50%;background:var(--panel-2);flex:none;font-size:.8rem}
+/* Touch screens: frequent controls at least 48px tall, the rest at least 44px. */
+@media (pointer:coarse){
+  .seg button{min-height:48px}
+  .tt-ctrl .seg button,.btn.sm,.cal-f select,.urange button{min-height:44px}
+  .ib{width:44px;height:44px}
+  .check{min-height:44px}
+  .check input{width:22px;height:22px}
 }
