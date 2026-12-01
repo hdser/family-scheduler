@@ -133,7 +133,7 @@ async function openBoard(fb, user) {
   }
   const canWrite = household.role === "owner" || household.role === "adult";
   const db = familyDb(fb.db, household.fid, user.uid);
-  const board = startBoard(makeClaude({ db, canWrite, sample: serverSample(fb.call("readMessage"), notify) }), household.house, user);
+  const board = startBoard(makeClaude({ db, canWrite, sample: serverSample(fb.call("readMessage"), notify) }), { ...household.house, me: { personId: household.personId, name: String(user.displayName || "").split(" ")[0] || user.email } }, user);
   hideGate();
   window.addEventListener("teamsheet:write-error", (e) =>
     notify(e.detail?.code === "invalid_argument" ? "A change couldn't be saved: you can view this board but not change it." : "A change couldn't be saved."),

@@ -104,14 +104,17 @@ test("a change made offline is kept and syncs when back online", async ({ page, 
   await expect(page.locator("#fts-banner")).toHaveText(/Offline/);
   await page.getByRole("dialog").locator('[data-att="maybe"]').click();
   await expect(page.getByRole("dialog").locator('[data-att="maybe"]')).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#fts-banner")).toHaveText("Offline · 1 change waiting to sync");
   expect(field(await get(request, `families/${fid}/events/ev-20261017-northside-cup`), "attend")).toBeUndefined();
 
   await context.setOffline(false);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect.poll(async () => field(await get(request, `families/${fid}/events/ev-20261017-northside-cup`), "attend"), { timeout: 20000 }).toBe("maybe");
+  await expect(page.locator("#fts-banner")).toBeHidden({ timeout: 20000 }); // nothing left waiting
 });
 
-test("inviting the other parent: they open the link, sign in and share the board", async ({ page, browser }) => {
+// Robin sets up the household (with a first event) and invites Sam, who signs in on another phone.
+async function twoParents(page, browser, firstEvent = "Football match") {
   // No share sheet in the test browser: the link is shown instead.
   await page.addInitScript(() => {
     delete Navigator.prototype.share;
@@ -119,6 +122,11 @@ test("inviting the other parent: they open the link, sign in and share the board
   await signIn(page, "Robin Lindqvist");
   await setUpHousehold(page, "The Lindqvists", ["Alva"]);
   await expect(page.locator("#a-title")).toBeVisible({ timeout: 20000 });
+  if (firstEvent) {
+    await page.locator("#a-title").fill(firstEvent);
+    await page.locator("#a-save").click();
+    await expect(page.getByRole("dialog")).toContainText("It's on the board", { timeout: 10000 });
+  }
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Account and settings" }).click();
@@ -126,11 +134,17 @@ test("inviting the other parent: they open the link, sign in and share the board
   const link = page.locator("[data-invite-link]");
   await expect(link).toHaveText(/\/\?invite=[A-Z0-9]{10}$/, { timeout: 20000 });
   const url = await link.textContent();
+  await page.keyboard.press("Escape");
 
   const other = await browser.newContext();
   const sam = await other.newPage();
   await signIn(sam, "Sam Lindqvist", url.replace(/^https?:\/\/[^/]+/, ""));
   await expect(sam.getByRole("heading", { name: "Today", exact: true, level: 1 })).toBeVisible({ timeout: 20000 });
+  return { sam, other };
+}
+
+test("inviting the other parent: they open the link, sign in and share the board", async ({ page, browser }) => {
+  const { sam, other } = await twoParents(page, browser, null);
   await expect(sam.locator(".brand div span")).toHaveText("Alva");
   await sam.getByRole("button", { name: "Account and settings" }).click();
   const settings = sam.getByRole("dialog");
@@ -139,4 +153,57 @@ test("inviting the other parent: they open the link, sign in and share the board
   await expect(settings.locator("[data-members]")).toContainText("parent");
   await expect(settings.locator("[data-pid] [data-name]")).toHaveCount(3); // Alva, Robin, and Sam's own person
   await other.close();
+});
+
+test("two parents change the same event while both are offline: both changes are kept", async ({ page, browser, context, request }) => {
+  const { sam, other } = await twoParents(page, browser);
+  const fid = await familyOf(request, "Robin Lindqvist");
+  const ev = (await get(request, `families/${fid}/events`)).documents[0];
+  const id = ev.name.split("/").pop();
+
+  await context.setOffline(true);
+  await other.setOffline(true);
+
+  // Robin answers Going.
+  await page.goto(`/#event=${id}`);
+  await page.getByRole("dialog").locator('[data-att="going"]').click();
+  await expect(page.getByRole("dialog")).toContainText("Going · answered by Robin");
+  await expect(page.locator("#fts-banner")).toContainText(/Offline|change/);
+
+  // Sam adds a note to the same event.
+  await sam.goto(`/#event=${id}`);
+  await sam.getByRole("dialog").getByRole("button", { name: "Edit" }).click();
+  await sam.locator("#a-notes").fill("Bring shin pads");
+  await sam.locator("#a-save").click();
+
+  // Nothing has reached the server yet.
+  expect(field(await get(request, `families/${fid}/events/${id}`), "attend")).toBeUndefined();
+
+  await context.setOffline(false);
+  await other.setOffline(false);
+  await expect
+    .poll(async () => {
+      const d = await get(request, `families/${fid}/events/${id}`);
+      return [field(d, "attend"), field(d, "notes"), field(d, "attendBy")];
+    }, { timeout: 30000 })
+    .toEqual(["going", "Bring shin pads", "robin"]);
+
+  // And each phone sees the other's change, with who answered.
+  await sam.goto(`/?again=1#event=${id}`);
+  await expect(sam.getByRole("dialog")).toContainText("Going · answered by Robin", { timeout: 20000 });
+  await other.close();
+});
+
+test("signing out removes the household's data from the phone", async ({ page }) => {
+  await signIn(page, "Robin");
+  await startSample(page);
+  const before = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
+  expect(before.some((n) => n.startsWith("firestore/"))).toBe(true);
+
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible({ timeout: 20000 });
+  const after = await page.evaluate(async () => (await indexedDB.databases()).map((d) => d.name));
+  expect(after.filter((n) => n.startsWith("firestore/"))).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem("teamsheet-ui"))).toBeNull();
 });

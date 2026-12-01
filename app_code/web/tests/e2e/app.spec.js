@@ -63,6 +63,17 @@ test("the back gesture closes a sheet and stays in the app", async ({ page }) =>
   await expect(page).toHaveURL(/\/$/);
 });
 
+test("who is at work during an activity shows in its sheet, not only on hover", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__demoSetup = ({ house, data }) => {
+      data.timetable["tt-sam-work"] = { person: "sam", kind: "work", label: "Work", day: 2, start: "12:00", end: "18:00" };
+      return { house, data };
+    };
+  });
+  await page.goto(`/#routine=r-northside-tue@${thisWeekday(2)}`);
+  await expect(page.getByRole("dialog")).toContainText("Sam at work 12:00–18:00");
+});
+
 test("#add opens the add sheet", async ({ page }) => {
   await page.goto("/#add");
   await expect(page.locator("#a-paste")).toBeVisible();
@@ -92,6 +103,30 @@ test("sharing a screenshot and text from another app opens them in the add sheet
   await expect(page.locator("#toastRoot")).toContainText("needs an account");
   // The shared items are removed once opened.
   expect(await page.evaluate(async () => (await (await caches.open("share-inbox")).keys()).length)).toBe(0);
+});
+
+test("shared while offline: kept, and read once back online", async ({ page, context }) => {
+  await controlled(page);
+  await context.setOffline(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.evaluate(() => {
+    const form = Object.assign(document.createElement("form"), { method: "POST", action: "/share", enctype: "multipart/form-data" });
+    form.append(Object.assign(document.createElement("input"), { name: "text", value: "Training moved to 18:00 on Thursday" }));
+    document.body.append(form);
+    form.submit();
+  });
+  await expect(page.locator("#a-paste")).toHaveValue("Training moved to 18:00 on Thursday");
+  await expect(page.locator("#fts-banner")).toContainText("1 shared item to read later");
+  // Closing the form doesn't lose it.
+  await page.keyboard.press("Escape");
+  await context.setOffline(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(page.locator("#fts-banner")).toContainText("1 shared item waiting");
+  await page.locator("#fts-banner [data-read-shares]").click();
+  await expect(page.locator("#a-paste")).toHaveValue("Training moved to 18:00 on Thursday");
+  // Reading it now (the sample board has no server, and says so) takes it out of the inbox.
+  await expect(page.locator("#toastRoot")).toContainText("needs an account");
+  await expect(page.locator("#fts-banner")).not.toContainText("shared item");
 });
 
 test("the app opens offline once it has been visited", async ({ page, context }) => {

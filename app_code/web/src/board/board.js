@@ -17,6 +17,12 @@ var KIDBY={};KIDL.forEach(function(k){KIDBY[k.id]=k});
 var FIRSTKID=KID_IDS[0]||"both",FIRSTP=KID_IDS[0]||ADULT_IDS[0]||"";
 var LEAGUE=HOUSE.league||{},LEAGUE_RE=LEAGUE.teamMatch?new RegExp(LEAGUE.teamMatch,"i"):/$^/;
 var EXAMPLE_PARTY=(HOUSE.examples&&HOUSE.examples.party)||"Maja's birthday party";
+/* "now" in the household's time zone. Board times are the household's wall clock, read as
+   the phone's local time (parseLocal), so "now" must be the household's wall clock too,
+   even when the phone is set to another zone. */
+var HTZ=HOUSE.timezone||"Europe/Stockholm",HFMT=null;
+try{HFMT=new Intl.DateTimeFormat("en-CA",{timeZone:HTZ,year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"})}catch(e){HFMT=null}
+function NOW(){var d=new Date();if(!HFMT)return d;var p={};HFMT.formatToParts(d).forEach(function(x){p[x.type]=x.value});return new Date(+p.year,+p.month-1,+p.day,+p.hour,+p.minute,+p.second,d.getMilliseconds())}
 function isKid(p){return KID_IDS.indexOf(p)>=0}
 function isAdult(p){return ADULT_IDS.indexOf(p)>=0}
 function laneHeads(){return KIDL.map(function(k){return '<span class="ln'+k.slot+'">'+esc(k.name)+'</span>'}).join("")}
@@ -101,7 +107,7 @@ var fMonth=new Intl.DateTimeFormat("en-GB",{month:"long",year:"numeric"});
 var fW=new Intl.DateTimeFormat("en-GB",{weekday:"short"});
 var fM=new Intl.DateTimeFormat("en-GB",{month:"short"});
 function sameDay(a,b){return a.getFullYear()===b.getFullYear()&&a.getMonth()===b.getMonth()&&a.getDate()===b.getDate()}
-function rel(d){var now=new Date();var days=Math.round((sod(d)-sod(now))/864e5);if(days===0)return "today";if(days===1)return "tomorrow";if(days===-1)return "yesterday";if(days>1&&days<7)return "in "+days+" days";if(days<0)return Math.abs(days)+" days ago";return fDay.format(d)}
+function rel(d){var now=NOW();var days=Math.round((sod(d)-sod(now))/864e5);if(days===0)return "today";if(days===1)return "tomorrow";if(days===-1)return "yesterday";if(days>1&&days<7)return "in "+days+" days";if(days<0)return Math.abs(days)+" days ago";return fDay.format(d)}
 function agoText(iso){var d=new Date(iso);if(isNaN(d))return "";var m=Math.round((Date.now()-d)/6e4);if(m<1)return "just now";if(m<60)return m+" min ago";var h=Math.round(m/60);if(h<24)return h+" h ago";return Math.round(h/24)+" d ago"}
 function kidChip(k){var K=KIDS[k]||KIDS.both;return '<span class="kid k-'+esc(k in KIDS?k:"both")+'">'+esc(K.name)+'</span>'}
 function clubName(id){var c=S.clubs.find(function(c){return c.id===id});return c?(c.short||c.name):(id||"")}
@@ -204,7 +210,7 @@ function topbar(title,sub,noKids){
 }
 function evRow(e,clashIds,opts){
   opts=opts||{};
-  var now=new Date();
+  var now=NOW();
   var cls="ev"+(e.optional&&e.attend!=="going"?" optional":"")+(e.status==="tentative"?" tentative":"")+(e.attend==="not"?" notgoing":"")+(clashIds&&clashIds[e.id]?" clash":"")+(e.status==="cancelled"?" cancelled":"")+(e._e<now?" past":"");
   var multi=!sameDay(e._s,addDays(e._e,e._timed?0:-1));
   var time=e.status==="cancelled"?'<span class="tag cancel">Cancelled</span>':(e._timed?hm(e._s):(multi?fDay.format(e._s).split(" ").slice(1).join(" ")+"–"+fDay.format(addDays(e._e,-1)).split(" ").slice(1).join(" "):"All day"));
@@ -228,7 +234,7 @@ function evRow(e,clashIds,opts){
     '<div class="ev-time">'+time+'</div></button>';
 }
 function todoRow(t){
-  var due=todoDue(t),now=new Date(),over=due&&due<now&&!t.done;
+  var due=todoDue(t),now=NOW(),over=due&&due<now&&!t.done;
   var dueTxt=t.dueLabel||(due?(over?"was due "+fDay.format(due):"by "+fDay.format(due)+(hasTime(t.due)?" "+hm(due):"")):"");
   var links="";
   if(t.url) links+='<a href="'+esc(t.url)+'" target="_blank" rel="noopener">'+esc(t.linkLabel||"Open")+'</a>';
@@ -249,6 +255,8 @@ function emptyBoard(){
 /* ---------- shared: one day's items (weekly sessions + dated events) ---------- */
 /* adults at work while a kid has sports: 30 min margin for getting there and back */
 function workAt(d){var out=[];ADULT_IDS.forEach(function(p){slotsFor(p,d).filter(function(s){return s.kind==="work"&&s.start&&s.end}).forEach(function(s){out.push({p:p,s:parseLocal(ymd(d)+"T"+s.start),e:parseLocal(ymd(d)+"T"+s.end)})})});return out}
+/* "Sam at work 07:00–15:00" for a sheet (on a phone there is no hover to show it) */
+function workLine(it,d){var ws=workOverlap(it,d);return ws.map(function(w){return esc(PEOPLE[w.p].name)+' at work <span class="mono">'+hm(w.s)+'–'+hm(w.e)+'</span>'}).join("<br>")}
 function workOverlap(it,d){
   if(!it.timed||!it.s||it.cancelled||it.tentative||it.kid==="both")return [];
   if(it.ev&&!committed(it.ev))return [];
@@ -310,7 +318,7 @@ function nextItem(now){
 }
 function relIn(d,now){var m=Math.round((d-now)/6e4);if(m<60)return "in "+m+" min";var h=Math.floor(m/60),mm=m%60;if(h<24)return "in "+h+" h"+(mm?" "+mm+" min":"");return rel(d)}
 function sideNeeds(){
-  var td=openTodos().slice().sort(todoSort).slice(0,5),now=new Date();
+  var td=openTodos().slice().sort(todoSort).slice(0,5),now=NOW();
   return '<section class="panel"><div class="panel-h"><h2>Needs action</h2><button class="more" data-nav="todos">All '+openTodos().length+'</button></div><div class="panel-b">'+(td.length?td.map(function(t){
     var due=todoDue(t),over=due&&due<now;
     return '<div class="mini-todo"><input type="checkbox" data-todo="'+esc(t.id)+'" id="mt-'+esc(t.id)+'"'+(S.canWrite?'':' disabled')+' aria-label="Mark done: '+esc(t.title)+'"><label for="mt-'+esc(t.id)+'"><b>'+esc(t.title)+'</b><span class="'+((over||t.priority==="high")?'over':'')+'">'+esc(t.kid&&KIDS[t.kid]?(t.kid==="both"?"Family":KIDS[t.kid].name)+' · ':'')+esc(t.dueLabel||(due?(over?"was due ":"by ")+fDay.format(due)+(hasTime(t.due)?" "+hm(due):""):""))+'</span></label></div>';
@@ -318,14 +326,14 @@ function sideNeeds(){
 }
 function sideWork(){
   if(!S.timetable.some(function(s){return s.kind==="work"}))return "";
-  var now=new Date(),rows=[];
+  var now=NOW(),rows=[];
   for(var i=0;i<14;i++){var d=addDays(sod(now),i);itemsForDay(d).forEach(function(it){if(it.work&&it.work.length&&it.e>now)rows.push({d:d,it:it})})}
   return '<section class="panel"><div class="panel-h"><h2>Sports while at work</h2></div><div class="panel-b">'+(rows.length?rows.slice(0,8).map(function(r){var it=r.it;
     var open=it.ev?' data-open="'+esc(it.id)+'"':(it.rid?' data-routine="'+esc(it.rid)+'" data-rdate="'+esc(it.date)+'"':'');
     return '<div class="wrow"><span class="mono">'+esc(fDay.format(r.d))+'</span><div><button class="copy" style="padding:0;color:var(--ink);font-weight:600;font-size:.88rem"'+open+'>'+esc(it.ev?it.ev.title:it.title)+'</button> <span class="who '+esc(it.kid)+'">'+esc(KIDS[it.kid]?KIDS[it.kid].name:'')+'</span><div class="note">'+hm(it.s)+(it.e?'–'+hm(it.e):'')+' · '+it.work.map(function(w){return '<span style="color:'+PCOL[w.p]+';font-weight:600">'+esc(PEOPLE[w.p].name)+'</span> working '+hm(w.s)+'–'+hm(w.e)}).join(", ")+'</div></div></div>'}).join(""):'<p class="empty">No sports during work in the next two weeks.</p>')+'</div></section>';
 }
 function sideClashes(){
-  var now=new Date(),cl=computeClashes(allEvents()).pairs.filter(function(p){return matchKid(p[0].kid)&&p[0]._e>now});
+  var now=NOW(),cl=computeClashes(allEvents()).pairs.filter(function(p){return matchKid(p[0].kid)&&p[0]._e>now});
   var wed=S.routine.some(function(r){return false});
   if(!cl.length)return "";
   return '<section class="panel"><div class="panel-h"><h2>Clashes</h2></div><div class="panel-b">'+cl.map(function(p){return '<div style="font-size:.88rem;line-height:1.45"><b style="color:var(--warn)">'+esc(fDay.format(p[0]._s))+'</b> · '+esc(KIDS[p[0].kid].name)+': '+esc(p[0].short||p[0].title)+' ('+hm(p[0]._s)+') and '+esc(p[1].short||p[1].title)+' ('+hm(p[1]._s)+'). <button class="copy" style="padding:0" data-open="'+esc(p[0].id)+'">Review</button></div>'}).join("")+'</div></section>';
@@ -446,7 +454,7 @@ function openInbox(){
   showDrawer("Latest from the inbox",b);
 }
 function vOverview(){
-  var now=new Date();
+  var now=NOW();
   var sync=S.sync&&S.sync.lastRun?' · <button class="synclink" data-act="inbox">Synced '+esc(agoText(S.sync.lastRun))+'</button>':'';
   var h='<div class="topbar"><div class="head"><div class="left"><h1>Today</h1><div class="sub">'+esc(fDay.format(now))+sync+'</div></div><div class="headr">'+acctBtn()+'<button class="ib" data-nav="agenda" aria-label="All events and filters" title="All events and filters">'+ICON.search+'</button></div></div><div class="right">'+kidSeg()+'</div></div>';
   if(S.dbState==="none") return h+emptyBoard();
@@ -469,7 +477,7 @@ function todoSort(a,b){
 
 /* Calendar */
 function vCalendar(){
-  var now=new Date();
+  var now=NOW();
   if(!UI.month) UI.month=new Date(now.getFullYear(),now.getMonth(),1);
   if(!UI.selDay) UI.selDay=sod(now);
   var evs=visibleEvents().filter(tentFilter).filter(function(e){return !e.cancelsRoutine&&!e.overrideRoutine}),cl=computeClashes(allEvents());
@@ -504,7 +512,7 @@ function vCalendar(){
 
 /* Agenda */
 function vAgenda(){
-  var now=new Date(),cl=computeClashes(allEvents());
+  var now=NOW(),cl=computeClashes(allEvents());
   var evs=visibleEvents(UI.showHidden).filter(function(e){
     if(UI.showHidden&&!e.hidden)return false;
     if(!UI.showPast&&e._e<sod(now))return false;
@@ -572,7 +580,7 @@ function hourRange(days){
 }
 function hoursCol(h0,h1,hpx){var h='';for(var hr=h0;hr<h1;hr+= (hpx<50?2:1))h+='<span style="top:'+((hr-h0)*hpx)+'px">'+String(hr).padStart(2,"0")+(hpx<50?'':':00')+'</span>';return h}
 function calCtrl(v){
-  var now=new Date(),unit=v==="month"?"month":v==="week"?"week":"day";
+  var now=NOW(),unit=v==="month"?"month":v==="week"?"week":"day";
   var isNow=v==="month"?(UI.month&&UI.month.getMonth()===now.getMonth()&&UI.month.getFullYear()===now.getFullYear()):v==="week"?(UI.weekStart&&sameDay(UI.weekStart,monday(now))):(UI.selDay&&sameDay(UI.selDay,now));
   var r1='<div class="tt-ctrl"><div class="seg tt-view" role="group" aria-label="View">'+[["day","Day"],["week","Week"],["month","Month"]].map(function(o){return '<button data-act="cal-v" data-v="'+o[0]+'" aria-pressed="'+(v===o[0])+'">'+o[1]+'</button>'}).join("")+'</div>'+
     '<span class="spacer"></span><button class="btn icon sm" data-act="cal-prev" aria-label="Previous '+unit+'">'+ICON.left+'</button><button class="btn sm" data-act="cal-today"'+(isNow?' disabled':'')+'>Today</button><button class="btn icon sm" data-act="cal-next" aria-label="Next '+unit+'">'+ICON.right+'</button></div>';
@@ -581,13 +589,13 @@ function calCtrl(v){
   return r1+r2;
 }
 function calStep(n){
-  var now=new Date(),v=UI.calView;
+  var now=NOW(),v=UI.calView;
   if(v==="month"){UI.month=new Date((UI.month||now).getFullYear(),(UI.month||now).getMonth()+n,1);return}
   var sd=UI.selDay||sod(now);
   sd=addDays(sd,v==="week"?7*n:n);UI.selDay=sd;UI.weekStart=monday(sd);
 }
 function vWeek(mode){
-  var now=new Date();
+  var now=NOW();
   if(!UI.weekStart) UI.weekStart=monday(now);
   mode=mode||"week";
   if(mode==="day"){if(!UI.selDay)UI.selDay=sod(now);UI.weekStart=monday(UI.selDay)}
@@ -646,7 +654,7 @@ function vWeek(mode){
 
 /* To-dos */
 function vTodos(){
-  var now=new Date(),h=topbar("To-dos","RSVPs, sign-ups and payments pulled from club emails.");
+  var now=NOW(),h=topbar("To-dos","RSVPs, sign-ups and payments pulled from club emails.");
   if(S.dbState==="none") return h+emptyBoard();
   var list=S.todos.filter(function(t){return matchKid(t.kid||"both")});
   var counts={open:list.filter(function(t){return !t.done}).length,done:list.filter(function(t){return t.done}).length};
@@ -670,7 +678,7 @@ function vTodos(){
 
 /* Clubs */
 function vClubs(){
-  var now=new Date(),h=topbar("Clubs","Who sends what, and where to answer.");
+  var now=NOW(),h=topbar("Clubs","Who sends what, and where to answer.");
   if(S.dbState==="none") return h+emptyBoard();
   var evs=allEvents();
   var cs=S.clubs.filter(function(c){return UI.kid==="all"||(c.kids||[]).indexOf(UI.kid)>=0});
@@ -746,8 +754,8 @@ function layerHtml(d,h0,h1,hpx){
   layerItems(d).forEach(function(x){
     var a=Math.max(h0,x.s.getHours()+x.s.getMinutes()/60),b=Math.min(h1,x.e.getHours()+x.e.getMinutes()/60);if(b<=a)return;
     var top=((a-h0)*hpx).toFixed(1),ht=((b-a)*hpx).toFixed(1),tip=PEOPLE[x.p].name+' · '+(x.type==="school"?'school':(x.label||'work'))+' '+hm(x.s)+'–'+hm(x.e);
-    if(x.type==="school"){var ln=laneOf(x.p);h+='<div class="band" style="top:'+top+'px;height:'+ht+'px;left:calc('+ln[0]+'% + 2px);width:calc('+ln[1]+'% - 4px)" title="'+esc(tip)+'">School '+hm(x.s)+'–'+hm(x.e)+'</div>'}
-    else h+='<div class="wbar '+x.p+'" style="top:'+top+'px;height:'+ht+'px;right:'+(1+6*Math.max(0,ADULT_IDS.indexOf(x.p)))+'px" title="'+esc(tip)+'"></div>';
+    if(x.type==="school"){var ln=laneOf(x.p);h+='<div class="band" style="top:'+top+'px;height:'+ht+'px;left:calc('+ln[0]+'% + 2px);width:calc('+ln[1]+'% - 4px)" title="'+esc(tip)+'" data-tip="'+esc(tip)+'">School '+hm(x.s)+'–'+hm(x.e)+'</div>'}
+    else h+='<div class="wbar '+x.p+'" style="top:'+top+'px;height:'+ht+'px;right:'+(1+6*Math.max(0,ADULT_IDS.indexOf(x.p)))+'px" title="'+esc(tip)+'" data-tip="'+esc(tip)+'"></div>';
   });
   return h;
 }
@@ -761,7 +769,7 @@ function ttBlock(s,top,ht){
   var tm=esc(s.start||'')+(s.end?'–'+esc(s.end):'');
   var inner=tiny?'<span class="l1">'+(t==="bus"?BUSICON:'')+'<b>'+lab+'</b> <i>'+(t==="bus"?esc(s.start||''):tm)+'</i></span>':
     '<span class="tt-t">'+(t==="bus"?BUSICON:'')+tm+'</span><b>'+lab+'</b>'+(!compact&&s.place?'<span class="tt-p">'+esc(s.place)+'</span>':'')+(!compact&&s.note&&ht>58?'<span class="tt-n">'+esc(s.note)+'</span>':'');
-  return '<button class="tb '+t+(s.date?' dated':'')+'" style="top:'+top.toFixed(1)+'px;height:'+Math.max(14,ht-2).toFixed(1)+'px" data-act="tt-edit" data-id="'+esc(s.id)+'" title="'+esc((s.label||'')+' · '+(s.start||'')+'–'+(s.end||'')+(s.place?' · '+s.place:'')+(s.note?' · '+s.note:''))+'"'+(S.canWrite?'':' disabled')+'>'+inner+'</button>';
+  return '<button class="tb '+t+(s.date?' dated':'')+'" style="top:'+top.toFixed(1)+'px;height:'+Math.max(14,ht-2).toFixed(1)+'px" '+(S.canWrite?'data-act="tt-edit" data-id="'+esc(s.id)+'"':'data-tip="'+esc(ttTip(s))+'"')+' title="'+esc(ttTip(s))+'">'+inner+'</button>';
 }
 /* desktop: a week grid with real time proportions */
 function ttGrid(p,days,now,compact){
@@ -783,7 +791,8 @@ function ttGrid(p,days,now,compact){
   return '<section class="ttg '+esc(p)+(compact?' compact':'')+'" aria-label="Week timetable"><div class="ttg-in" style="--n:'+days.length+'">'+head+'<div class="ttg-row" style="--n:'+days.length+'"><div class="ttg-hours" style="height:'+H+'px">'+hours+'</div>'+cols+'</div></div></section>';
 }
 /* phone: pick a day, then a clean timeline list */
-function ttMini(s,top,ht){var t=slotType(s);return '<button class="tb mini '+t+(s.date?' dated':'')+'" style="top:'+top.toFixed(1)+'px;height:'+Math.max(12,ht-2).toFixed(1)+'px" data-act="tt-edit" data-id="'+esc(s.id)+'" title="'+esc((s.label||'')+' · '+(s.start||'')+'–'+(s.end||''))+'"'+(S.canWrite?'':' disabled')+'>'+(t==="bus"?BUSICON:'<b>'+esc(t==="work"?(s.start+'–'+s.end):ttCode(s.label))+'</b>')+'</button>'}
+function ttTip(s){return (s.label||'')+' · '+(s.start||'')+'–'+(s.end||'')+(s.place?' · '+s.place:'')+(s.note?' · '+s.note:'')}
+function ttMini(s,top,ht){var t=slotType(s);return '<button class="tb mini '+t+(s.date?' dated':'')+'" style="top:'+top.toFixed(1)+'px;height:'+Math.max(12,ht-2).toFixed(1)+'px" '+(S.canWrite?'data-act="tt-edit" data-id="'+esc(s.id)+'"':'data-tip="'+esc(ttTip(s))+'"')+' title="'+esc(ttTip(s))+'">'+(t==="bus"?BUSICON:'<b>'+esc(t==="work"?(s.start+'–'+s.end):ttCode(s.label))+'</b>')+'</button>'}
 function ttDayList(p,days,now){
   if(!UI.ttDay)UI.ttDay=sod(now);
   var sd=UI.ttDay;
@@ -799,7 +808,7 @@ function ttDayList(p,days,now){
 }
 function ttCode(lbl){var m=/\(([^)]+)\)\s*$/.exec(lbl||"");if(m){return m[1].split(/[ ,]/)[0]}return String(lbl||"").split(/[\s·]/)[0]}
 function ttStep(n){
-  var v=UI.ttView,d=UI.ttDay||sod(new Date());
+  var v=UI.ttView,d=UI.ttDay||sod(NOW());
   if(v==="month")UI.ttDay=new Date(d.getFullYear(),d.getMonth()+n,1);
   else if(v==="week")UI.ttDay=addDays(d,7*n);
   else{var nd=addDays(d,n);if(!ttShowWeekend(UI.ttPerson,monday(nd))&&isoDow(nd)>5)nd=addDays(nd,n>0?8-isoDow(nd):5-isoDow(nd));UI.ttDay=nd}
@@ -828,7 +837,7 @@ function ttMonth(p,now){
   return h+'</div>';
 }
 function vTimetable(){
-  var now=new Date(),phone=isPhone();
+  var now=NOW(),phone=isPhone();
   var p=UI.ttPerson;if(!PEOPLE[p])p=UI.ttPerson=FIRSTP;
   if(!UI.ttView)UI.ttView=phone?"day":"week";
   if(!UI.ttDay)UI.ttDay=sod(now);
@@ -857,7 +866,7 @@ function vTimetable(){
 function openClub(id){
   var c=S.clubs.find(function(x){return x.id===id});if(!c)return;
   drawerEventId=null;drawerRoutine=null;drawerBreaks=false;
-  var now=new Date(),evs=allEvents();
+  var now=NOW(),evs=allEvents();
   var next=evs.filter(function(e){return e.club===c.id&&e._e>now&&e.status!=="cancelled"&&e.status!=="tentative"}).slice(0,3);
   var rr=S.routine.filter(function(r){return r.club===c.id}).sort(function(a,b){return a.day-b.day});
   var tent=evs.filter(function(e){return e.club===c.id&&e.status==="tentative"&&e._e>now}).length;
@@ -896,8 +905,8 @@ function openSlot(id,day){
       '<div id="i-rows"></div><div class="or">Or add one by hand</div>':'')+
     '<label for="s-label">What<input id="s-label" maxlength="60" placeholder="e.g. Maths (MA), PE (IDH), Evening shift" value="'+v("label")+'"></label>'+
     '<label for="s-rep">Repeats<select id="s-rep"><option value="weekly"'+sel(rep,"weekly")+'>Every week</option><option value="date"'+sel(rep,"date")+'>One date only (a shift)</option></select></label>'+
-    '<label for="s-day" id="s-dayw"'+(rep==="weekly"?'':' hidden')+'>Day<select id="s-day">'+[1,2,3,4,5,6,7].map(function(n){return '<option value="'+n+'"'+sel(s?s.day:(day||isoDow(new Date())),n)+'>'+DOWN[n]+'</option>'}).join("")+'</select></label>'+
-    '<label for="s-date" id="s-datew"'+(rep==="date"?'':' hidden')+'>Date<input id="s-date" type="date" value="'+(s&&s.date?esc(s.date):ymd(new Date()))+'"></label>'+
+    '<label for="s-day" id="s-dayw"'+(rep==="weekly"?'':' hidden')+'>Day<select id="s-day">'+[1,2,3,4,5,6,7].map(function(n){return '<option value="'+n+'"'+sel(s?s.day:(day||isoDow(NOW())),n)+'>'+DOWN[n]+'</option>'}).join("")+'</select></label>'+
+    '<label for="s-date" id="s-datew"'+(rep==="date"?'':' hidden')+'>Date<input id="s-date" type="date" value="'+(s&&s.date?esc(s.date):ymd(NOW()))+'"></label>'+
     '<div class="row"><label for="s-start">Start<input id="s-start" type="time" value="'+v("start")+'" required></label><label for="s-end">End<input id="s-end" type="time" value="'+v("end")+'" required></label></div>'+
     '<label for="s-place">Where<input id="s-place" maxlength="80" value="'+v("place")+'"></label>'+
     '<label for="s-note">Reminder<input id="s-note" maxlength="80" placeholder="e.g. Gym clothes" value="'+v("note")+'"></label>'+
@@ -944,7 +953,7 @@ function readSchedule(){
   var msg=document.getElementById("i-msg"),txt=document.getElementById("i-text").value.trim(),p=fv("i-person","s-person"),kind=fv("i-kind","s-kind");if(kind!=="work")kind="school";
   var imgs=S.sampleImg?IMP.filter(function(f){return !S.sampleImg.mediaTypes||S.sampleImg.mediaTypes.indexOf(f.type)>=0}).slice(0,S.sampleImg.maxCount||4):[];
   if(!txt&&!imgs.length){msg.hidden=false;msg.className="fillmsg err";msg.textContent="Add a photo or paste the text first.";return}
-  var now=new Date();
+  var now=NOW();
   var prompt='Read this '+(kind==="school"?'school timetable (Swedish primary school; subjects may be abbreviations like MA, SV, EN, SO, NO, TK, IDH, BL, MU, SL)':'work roster / shift schedule')+' for '+PEOPLE[p].name+'. Today is '+ymd(now)+'.\n'+
     'Return ONLY JSON: {"slots":[{"day":1-7 or null,"date":"YYYY-MM-DD" or null,"start":"HH:MM","end":"HH:MM","label":"short English name followed by the official code from the schedule in parentheses, e.g. Maths (MA), Swedish (SV), English (EN), Social studies · Geography (SO/GE), Science & tech · Physics (NO/TK, FY), PE (IDH), Art (BL), Music (MU), Crafts (SL), Study time (Studietid); no code for Lunch or Transport; for rosters use the shift name","place":"room or site or empty","note":"short reminder, e.g. Gym clothes for PE, else empty"}]}\n'+
     'Use "day" (1=Monday … 7=Sunday) for a repeating weekly timetable, and "date" for rosters with specific dates. Work out each date from the day numbers, week numbers (e.g. v42) and month shown; dates are in the current school year around today.'+(kind==="work"?' This is a work roster: include ONLY booked or confirmed shifts (for example entries with a green tick, or with a workplace name). Skip availability, requests, open time ranges and anything marked with a clock or question icon. Put the workplace in "place" (if the name is cut off with "..." write only the visible part, without the dots) and use "Work" as the label unless the roster names the shift.':'')+' Include every block, in time order. If a block says a pupil is in one of several groups, label it e.g. "Maths or Crafts (MA / SL, by group)".'+
@@ -1022,7 +1031,7 @@ function openEvent(id,refresh){
   if(!refresh&&drawerEventId!==id) UI.cancelAsk=null;
   drawerEventId=id;drawerRoutine=null;drawerBreaks=false;
   var draft=refresh?(document.getElementById("cx-reason")||{}).value:null;
-  var cl=computeClashes(allEvents()),now=new Date();
+  var cl=computeClashes(allEvents()),now=NOW();
   var other=cl.pairs.filter(function(p){return p[0].id===id||p[1].id===id}).map(function(p){return p[0].id===id?p[1]:p[0]});
   var when=e._timed?fLong.format(e._s)+', '+hm(e._s)+(e.end&&hasTime(e.end)?'–'+hm(e._e):''):(sameDay(e._s,addDays(e._e,-1))?fLong.format(e._s):fLong.format(e._s)+' – '+fLong.format(addDays(e._e,-1)));
   var row=function(k,v){return v?'<dt>'+k+'</dt><dd>'+v+'</dd>':''};
@@ -1031,10 +1040,10 @@ function openEvent(id,refresh){
   if(other.length) b+='<div class="alert">'+ICON.warn+'<div><b>Clash.</b> Overlaps '+other.map(function(o){return '<button data-open="'+esc(o.id)+'">'+esc(o.title)+'</button> ('+hm(o._s)+(o.place?', '+esc(o.place):'')+')'}).join(", ")+'.</div></div>';
   if(e.status==="tentative"){
     var ov=allEvents().filter(function(x){return x.id!==id&&committed(x)&&x.status!=="cancelled"&&x.kid===e.kid&&x._timed&&e._timed&&x._s<e._e&&e._s<x._e});
-    b+='<p class="note" style="margin:0">This is '+esc(e.team||'one team')+'’s match day from the league schedule. '+esc(KIDS[e.kid]?KIDS[e.kid].name:'She')+' only plays if her SportAdmin call-up names this day; the board confirms it automatically when that call-up arrives.</p>';
+    b+='<p class="note" style="margin:0">This is '+esc(e.team||'one team')+'’s match day from the league schedule. '+esc(KIDS[e.kid]?KIDS[e.kid].name:'Your child')+' only plays if the club’s call-up names this day; the board confirms it when that call-up arrives.</p>';
     if(ov.length) b+='<div class="alert">'+ICON.warn+'<div><b>Possible clash.</b> If she plays this one, it overlaps '+ov.map(function(o){return '<button data-open="'+esc(o.id)+'">'+esc(o.title)+'</button> ('+hm(o._s)+')'}).join(", ")+'.</div></div>';
   }
-  b+='<dl class="detail">'+row("When",esc(when))+row("Meet (samling)",e.meet?'<span class="mono">'+esc(e.meet)+'</span>':'')+row("Where",e.place?'<a href="'+mapsUrl(e.place)+'" target="_blank" rel="noopener">'+esc(e.place)+'</a>':'')+row("Club",(e.club?'<button class="linkish" data-act="club-open" data-id="'+esc(e.club)+'">'+esc(clubName(e.club))+'</button>':''))+
+  b+='<dl class="detail">'+row("When",esc(when))+row("Meet (samling)",e.meet?'<span class="mono">'+esc(e.meet)+'</span>':'')+row("Where",e.place?'<a href="'+mapsUrl(e.place)+'" target="_blank" rel="noopener">'+esc(e.place)+'</a>':'')+row("Club",(e.club?'<button class="linkish" data-act="club-open" data-id="'+esc(e.club)+'">'+esc(clubName(e.club))+'</button>':''))+row("Work",workLine({timed:e._timed,s:e._s,e:e._e,kid:e.kid,ev:e,cancelled:e.status==="cancelled",tentative:e.status==="tentative"},sod(e._s)))+
     row("Reply by",e.rsvpBy?esc(fDay.format(parseLocal(e.rsvpBy)))+(hasTime(e.rsvpBy)?' '+hm(parseLocal(e.rsvpBy)):'')+(parseLocal(e.rsvpBy)<now?' <span class="tag">passed</span>':''):'')+
     row("Team",e.team?esc(e.team)+(e.series?' · '+esc(e.series):''):'')+
     row("Notes",e.notes?esc(e.notes):'')+'</dl>';
@@ -1048,6 +1057,7 @@ function openEvent(id,refresh){
     if(S.canWrite){
       b+='<div class="attend"><span class="lbl">'+(e.optional?'Are you going?':'Is '+(e.kid==="both"?'the family':esc(KIDS[e.kid].name))+' going?')+'</span><div class="seg" role="group" aria-label="Attendance">'+
         ["going","maybe","not"].map(function(k){return '<button data-att="'+k+'" data-id="'+esc(e.id)+'" aria-pressed="'+(e.attend===k)+'">'+ATTEND[k]+'</button>'}).join("")+'</div>'+
+        (e.attend&&e.attendBy?'<span class="note">'+esc(ATTEND[e.attend])+' · answered by '+esc(PEOPLE[e.attendBy]?PEOPLE[e.attendBy].name:e.attendBy)+(e.attendAt?' '+esc(agoText(e.attendAt)):'')+'</span>':'')+
         (e.rsvpUrl&&e.attend&&e.attend!=="maybe"?'<span class="note">This only updates the board. Answer the club too, using the button below.</span>':'')+'</div>';
     } else if(e.attend){ b+='<div class="toolbar">'+attendTag(e)+'</div>'; }
   }
@@ -1095,7 +1105,7 @@ function openRoutine(rid,ds,refresh){
   var row=function(k,v){return v?'<dt>'+k+'</dt><dd>'+v+'</dd>':''};
   var rl=function(id){var x=S.routine.find(function(y){return y.id===id});return x?(x.label||"the other session"):"the other session"};
   var b='<div class="toolbar">'+kidChip(r.kid)+'<span class="tag">Weekly · '+esc(DOWN[r.day]||'')+'</span>'+(r._cancelled?(r._skipped?'<span class="tag">Skipped this week</span>':'<span class="tag cancel">Cancelled this week</span>'):'')+'</div>';
-  b+='<dl class="detail">'+row("Date",esc(fLong.format(day)))+row("Time",r.start?'<span class="mono">'+esc(r.start)+(r.end?'–'+esc(r.end):'')+'</span>':'')+row("Where",esc(r.place||''))+row("Club",(r.club?'<button class="linkish" data-act="club-open" data-id="'+esc(r.club)+'">'+esc(clubName(r.club))+'</button>':''))+row("Notes",esc(r.note||''))+'</dl>';
+  b+='<dl class="detail">'+row("Date",esc(fLong.format(day)))+row("Time",r.start?'<span class="mono">'+esc(r.start)+(r.end?'–'+esc(r.end):'')+'</span>':'')+row("Work",workLine({timed:true,s:parseLocal(ymd(day)+"T"+r.start),e:parseLocal(ymd(day)+"T"+(r.end||r.start)),kid:r.kid},day))+row("Where",esc(r.place||''))+row("Club",(r.club?'<button class="linkish" data-act="club-open" data-id="'+esc(r.club)+'">'+esc(clubName(r.club))+'</button>':''))+row("Notes",esc(r.note||''))+'</dl>';
   if(r._yielded){
     b+='<div class="cancelbox"><b>Skipped by default on '+esc(fDay.format(day))+'</b><span>'+esc(rl(r._yielded))+' takes priority when they overlap.</span>'+
       (S.canWrite?'<div class="toolbar"><button class="btn primary" data-act="switch" data-rid="'+esc(rid)+'" data-date="'+esc(ds)+'">Go to '+esc(r.label||'this')+' this time</button></div><span class="note">'+esc(rl(r._yielded))+' is then skipped that day only.</span>':'')+'</div>';
@@ -1146,7 +1156,7 @@ function addPending(files){
 function openAdd(date,editId){
   drawerEventId=null;drawerBreaks=false;PEND=[];FILL=null;
   var ex=editId?S.events.find(function(x){return x.id===editId}):null;
-  var d=ex?String(ex.start).slice(0,10):(date||ymd(new Date()));
+  var d=ex?String(ex.start).slice(0,10):(date||ymd(NOW()));
   var tm=ex&&hasTime(ex.start)?String(ex.start).slice(11,16):"";
   var en=ex&&ex.end&&hasTime(ex.end)?String(ex.end).slice(11,16):"";
   var val=function(k){return ex&&ex[k]!=null?esc(ex[k]):""};
@@ -1259,7 +1269,7 @@ function fillFromMessage(){
   var imgs=PEND.filter(function(f){return /^image\//.test(f.type)});
   if(S.sampleImg){imgs=imgs.filter(function(f){return !S.sampleImg.mediaTypes||S.sampleImg.mediaTypes.indexOf(f.type)>=0}).slice(0,S.sampleImg.maxCount||4)}else imgs=[];
   if(!txt&&!imgs.length){msg.hidden=false;msg.className="fillmsg err";msg.textContent=PEND.length?"Claude can read pasted text and images, not PDFs. Paste the text, or fill in the form.":"Paste the message or add a screenshot first.";return}
-  var now=new Date();
+  var now=NOW();
   var prompt='You read a message a parent'+(HOUSE.area?' in '+HOUSE.area:'')+' received about their kids\' activities (for example a birthday party invitation, a club or coach message, a school or sports event). Today is '+fLong.format(now)+' '+now.getFullYear()+' ('+ymd(now)+').\n'+
     (HOUSE.fillContext||defaultFillContext())+'\n'+
     'The message may describe more than one event (e.g. two match days). Return ONLY a JSON object {"events":[...],"missing":""} with one entry per separate event (at most 6), each with exactly these keys:\n'+
@@ -1332,9 +1342,9 @@ function setTodo(id,done){
 }
 function setAttend(id,val){
   var e=S.events.find(function(x){return x.id===id});if(!e||!S.db)return;
-  var next=e.attend===val?null:val,prev=e.attend;
-  e.attend=next;render();
-  S.db.doc("events/"+id).update({attend:next,attendAt:new Date().toISOString()}).then(function(){toast(next?ATTEND[next]:"Cleared")},function(err){e.attend=prev;render();writeFail(err)});
+  var next=e.attend===val?null:val,prev=e.attend,me=HOUSE.me||{},by=me.personId||me.name||null;
+  e.attend=next;e.attendBy=by;e.attendAt=new Date().toISOString();render();
+  S.db.doc("events/"+id).update({attend:next,attendAt:e.attendAt,attendBy:by}).then(function(){toast(next?ATTEND[next]:"Cleared")},function(err){e.attend=prev;render();writeFail(err)});
 }
 function reasonVal(id){var el=document.getElementById(id);return el?el.value.trim().slice(0,160):""}
 function setStatus(id,status){
@@ -1466,17 +1476,17 @@ function mapsUrl(place){return "https://www.google.com/maps/dir/?api=1&destinati
 function calDesc(e){var d=[];if(e.meet&&(!e._timed||e.meet!==hm(e._s)))d.push("Meet (samling) "+e.meet);if(e.notes)d.push(e.notes);if(e.infoUrl)d.push((e.infoLabel||"More info")+": "+e.infoUrl);if(e.rsvpUrl)d.push("Reply to the club: "+e.rsvpUrl);return d.join("\n")}
 function gcalUrl(e){
   var dates=e._timed?icsDate(e._s,true)+"/"+icsDate(e._e,true):icsDate(e._s,false)+"/"+icsDate(e._e,false);
-  var p="action=TEMPLATE&text="+encodeURIComponent(calTitle(e))+"&dates="+dates+"&ctz=Europe%2FStockholm";
+  var p="action=TEMPLATE&text="+encodeURIComponent(calTitle(e))+"&dates="+dates+"&ctz="+encodeURIComponent(HTZ);
   if(e.place)p+="&location="+encodeURIComponent(e.place);
   var d=calDesc(e);if(d)p+="&details="+encodeURIComponent(d);
   return "https://calendar.google.com/calendar/render?"+p;
 }
 function buildIcs(list){
-  var L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Team Sheet//EN","CALSCALE:GREGORIAN","X-WR-TIMEZONE:Europe/Stockholm","X-WR-CALNAME:Kids sports"];
+  var L=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Team Sheet//EN","CALSCALE:GREGORIAN","X-WR-TIMEZONE:"+HTZ,"X-WR-CALNAME:Kids sports"];
   var stamp=new Date().toISOString().replace(/[-:]/g,"").replace(/\.\d+/,"");
   list.forEach(function(e){
     L.push("BEGIN:VEVENT","UID:"+e.id+"@teamsheet","DTSTAMP:"+stamp);
-    if(e._timed){L.push("DTSTART;TZID=Europe/Stockholm:"+icsDate(e._s,true),"DTEND;TZID=Europe/Stockholm:"+icsDate(e._e,true))}
+    if(e._timed){L.push("DTSTART;TZID="+HTZ+":"+icsDate(e._s,true),"DTEND;TZID="+HTZ+":"+icsDate(e._e,true))}
     else{L.push("DTSTART;VALUE=DATE:"+icsDate(e._s,false),"DTEND;VALUE=DATE:"+icsDate(e._e,false))}
     L.push("SUMMARY:"+icsEsc(calTitle(e)));
     if(e.place)L.push("LOCATION:"+icsEsc(e.place));
@@ -1497,8 +1507,9 @@ function setView(v){
   closeDrawer();render();main.scrollTop=0;try{window.scrollTo(0,0)}catch(e){}
 }
 document.addEventListener("click",function(ev){
-  var t=ev.target.closest("[data-nav],[data-kid],[data-open],[data-routine],[data-day],[data-wday],[data-act],[data-tf],[data-copy],[data-att],[data-theme-set],[data-rm],[data-rmatt]");
+  var t=ev.target.closest("[data-nav],[data-kid],[data-open],[data-routine],[data-day],[data-wday],[data-act],[data-tf],[data-copy],[data-att],[data-theme-set],[data-rm],[data-rmatt],[data-tip]");
   if(!t)return;
+  if(t.dataset.tip!==undefined&&t.hasAttribute("data-tip")){toast(t.dataset.tip);return}
   if(t.tagName==="A"&&t.hasAttribute("data-open"))ev.preventDefault();
   if(t.dataset.nav){setView(t.dataset.nav);return}
   if(t.dataset.kid){UI.kid=t.dataset.kid;saveUI();render();return}
@@ -1516,7 +1527,7 @@ document.addEventListener("click",function(ev){
     try{navigator.clipboard.writeText(txt).then(function(){toast("Copied "+txt)},function(){toast(txt)})}catch(e){toast(txt)}
     return;
   }
-  var a=t.dataset.act,now=new Date();
+  var a=t.dataset.act,now=NOW();
   if(a==="close")closeDrawer();
   else if(a==="account"){if(HOUSE.onAccount)HOUSE.onAccount()}
   else if(a==="add")openAdd(t.dataset.date);
@@ -1563,7 +1574,7 @@ document.addEventListener("click",function(ev){
   else if(a==="tt-v"){UI.ttView=t.dataset.v;if(UI.ttView==="month"&&UI.ttDay.getDate()!==1){} render()}
   else if(a==="tt-prev"){ttStep(-1);render()}
   else if(a==="tt-next"){ttStep(1);render()}
-  else if(a==="tt-today"){UI.ttDay=sod(new Date());render()}
+  else if(a==="tt-today"){UI.ttDay=sod(NOW());render()}
   else if(a==="br-open"){openBreaks()}
   else if(a==="club-open"){openClub(t.dataset.id)}
   else if(a==="switch")switchSession(t.dataset.rid,t.dataset.date);

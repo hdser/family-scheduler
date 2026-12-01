@@ -1,16 +1,22 @@
-// One small status line: offline, a new version ready, or the sample-board note.
+// One small status line: a new version ready; offline, with what is waiting; changes still
+// syncing; shared screenshots waiting to be read; or the sample-board note.
+// "Changes" are edits saved on this phone that the server doesn't have yet; "shared" are
+// screenshots and messages shared into the app that need a connection to be read.
 
-const state = { offline: !navigator.onLine, update: null, note: "" };
+const state = { offline: !navigator.onLine, update: null, note: "", pending: 0, shares: 0, onReadShares: null, onDismissShares: null };
 let el;
 
 export function startBanner() {
   el = document.getElementById("fts-banner");
   window.addEventListener("online", () => set({ offline: false }));
   window.addEventListener("offline", () => set({ offline: true }));
+  window.addEventListener("teamsheet:pending", (e) => set({ pending: e.detail }));
   el.addEventListener("click", (e) => {
     if (e.target.closest("[data-reload]") && state.update) {
       state.update.postMessage("skip-waiting");
     }
+    if (e.target.closest("[data-read-shares]") && state.onReadShares) state.onReadShares();
+    if (e.target.closest("[data-dismiss-shares]") && state.onDismissShares) state.onDismissShares();
   });
   render();
 }
@@ -23,8 +29,16 @@ export function set(patch) {
 function render() {
   if (!el) return;
   let html = "";
+  const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
   if (state.update) html = 'A new version is ready. <button type="button" data-reload>Reload</button>';
-  else if (state.offline) html = "Offline · changes sync when you're back";
+  else if (state.offline) {
+    const parts = ["Offline"];
+    parts.push(state.pending ? `${n(state.pending, "change", "changes")} waiting to sync` : "changes sync when you're back");
+    if (state.shares) parts.push(`${n(state.shares, "shared item", "shared items")} to read later`);
+    html = parts.join(" · ");
+  } else if (state.shares) {
+    html = `${n(state.shares, "shared item", "shared items")} waiting <button type="button" data-read-shares>Read now</button><button type="button" data-dismiss-shares>Dismiss</button>`;
+  } else if (state.pending) html = `Syncing ${n(state.pending, "change", "changes")}…`;
   else if (state.note) html = state.note;
   el.innerHTML = html;
   el.hidden = !html;

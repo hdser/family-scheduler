@@ -98,9 +98,10 @@ widget, tap through to an event, share a screenshot from another app, and receiv
 notification with the app closed. If the Trusted Web Activity can't pass those reliably,
 the fallback is a Capacitor wrapper around the same `web/` build.
 
-Step 2, *ship a private, usable agenda*, is well under way: the board runs from the
-household (any number of kids and adults), new people set up their household on first
-run, invite the other parent or a viewer by link, and manage everything from one settings
-button; "Up next" is "Today", touch targets are larger, and back closes a sheet. Still to
-do in step 2: per-person attendance, the household time zone in the board's own date
-maths, information that only lives in tooltips, and English/Swedish text.
+Step 2, *ship a private, usable agenda*, is done in code: the board runs from the household
+(any number of kids and adults, in the household's time zone), new people set up their
+household on first run, invite the other parent or a viewer by link, and manage everything
+from one settings button; the status line says what is waiting to sync or to be read;
+details no longer hide in hover tooltips; and answers record who gave them. The checks the
+plan lists for step 2 are automated: one-kid and larger households, two households kept
+apart (security rules), sign-out clearing the phone, and two parents editing while offline.

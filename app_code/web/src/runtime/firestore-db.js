@@ -6,6 +6,13 @@ import { collection, deleteDoc, doc, onSnapshot, setDoc } from "firebase/firesto
 
 const ONLINE_WAIT_MS = 4000;
 
+// Edits the server hasn't confirmed yet (saved on the phone, waiting to sync).
+let pending = 0;
+const track = (delta) => {
+  pending = Math.max(0, pending + delta);
+  window.dispatchEvent(new CustomEvent("teamsheet:pending", { detail: pending }));
+};
+
 export function familyDb(firestore, fid, uid) {
   const ref = (col, id) => doc(firestore, "families", fid, col, id);
   const stamp = (x) => ({ ...x, updatedBy: uid });
@@ -47,6 +54,11 @@ export function familyDb(firestore, fid, uid) {
  * is reported through a "teamsheet:write-error" event.
  */
 function settle(promise) {
+  track(1);
+  promise.then(
+    () => track(-1),
+    () => track(-1),
+  );
   return new Promise((resolve, reject) => {
     let done = false;
     const finish = () => {

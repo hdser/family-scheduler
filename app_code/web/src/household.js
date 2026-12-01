@@ -22,7 +22,7 @@ export async function findHousehold(db, user) {
         getDoc(doc(db, "families", fid, "members", user.uid)),
         getDoc(doc(db, "families", fid)),
       ]);
-      if (member.exists() && family.exists()) return loadHouse(db, fid, member.data().role, family.data());
+      if (member.exists() && family.exists()) return loadHouse(db, fid, member.data().role, family.data(), member.data().personId);
     } catch (e) {
       if (e.code !== "permission-denied") throw e; // no longer a member
     }
@@ -47,7 +47,7 @@ export async function createHousehold(db, user, { name, timezone, kids, myName }
   const batch = writeBatch(db);
   for (const { id, ...p } of people) batch.set(doc(famRef, "people", id), p);
   await batch.commit();
-  return loadHouse(db, famRef.id, "owner", family);
+  return loadHouse(db, famRef.id, "owner", family, myId);
 }
 
 // The household, its owner and the owner's profile in one go; everything else needs the
@@ -66,11 +66,11 @@ function startHousehold(db, user, famRef, family, personId) {
   return batch.commit();
 }
 
-export async function loadHouse(db, fid, role, family) {
+export async function loadHouse(db, fid, role, family, personId = null) {
   const people = await getDocs(collection(db, "families", fid, "people"));
   const house = { people: people.docs.map((d) => ({ id: d.id, ...d.data() })) };
   for (const k of SETTINGS) if (family[k] !== undefined) house[k] = family[k];
-  return { fid, role, family, house };
+  return { fid, role, family, house, personId };
 }
 
 /** A household filled with the fictional sample family, moved onto the current week. */

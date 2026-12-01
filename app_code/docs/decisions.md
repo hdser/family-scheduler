@@ -3,6 +3,27 @@
 Newest first. Each entry says what was decided and why. The board's own decisions are in
 `../../docs/decisions.md`.
 
+## 2026-12-01: The board keeps the household's time, and says what is waiting
+- **Time zone.** Board times are the household's wall clock, read as the phone's local time.
+  "Now" is now the household's wall clock too (`NOW()` in board.js), so a phone set to
+  another zone still shows the household's today, countdowns and now-line. Calendar files
+  and Google Calendar links carry the household's zone instead of Stockholm. Timestamps
+  for saving (`…At`) stay real time.
+- **Waiting.** The status line tells apart edits saved on the phone that the server doesn't
+  have yet ("Offline · 1 change waiting to sync", then "Syncing…") from things shared into
+  the app that need a connection to be read ("1 shared item to read later", then "Read now"
+  / "Dismiss" once online). A share that arrives offline stays in the inbox until it is
+  read, instead of living only in the open form.
+- **No hover-only information.** Who is at work during an activity is a line in its event or
+  session sheet; the school and work bars in the week view show their times when tapped;
+  viewers tap a timetable slot to read it instead of finding it disabled.
+- **Who answered.** Going / Maybe / Not going stays one answer per event (it is about the
+  child or the family going), now saved with who answered (`attendBy`, the parent's person
+  on the board) and shown as "Going · answered by Robin". Separate answers per child on a
+  family event were left out: every view counts an event as one commitment.
+- **English first.** The interface launches in English (the plan as approved); Swedish is
+  not part of step 2.
+
 ## 2026-12-01: First run, invitations, and settings behind one button
 - A new person sets up their household on one short screen: its name, time zone (detected),
   the kids, and their own name on the board. The add sheet opens straight after; reminders
