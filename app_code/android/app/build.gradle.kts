@@ -82,7 +82,8 @@ kotlin {
 dependencies {
     implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.8.0")
     implementation("androidx.browser:browser:1.10.0")
-    implementation("androidx.core:core-ktx:1.19.1")
+    // 1.19 needs compileSdk 37 and Android Gradle plugin 9.1; stay on 1.18 with SDK 36.
+    implementation("androidx.core:core-ktx:1.18.0")
     implementation("androidx.glance:glance-appwidget:1.1.1")
     implementation("androidx.work:work-runtime-ktx:2.11.2")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
