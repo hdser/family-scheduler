@@ -100,7 +100,12 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/app-code-android-demo-v')
         env:
           GH_TOKEN: ${{ github.token }}
+        # Creates the pre-release, or (if it already exists) replaces its APK with this build.
         run: |
-          gh release create "${GITHUB_REF_NAME}" team-sheet-demo.apk --prerelease \
-            --title "Team Sheet for Android (app_code) · demo ${GITHUB_REF_NAME#app-code-android-demo-v}" \
-            --notes-file app_code/android/DEMO_RELEASE.md
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" team-sheet-demo.apk --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" team-sheet-demo.apk --prerelease \
+              --title "Team Sheet for Android (app_code) · demo ${GITHUB_REF_NAME#app-code-android-demo-v}" \
+              --notes-file app_code/android/DEMO_RELEASE.md
+          fi
