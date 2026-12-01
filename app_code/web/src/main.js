@@ -155,6 +155,7 @@ async function openBoard(fb, user) {
     signOut: fb.signOutAndForget,
   };
   afterBoard(board, ctx);
+  import("./review.js").then((m) => m.watchReview(board, ctx));
   if (fresh) firstSteps(board, ctx);
 }
 

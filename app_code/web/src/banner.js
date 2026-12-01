@@ -3,7 +3,7 @@
 // "Changes" are edits saved on this phone that the server doesn't have yet; "shared" are
 // screenshots and messages shared into the app that need a connection to be read.
 
-const state = { offline: !navigator.onLine, update: null, note: "", pending: 0, shares: 0, onReadShares: null, onDismissShares: null };
+const state = { offline: !navigator.onLine, update: null, note: "", pending: 0, shares: 0, onReadShares: null, onDismissShares: null, review: 0, onReview: null };
 let el;
 
 export function startBanner() {
@@ -17,6 +17,7 @@ export function startBanner() {
     }
     if (e.target.closest("[data-read-shares]") && state.onReadShares) state.onReadShares();
     if (e.target.closest("[data-dismiss-shares]") && state.onDismissShares) state.onDismissShares();
+    if (e.target.closest("[data-review]") && state.onReview) state.onReview();
   });
   render();
 }
@@ -38,6 +39,8 @@ function render() {
     html = parts.join(" · ");
   } else if (state.shares) {
     html = `${n(state.shares, "shared item", "shared items")} waiting <button type="button" data-read-shares>Read now</button><button type="button" data-dismiss-shares>Dismiss</button>`;
+  } else if (state.review) {
+    html = `${n(state.review, "thing", "things")} from email to check <button type="button" data-review>Review</button>`;
   } else if (state.pending) html = `Syncing ${n(state.pending, "change", "changes")}…`;
   else if (state.note) html = state.note;
   el.innerHTML = html;

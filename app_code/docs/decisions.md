@@ -3,6 +3,25 @@
 Newest first. Each entry says what was decided and why. The board's own decisions are in
 `../../docs/decisions.md`.
 
+## 2026-12-01: Email intake replaces the Gmail task, with "Needs review"
+Each household gets a private address (`<name>-<random>@<INBOUND_DOMAIN>`, replaceable in
+Settings). A Cloudflare Email Worker posts each message, signed (HMAC-SHA256 with a shared
+secret), to `/api/intake`; unknown addresses are refused at the door. The rules the Gmail task
+followed in prose (`tasks/gmail-sync.md`) are code in `functions/src/intake.js`: one reading
+per Message-ID, merge-only updates, never writing what parents set on the board, a reply
+to-do for a reply deadline, the inbox log. Claude only reads (text, screenshots and PDFs, which
+the Gmail task couldn't), next to the household's upcoming events, and returns add / update
+(which event) / cancel (which event) with whether it is certain. An item goes straight on the
+board only when it is from a parent or a trusted sender, certain, has a clear date and child,
+and adds or updates an event a parent didn't add by hand; an "add" that matches an existing
+event by the board's own rule (`shared/match.js`) becomes an update. Cancellations, unclear
+items and other senders wait under "From email" for a parent to apply or dismiss. Changed
+events keep a short `history`. The email is never stored. Gmail's forwarding confirmation is
+caught and shown in Settings, so a parent can confirm without opening that mailbox. Email reads
+count against the household's monthly cap; when it is used up the email waits as "not read".
+In the local emulators a stand-in answers instead of Claude (`claude-stand-in.js`), so the
+whole flow, and "Fill in", can be tried and tested without an API key.
+
 ## 2026-12-01: Reminders and change alerts come from the server
 Reminders are planned from the same agenda as the widget and feeds (`shared/reminders.js`),
 with the board's calendar-sync timings: matches, cups and parties at 19:00 the evening before

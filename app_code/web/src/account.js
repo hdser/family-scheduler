@@ -57,6 +57,7 @@ async function open(board, ctx) {
     );
     parts.push(section("People on the board", peopleHtml(board, ctx)));
     parts.push(section("Who can see it", '<div data-members><p class="note">Loading…</p></div>' + (edit ? inviteHtml() : "")));
+    if (edit) parts.push(section("Email", emailHtml(board, ctx)));
     if (edit) parts.push(section("Calendar apps", feedsHtml(board, ctx)));
     parts.push(notificationsHtml(ctx));
   }
@@ -79,8 +80,43 @@ async function open(board, ctx) {
   wire(board, ctx);
   if (ctx.mode !== "demo") {
     loadMembers(board, ctx);
-    if (canEdit(ctx)) loadFeeds(board, ctx);
+    if (canEdit(ctx)) {
+      loadFeeds(board, ctx);
+      loadGmailConfirm(board, ctx);
+    }
   }
+}
+
+function emailHtml(board, ctx) {
+  const esc = board.esc;
+  const address = ctx.household.house.forwardAddress;
+  const trusted = (ctx.household.family?.trustedSenders || []).join(", ");
+  return (
+    (address
+      ? `<p>Forward club, school and party emails to your household's own address. Clear ones from people you trust go straight on the board; the rest wait for you under “From email”.</p><p class="fts-link" data-forward>${esc(address)}</p>` +
+        `<div class="fts-actions"><button type="button" class="btn" data-copy="${esc(address)}">Copy</button><button type="button" class="btn" data-fts="rotate-inbox">New address</button></div>`
+      : '<p>Get a private address to forward club, school and party emails to. Team Sheet reads them and puts them on the board.</p><div class="fts-actions"><button type="button" class="btn primary" data-fts="rotate-inbox">Get an address</button></div>') +
+    '<div data-gmail></div>' +
+    `<label class="fts-field">Trusted senders<input data-trusted value="${esc(trusted)}" placeholder="coach@club.se, @club.se"></label>` +
+    '<p class="note">Email from these (and from the parents here) is added by itself when it\'s clear. Separate with commas; "@club.se" trusts everyone at that club.</p>' +
+    '<p><button type="button" class="btn" data-fts="save-trusted">Save trusted senders</button></p>' +
+    '<p class="note">To forward automatically from Gmail: on a computer, open Gmail → Settings → Forwarding and POP/IMAP → Add a forwarding address, and paste the address above. Gmail sends a confirmation here first (it appears in this section). Then make a filter for your club\'s sender with “Forward it to” this address.</p>'
+  );
+}
+
+async function loadGmailConfirm(board, ctx) {
+  const box = document.querySelector("#drawerRoot [data-gmail]");
+  if (!box) return;
+  try {
+    const { doc, getDoc } = await import("firebase/firestore");
+    const g = (await getDoc(doc(ctx.fb.db, "families", ctx.household.fid, "meta", "intake"))).get("gmailConfirm");
+    if (!g) return;
+    box.innerHTML =
+      `<div class="alert"><div><b>Gmail asks you to confirm forwarding.</b> ` +
+      (g.code ? `Code: <span class="mono">${board.esc(g.code)}</span>. ` : "") +
+      (g.link ? `<a href="${board.esc(g.link)}" target="_blank" rel="noopener">Confirm in Gmail</a>` : "") +
+      "</div></div>";
+  } catch {}
 }
 
 function feedsHtml(board, ctx) {
@@ -235,6 +271,21 @@ async function act(button, board, ctx) {
       board.closeDrawer();
     } else if (what === "sign-out") {
       await ctx.signOut();
+    } else if (what === "rotate-inbox") {
+      if (ctx.household.house.forwardAddress && button.dataset.confirm !== "1") {
+        button.dataset.confirm = "1";
+        button.textContent = "The old address stops working. Tap again";
+        return;
+      }
+      const { data } = await ctx.fb.call("rotateInbox")({});
+      ctx.household.house.forwardAddress = data.address;
+      reloadWith(board, "Your address is ready");
+    } else if (what === "save-trusted") {
+      const list = root.querySelector("[data-trusted]").value.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+      const { doc, updateDoc } = await import("firebase/firestore");
+      await updateDoc(doc(ctx.fb.db, "families", ctx.household.fid), { trustedSenders: list });
+      ctx.household.family.trustedSenders = list;
+      board.toast("Saved");
     } else if (what === "feed") {
       const { data } = await ctx.fb.call("createFeed")({ kind: button.dataset.kind, personId: button.dataset.person || null });
       const url = data.url.startsWith("http") ? data.url : `${location.origin}${data.url}`;

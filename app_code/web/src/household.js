@@ -10,6 +10,7 @@ import demo from "./demo/household.json";
 
 /** Settings kept on families/{fid} that the board reads (see ../../docs/data-model.md). */
 const SETTINGS = ["name", "timezone", "locale", "forwardAddress", "area", "fillContext", "examples", "league", "clubs"];
+// (trustedSenders stays on the family record; only Settings uses it)
 
 /** The person's household, or null if they have none yet. */
 export async function findHousehold(db, user) {

@@ -239,3 +239,107 @@ test("a private calendar link for the family: calendar apps can read it until it
   await expect(sheet.locator("[data-feeds]")).not.toContainText("Family", { timeout: 20000 });
   expect((await request.get(feedUrl)).status()).toBe(404);
 });
+
+// The functions emulator answers reading requests with a stand-in for Claude
+// (functions/src/claude-stand-in.js), so these run without an API key.
+import { createHmac } from "node:crypto";
+import fs from "node:fs";
+
+const intakeSecret = () =>
+  /INTAKE_SECRET=(.*)/.exec(fs.readFileSync(new URL("../../../functions/.secret.local", import.meta.url), "utf8"))[1].trim();
+async function sendEmail(request, { to, from, subject, text, id }) {
+  const raw = `From: ${from}\r\nTo: ${to}\r\nSubject: ${subject}\r\nMessage-ID: <${id}@mail>\r\nDate: Wed, 2 Dec 2026 10:00:00 +0100\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${text}\r\n`;
+  const body = JSON.stringify({ to, from, raw: Buffer.from(raw).toString("base64") });
+  return request.post("http://127.0.0.1:5001/demo-teamsheet/europe-west1/api/intake", {
+    data: body,
+    headers: { "content-type": "application/json", "x-teamsheet-signature": createHmac("sha256", intakeSecret()).update(body).digest("hex") },
+  });
+}
+
+test("fill in from a message: the server reads it and the form is filled in", async ({ page, request }) => {
+  await signIn(page, "Robin");
+  await setUpHousehold(page, "The Lindqvists", ["Alva"]);
+  await expect(page.locator("#a-paste")).toBeVisible({ timeout: 20000 });
+  await page.locator("#a-paste").fill("Maja's birthday party\nSaturday at Maja's");
+  await page.locator("#a-fill").click();
+  await expect(page.locator("#a-title")).toHaveValue("Maja's birthday party", { timeout: 20000 });
+  await page.locator("#a-save").click();
+  const fid = await familyOf(request, "Robin");
+  await expect.poll(async () => ((await get(request, `families/${fid}/events`)).documents || []).map((d) => field(d, "title"))).toEqual(["Maja's birthday party"]);
+});
+
+test("email: a parent's forward goes on the board; a stranger's waits for review; Gmail's confirmation shows", async ({ page, request }) => {
+  await signIn(page, "Robin Lindqvist");
+  await setUpHousehold(page, "The Lindqvists", ["Alva"]);
+  await expect(page.locator("#a-title")).toBeVisible({ timeout: 20000 });
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Get an address" }).click();
+  await expect(page.getByRole("heading", { name: "Today", exact: true, level: 1 })).toBeVisible({ timeout: 20000 }); // reloaded
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  const address = (await page.getByRole("dialog").locator("[data-forward]").textContent()).trim();
+  expect(address).toMatch(/^lindqvists-[a-z0-9]{6}@in\.teamsheet\.test$/);
+  await page.keyboard.press("Escape");
+  const fid = await familyOf(request, "Robin Lindqvist");
+
+  // From Robin (a parent here): applied straight away.
+  let res = await sendEmail(request, { to: address, from: "robin.lindqvist@example.com", subject: "Fwd: Autumn Cup", text: "Autumn Cup call-up", id: "e1" });
+  expect(res.status()).toBe(200);
+  expect((await res.json()).applied).toBe(1);
+  await expect.poll(async () => ((await get(request, `families/${fid}/events`)).documents || []).map((d) => field(d, "title"))).toEqual(["Autumn Cup call-up"]);
+
+  // From someone else: waits under "From email".
+  const later = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+  res = await sendEmail(request, { to: address, from: "someone@else.example", subject: "Party", text: `Pizza party ${later}`, id: "e2" });
+  expect((await res.json()).review).toBe(1);
+  await expect(page.locator("#fts-banner")).toContainText("1 thing from email to check", { timeout: 20000 });
+  await page.locator("#fts-banner [data-review]").click();
+  await expect(page.getByRole("dialog")).toContainText("Add: Pizza party");
+  await expect(page.getByRole("dialog")).toContainText("isn't on your trusted list");
+  await page.getByRole("dialog").getByRole("button", { name: "Apply" }).click();
+  await expect.poll(async () => ((await get(request, `families/${fid}/events`)).documents || []).map((d) => field(d, "title")).sort()).toEqual([
+    "Autumn Cup call-up",
+    "Pizza party",
+  ]);
+  await expect(page.locator("#fts-banner")).not.toContainText("from email", { timeout: 20000 });
+
+  // An address nobody uses is refused; a bad signature is refused.
+  res = await sendEmail(request, { to: "nobody-zzzzzz@in.teamsheet.test", from: "a@b.c", subject: "x", text: "x", id: "e3" });
+  expect(res.status()).toBe(404);
+  const bad = await request.post("http://127.0.0.1:5001/demo-teamsheet/europe-west1/api/intake", { data: "{}", headers: { "content-type": "application/json", "x-teamsheet-signature": "00" } });
+  expect(bad.status()).toBe(401);
+
+  // Gmail's forwarding confirmation appears in Settings.
+  await sendEmail(request, {
+    to: address,
+    from: "forwarding-noreply@google.com",
+    subject: "(#987654321) Gmail Forwarding Confirmation - Receive Mail from robin.lindqvist@example.com",
+    text: "Confirmation code: 987654321\r\nhttps://mail-settings.google.com/mail/vf-test-link",
+    id: "e4",
+  });
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  await expect(page.getByRole("dialog").locator("[data-gmail]")).toContainText("987654321", { timeout: 20000 });
+});
+
+test("a one-day school import is added next to the weekly timetable, never replacing it", async ({ page, request }) => {
+  await signIn(page, "Robin");
+  await startSample(page);
+  const fid = await familyOf(request, "Robin");
+  const weekly = async () => ((await get(request, `families/${fid}/timetable`)).documents || []).filter((d) => field(d, "person") === "alva" && !field(d, "date")).length;
+  const before = await weekly();
+  expect(before).toBeGreaterThan(0);
+
+  await page.goto("/#timetable");
+  await page.getByRole("button", { name: "Add slots" }).click();
+  const day = new Date(Date.now() + 8 * 86400000).toISOString().slice(0, 10);
+  await page.locator("#i-text").fill(`Class party ${day}`);
+  await page.getByRole("button", { name: "Read it" }).click();
+  await expect(page.locator(".imp-row")).toHaveCount(1, { timeout: 20000 });
+  await expect(page.locator("#i-replace")).toHaveCount(0); // no "replace the weekly slots" for a dated item
+  await page.getByRole("button", { name: /Save 1/ }).click();
+
+  await expect
+    .poll(async () => ((await get(request, `families/${fid}/timetable`)).documents || []).filter((d) => field(d, "date") === day).length, { timeout: 20000 })
+    .toBe(1);
+  expect(await weekly()).toBe(before);
+});

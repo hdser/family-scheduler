@@ -13,14 +13,18 @@ export class ClaudeError extends Error {
   }
 }
 
-export function newClient(apiKey) {
+export async function newClient(apiKey) {
+  // Only in the local emulators, never deployed: a stand-in so the app works without a key.
+  if (process.env.FUNCTIONS_EMULATOR === "true" && process.env.CLAUDE_STAND_IN === "1") {
+    return (await import("./claude-stand-in.js")).standInClient();
+  }
   return new Anthropic({ apiKey, maxRetries: 1 });
 }
 
 /**
  * @returns {Promise<{data: object, usage: {input_tokens: number, output_tokens: number}}>}
  */
-export async function askClaude(client, { model, schema, prompt, images = [], effort = "low", maxTokens = 8000 }) {
+export async function askClaude(client, { model, schema, prompt, images = [], pdfs = [], effort = "low", maxTokens = 8000 }) {
   const params = {
     model,
     max_tokens: maxTokens,
@@ -29,6 +33,7 @@ export async function askClaude(client, { model, schema, prompt, images = [], ef
       {
         role: "user",
         content: [
+          ...pdfs.map((d) => ({ type: "document", source: { type: "base64", media_type: "application/pdf", data: d.data } })),
           ...images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.mediaType, data: i.data } })),
           { type: "text", text: prompt },
         ],

@@ -5,6 +5,7 @@
   "description": "Scheduling rules and data shapes shared by the web app, the functions and the widget feed.",
   "exports": {
     "./ics": "./ics.js",
+    "./match": "./match.js",
     "./people": "./people.js",
     "./plan": "./plan.js",
     "./reminders": "./reminders.js",

@@ -37,7 +37,7 @@ export const readMessage = onCall({ secrets: [ANTHROPIC_API_KEY], timeoutSeconds
   const usage = usageRef(fid);
   const remaining = await take(usage, AI_MONTHLY_LIMIT.value());
   try {
-    const result = await readWith(newClient(ANTHROPIC_API_KEY.value()), AI_MODEL.value(), ctx, input, images);
+    const result = await readWith(await newClient(ANTHROPIC_API_KEY.value()), AI_MODEL.value(), ctx, input, images);
     await record(usage, result.usage, images.length);
     return { result: result.data, remaining };
   } catch (e) {

@@ -32,7 +32,14 @@ the household data includes children's schedules.
    a message" within the monthly cap (`AI_MONTHLY_LIMIT`, 40 reads per household); list
    addresses in `AI_ALLOWED_EMAILS` to keep it to a few people while you try it.
 
-## 3. Deploy
+## 3. Email forwarding (optional, can come later)
+
+Needs a domain on Cloudflare. Follow `email-worker/README.md`: Email Routing for a subdomain
+such as `in.example.com`, the `INTAKE_SECRET` on both sides, the worker deployed, and a
+catch-all rule sending mail to it. Then set `INBOUND_DOMAIN=in.example.com` in
+`functions/.env`. Households get their address in Settings → Email.
+
+## 4. Deploy
 
 ```bash
 npm run deploy
@@ -42,7 +49,7 @@ Then open `https://<project-id>.web.app` on an Android phone in Chrome, sign in,
 Chrome's menu → *Add to home screen*. That already gives offline, sharing into the app
 and notifications. The widget needs the Android app.
 
-## 4. Google Play
+## 5. Google Play
 
 1. Create a Google Play developer account (one-off fee). Start early: identity
    verification takes time.
