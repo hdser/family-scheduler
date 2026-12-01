@@ -110,6 +110,7 @@ dependencies {
     "connectedImplementation"("com.google.androidbrowserhelper:androidbrowserhelper:2.8.0")
     "connectedImplementation"("androidx.browser:browser:1.10.0")
     "demoImplementation"("androidx.webkit:webkit:1.17.1")
+    "demoImplementation"("androidx.activity:activity-ktx:1.12.4")
     // 1.19 needs compileSdk 37 and Android Gradle plugin 9.1; stay on 1.18 with SDK 36.
     implementation("androidx.core:core-ktx:1.18.0")
     implementation("androidx.glance:glance-appwidget:1.1.1")

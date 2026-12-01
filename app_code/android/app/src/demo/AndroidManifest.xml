@@ -8,6 +8,7 @@
         <activity
             android:name=".demo.DemoActivity"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density"
+            android:enableOnBackInvokedCallback="true"
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/Theme.TeamSheet.Demo"

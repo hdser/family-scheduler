@@ -1,7 +1,6 @@
 package app.familyteamsheet.demo
 
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -10,7 +9,8 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.window.OnBackInvokedDispatcher
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.glance.appwidget.updateAll
@@ -37,7 +37,7 @@ import org.json.JSONObject
  *   - "Share → Team Sheet Demo": shared text and images go to the page's add sheet
  *   - a widget tap opens the app at that event (#event=…)
  */
-class DemoActivity : Activity() {
+class DemoActivity : ComponentActivity() {
     companion object {
         const val HOST = "appassets.androidplatform.net"
         const val ORIGIN = "https://$HOST"
@@ -88,9 +88,21 @@ class DemoActivity : Activity() {
         }
         setContentView(web)
 
-        if (Build.VERSION.SDK_INT >= 33) {
-            onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) { goBack() }
-        }
+        // Back (button or gesture, every Android version) closes an open sheet or goes to the
+        // previous view; the page keeps a history step for both.
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (web.canGoBack()) {
+                        web.goBack()
+                    } else {
+                        isEnabled = false
+                        onBackPressedDispatcher.onBackPressed()
+                    }
+                }
+            },
+        )
 
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
             web.loadUrl("$ORIGIN/${linkOf(intent)}")
@@ -110,14 +122,6 @@ class DemoActivity : Activity() {
         val link = linkOf(intent)
         if (link.startsWith("#")) web.evaluateJavascript("location.hash=${JSONObject.quote(link)}", null)
         handleShare(intent)
-    }
-
-    @Deprecated("Android 12 and earlier")
-    override fun onBackPressed() = goBack()
-
-    // Back closes an open sheet or goes to the previous view (the page keeps a history step for both).
-    private fun goBack() {
-        if (web.canGoBack()) web.goBack() else finish()
     }
 
     /** "#event=…" from a widget tap (teamsheet-demo://open/<link>), or "" for the start. */
