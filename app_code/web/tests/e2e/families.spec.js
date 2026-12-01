@@ -4,7 +4,12 @@ import { expect, test } from "@playwright/test";
 
 const SHOTS = process.env.FAMILY_SHOTS; // set to a folder to keep screenshots for a look
 
+// A fixed Tuesday noon: the sample week is moved onto this week, and Tuesday has timed
+// sessions for every child, so the day view always has lanes to show.
+const TUESDAY = new Date("2026-12-01T12:00:00+01:00");
+
 async function open(page, setup, hash = "") {
+  await page.clock.setFixedTime(TUESDAY);
   await page.addInitScript(setup);
   await page.goto(`/${hash}`);
   await expect(page.locator(".skeleton")).toHaveCount(0);
