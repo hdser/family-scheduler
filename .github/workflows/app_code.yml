@@ -75,7 +75,17 @@ jobs:
           path: ~/.android/debug.keystore
           key: teamsheet-android-debug-keystore
       - name: Build both Android apps (connected and demo, debug) and check them
-        run: gradle -p app_code/android assembleDebug lintConnectedDebug lintDemoDebug
+        # Maven Central sometimes refuses downloads ("429 Too Many Requests"); only that is retried.
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if gradle -p app_code/android assembleDebug lintConnectedDebug lintDemoDebug 2>&1 | tee gradle.log; then exit 0; fi
+            grep -qE "status code 429|Could not GET|Could not resolve|Connection reset" gradle.log || exit 1
+            echo "::warning::Downloads refused (attempt $attempt); retrying in 60 seconds"
+            sleep 60
+          done
+          exit 1
       - name: Name the demo APK
         run: |
           cp app_code/android/app/build/outputs/apk/demo/debug/app-demo-debug.apk team-sheet-demo.apk
