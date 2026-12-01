@@ -12,6 +12,7 @@ keep the fields and ids described in `../../docs/data-model.md`.
 | `families/{fid}/people/{pid}` | `kind` (`kid`, `adult`), `name`, `initial`, `colour`, `order` | owner and adults |
 | `families/{fid}/events`, `todos`, `routine`, `clubs`, `timetable`, `breaks` | as in the board; every change adds `updatedBy`; an event's Going / Maybe / Not going also saves `attendBy` (the answering parent's person id) | owner and adults (email intake later) |
 | `families/{fid}/meta/*` | sync log and similar | server only |
+| `families/{fid}/feeds/{sha256 of secret}` | `kind` (`family`, `work`), `personId`, `label`, `createdBy`, `createdAt`, `lastFetchedAt` (link: `/api/ics/<fid>.<secret>.ics`) | server only (members can see them) |
 | `families/{fid}/review/*` | proposed changes waiting for a parent ("Needs review", step 3) | server only |
 | `invites/{code}` | `fid`, `role` (`adult`, `viewer`), `personId`, `createdBy`, `expiresAt` (single use, 7 days) | server only |
 | `widgetCodes/{code}` | `fid`, `uid`, `expiresAt` (one-time, 10 minutes) | server only |

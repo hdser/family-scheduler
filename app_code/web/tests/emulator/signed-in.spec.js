@@ -207,3 +207,29 @@ test("signing out removes the household's data from the phone", async ({ page })
   expect(after.filter((n) => n.startsWith("firestore/"))).toEqual([]);
   expect(await page.evaluate(() => localStorage.getItem("teamsheet-ui"))).toBeNull();
 });
+
+test("a private calendar link for the family: calendar apps can read it until it is stopped", async ({ page, request }) => {
+  await signIn(page, "Robin");
+  await startSample(page);
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: "Add the family calendar" }).click();
+  const link = sheet.locator("[data-feed-link] .fts-link");
+  await expect(link).toHaveText(/\/api\/ics\/[A-Za-z0-9]+\.[A-Za-z0-9_-]+\.ics$/, { timeout: 20000 });
+  await expect(sheet.getByRole("link", { name: "Add to Google Calendar" })).toHaveAttribute("href", /calendar\.google\.com.*cid=webcal/);
+  const token = (await link.textContent()).split("/api/ics/")[1];
+
+  // In production Hosting forwards /api/ to the function; here we call the emulated function.
+  const feedUrl = `http://127.0.0.1:5001/demo-teamsheet/europe-west1/api/ics/${token}`;
+  const res = await request.get(feedUrl);
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toContain("text/calendar");
+  const ics = await res.text();
+  expect(ics).toContain("BEGIN:VCALENDAR");
+  expect(ics).toMatch(/SUMMARY:Alva · /);
+
+  await expect(sheet.locator("[data-feeds]")).toContainText("Family");
+  await sheet.locator("[data-feeds]").getByRole("button", { name: "Stop sharing" }).click();
+  await expect(sheet.locator("[data-feeds]")).not.toContainText("Family", { timeout: 20000 });
+  expect((await request.get(feedUrl)).status()).toBe(404);
+});

@@ -4,6 +4,7 @@
   "type": "module",
   "description": "Scheduling rules and data shapes shared by the web app, the functions and the widget feed.",
   "exports": {
+    "./ics": "./ics.js",
     "./people": "./people.js",
     "./plan": "./plan.js",
     "./sample": "./sample.js",

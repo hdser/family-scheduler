@@ -57,6 +57,7 @@ async function open(board, ctx) {
     );
     parts.push(section("People on the board", peopleHtml(board, ctx)));
     parts.push(section("Who can see it", '<div data-members><p class="note">Loading…</p></div>' + (edit ? inviteHtml() : "")));
+    if (edit) parts.push(section("Calendar apps", feedsHtml(board, ctx)));
     parts.push(notificationsHtml(ctx));
   }
   parts.push(section("Appearance", `<p>${board.themeSeg()}</p>`));
@@ -76,7 +77,41 @@ async function open(board, ctx) {
   }
   board.showDrawer("Settings", `<div class="fts-sheet">${parts.join("")}</div>`);
   wire(board, ctx);
-  if (ctx.mode !== "demo") loadMembers(board, ctx);
+  if (ctx.mode !== "demo") {
+    loadMembers(board, ctx);
+    if (canEdit(ctx)) loadFeeds(board, ctx);
+  }
+}
+
+function feedsHtml(board, ctx) {
+  const adults = (ctx.household.house.people || []).filter((p) => p.kind === "adult");
+  return (
+    "<p>Show the family's plans in Google Calendar or your phone's calendar. It updates by itself every few hours; reminders still come from Team Sheet.</p>" +
+    '<div data-feeds><p class="note">Loading…</p></div>' +
+    '<div class="fts-actions"><button type="button" class="btn" data-fts="feed" data-kind="family">Add the family calendar</button>' +
+    adults.map((a) => `<button type="button" class="btn" data-fts="feed" data-kind="work" data-person="${board.esc(a.id)}">Add ${board.esc(a.name)}'s work calendar</button>`).join("") +
+    "</div>" +
+    '<div data-feed-link hidden></div>'
+  );
+}
+
+async function loadFeeds(board, ctx) {
+  const box = document.querySelector("#drawerRoot [data-feeds]");
+  if (!box) return;
+  try {
+    const { collection, getDocs } = await import("firebase/firestore");
+    const snap = await getDocs(collection(ctx.fb.db, "families", ctx.household.fid, "feeds"));
+    box.innerHTML = snap.empty
+      ? ""
+      : '<ul class="fts-members">' +
+        snap.docs
+          .map((d) => `<li><b>${board.esc(d.data().label || "Calendar")}</b> <span class="note">shared</span> <button type="button" class="btn sm" data-fts="stop-feed" data-id="${d.id}">Stop sharing</button></li>`)
+          .join("") +
+        "</ul>";
+    box.querySelectorAll("[data-fts]").forEach((b) => b.addEventListener("click", () => act(b, board, ctx)));
+  } catch {
+    box.innerHTML = "";
+  }
 }
 
 /** After the first event: reminders, then the other parent. Shown once, in context. */
@@ -182,6 +217,28 @@ async function act(button, board, ctx) {
       board.closeDrawer();
     } else if (what === "sign-out") {
       await ctx.signOut();
+    } else if (what === "feed") {
+      const { data } = await ctx.fb.call("createFeed")({ kind: button.dataset.kind, personId: button.dataset.person || null });
+      const url = data.url.startsWith("http") ? data.url : `${location.origin}${data.url}`;
+      const webcal = url.replace(/^https?:/, "webcal:");
+      const box = root.querySelector("[data-feed-link]");
+      box.innerHTML =
+        `<p><b>${board.esc(data.label)}</b>: keep this link private; anyone with it can see the calendar.</p>` +
+        `<p class="fts-link">${board.esc(url)}</p>` +
+        '<div class="fts-actions">' +
+        `<a class="btn primary" href="https://calendar.google.com/calendar/r?cid=${encodeURIComponent(webcal)}" target="_blank" rel="noopener">Add to Google Calendar</a>` +
+        `<a class="btn" href="${board.esc(webcal)}">Open in calendar app</a>` +
+        "</div>";
+      box.hidden = false;
+      try {
+        await navigator.clipboard.writeText(url);
+        board.toast("Link copied");
+      } catch {}
+      loadFeeds(board, ctx);
+    } else if (what === "stop-feed") {
+      await ctx.fb.call("revokeFeed")({ id: button.dataset.id });
+      board.toast("Stopped. Calendar apps will drop it at their next refresh.");
+      loadFeeds(board, ctx);
     } else if (what === "invite") {
       await invite(button.dataset.role, root, board, ctx);
     } else if (what === "save-household") {

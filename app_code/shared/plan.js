@@ -96,3 +96,46 @@ export function agenda({ events = [], routine = [], from, to, now, routineDays =
   }
   return items.sort((a, b) => wallMs(a.start) - wallMs(b.start) || a.key.localeCompare(b.key));
 }
+
+/** A person's slots on one date, as the board shows them (dated ones, and weekly ones in range). */
+export function slotsOn(timetable, person, ymd) {
+  const dow = isoWeekday(ymd);
+  return timetable.filter((s) => {
+    if (s.person !== person) return false;
+    if (s.date) return s.date === ymd;
+    if (Number(s.day) !== dow) return false;
+    if (s.from && ymd < s.from) return false;
+    if (s.to && ymd > s.to) return false;
+    return true;
+  });
+}
+
+/**
+ * One person's work from `from` to `to`, with shifts that touch on the same day merged into
+ * one block (one calendar entry and one reminder per working day, as the old sync did).
+ */
+export function workBlocks(timetable, person, from, to) {
+  const out = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const shifts = slotsOn(timetable, person, d)
+      .filter((s) => s.kind === "work" && s.start && s.end)
+      .map((s) => ({ start: s.start, end: s.end, label: s.label || "Work", place: s.place || "" }))
+      .sort((a, b) => a.start.localeCompare(b.start));
+    for (const s of shifts) {
+      const last = out.at(-1);
+      if (last && last.date === d && s.start <= last.endTime) {
+        if (s.end > last.endTime) last.endTime = s.end;
+        if (s.place && !last.places.includes(s.place)) last.places.push(s.place);
+      } else {
+        out.push({ date: d, startTime: s.start, endTime: s.end, label: s.label, places: s.place ? [s.place] : [] });
+      }
+    }
+  }
+  return out.map((b) => ({
+    key: `w:${b.date}:${b.startTime.replace(":", "")}`,
+    start: `${b.date}T${b.startTime}`,
+    end: `${b.date}T${b.endTime}`,
+    label: b.label,
+    place: b.places.join(", "),
+  }));
+}

@@ -55,7 +55,7 @@ service cloud.firestore {
       // The board's own collections (shapes in ../docs/data-model.md).
       match /{col}/{id} {
         allow read: if isMember(fid)
-          && col in ['events', 'todos', 'routine', 'clubs', 'timetable', 'breaks', 'meta', 'review'];
+          && col in ['events', 'todos', 'routine', 'clubs', 'timetable', 'breaks', 'meta', 'review', 'feeds'];
         allow write: if canWrite(fid)
           && col in ['events', 'todos', 'routine', 'clubs', 'timetable', 'breaks'];
       }

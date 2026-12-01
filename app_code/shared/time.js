@@ -35,6 +35,20 @@ export function isoWeekday(ymd) {
   return dow === 0 ? 7 : dow;
 }
 
+/** How far a time zone is ahead of UTC at a moment, in minutes. */
+export function zoneOffsetMinutes(timeZone, ms) {
+  const wall = nowIn(timeZone, new Date(ms));
+  return Math.round((wallMs(wall) - Math.floor(ms / 60000) * 60000) / 60000);
+}
+
+/** The real moment (UTC milliseconds) of a household wall-clock time, daylight saving included. */
+export function wallToUtcMs(wall, timeZone) {
+  const naive = wallMs(wall);
+  let utc = naive - zoneOffsetMinutes(timeZone, naive) * 60000;
+  utc = naive - zoneOffsetMinutes(timeZone, utc) * 60000; // second pass settles the DST edge
+  return utc;
+}
+
 /** The current wall-clock time in an IANA time zone, as "YYYY-MM-DDTHH:MM". */
 export function nowIn(timeZone, date = new Date()) {
   const parts = Object.fromEntries(

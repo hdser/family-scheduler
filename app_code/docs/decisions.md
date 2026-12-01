@@ -3,6 +3,19 @@
 Newest first. Each entry says what was decided and why. The board's own decisions are in
 `../../docs/decisions.md`.
 
+## 2026-12-01: Private calendar links instead of writing to Google Calendar
+Calendar apps subscribe to a private link per household (`/api/ics/<fid>.<secret>.ics`,
+only a hash of the secret stored; "Stop sharing" ends it). The family feed uses the same
+rules as the widget (`shared/plan.js`): events from a week back to 90 days ahead, weekly
+sessions 3 weeks ahead, starting at the meeting time, with the meeting time and notes in the
+description and a link back into the app. A work feed shows one adult's shifts, one block
+per working day (`workBlocks`, as the old calendar sync merged them), so that parent can
+have work alerts on their own calendar. Times are written in UTC from the household's wall
+clock and zone, which keeps them right across daylight saving without time zone tables in
+the file. Feeds carry no reminders (calendar apps ignore them in subscriptions); the app
+sends its own. Writing into people's Google Calendar would need Google's OAuth review and
+per-household sync state, so it stays out.
+
 ## 2026-12-01: The server writes the instructions for reading messages
 The app now sends only what to read (`{kind, text, person, slotKind}` and the images);
 `functions/src/prompts.js` writes the instructions from the household's own records (area,

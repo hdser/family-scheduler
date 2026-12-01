@@ -2,9 +2,11 @@
 //   POST   /api/widget/token   {code, device}  -> {key}
 //   GET    /api/widget/agenda?days=7           -> the widget feed     (Authorization: Bearer <key>)
 //   DELETE /api/widget/token                   -> disconnect          (Authorization: Bearer <key>)
+//   GET    /api/ics/<fid>.<secret>.ics          -> a private calendar feed (feeds.js)
 
 import { onRequest } from "firebase-functions/https";
 import * as logger from "firebase-functions/logger";
+import { feedCalendar } from "./feeds.js";
 import { redeemCode, widgetAgenda, widgetHousehold } from "./widget.js";
 
 const bearer = (req) => /^Bearer\s+(.+)$/i.exec(req.get("authorization") || "")?.[1]?.trim() || "";
@@ -29,6 +31,14 @@ export const api = onRequest({ cors: false, invoker: "public" }, async (req, res
       const feed = await widgetAgenda(hh.fid, Number(req.query.days) || 7);
       if (!feed) return void res.status(410).json({ error: "This household no longer exists." });
       return void res.json(feed);
+    }
+    const ics = /^\/ics\/([^/]+)$/.exec(path);
+    if (ics && req.method === "GET") {
+      const origin = `https://${req.get("x-forwarded-host") || req.get("host")}`;
+      const body = await feedCalendar(ics[1], origin);
+      if (!body) return void res.status(404).type("text/plain").send("This calendar link has been stopped or doesn't exist.");
+      res.set("Cache-Control", "private, max-age=900");
+      return void res.type("text/calendar; charset=utf-8").send(body);
     }
     res.status(404).json({ error: "Not found." });
   } catch (e) {
