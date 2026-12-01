@@ -1,0 +1,60 @@
+# Checks the Android app work in app_code/ (the board in board/ is not affected).
+name: app_code
+
+on:
+  push:
+    paths: ["app_code/**", "board/**", "config/**", "scripts/build_board.py", "scripts/calendar_plan.py", ".github/workflows/app_code.yml"]
+  pull_request:
+    paths: ["app_code/**", "board/**", "config/**", "scripts/build_board.py", "scripts/calendar_plan.py", ".github/workflows/app_code.yml"]
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app_code
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app_code/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4 # the Firebase emulators run on Java
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm install -g firebase-tools@15
+      - name: Unit tests (scheduling rules, functions)
+        run: npm test
+      - name: Security rules and widget feed (Firestore emulator)
+        run: npm run test:emulator
+      - name: Build
+        run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Phone tests (sample board, share into the app, offline)
+        run: npm run test:e2e
+        env:
+          PW_CHANNEL: ""
+      - name: Signed-in tests (auth and Firestore emulators)
+        run: npm run test:e2e:emulator
+        env:
+          PW_CHANNEL: ""
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Build the Android app (debug)
+        run: gradle -p app_code/android assembleDebug lintDebug

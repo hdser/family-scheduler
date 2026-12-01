@@ -1,0 +1,15 @@
+{
+  "name": "@teamsheet/shared",
+  "private": true,
+  "type": "module",
+  "description": "Scheduling rules and data shapes shared by the web app, the functions and the widget feed.",
+  "exports": {
+    "./plan": "./plan.js",
+    "./sample": "./sample.js",
+    "./schemas": "./schemas.js",
+    "./time": "./time.js"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  }
+}

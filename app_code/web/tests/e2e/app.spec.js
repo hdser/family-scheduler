@@ -1,0 +1,91 @@
+// The phone experience on the sample board (no account): the board runs inside the app,
+// links from the widget and notifications open the right item, Android shares land in
+// the add sheet, and the app opens offline.
+
+import { expect, test } from "@playwright/test";
+
+const thisWeekday = (isoDay) => {
+  // The sample board is moved onto the current week; find this week's date for a weekday (1 = Monday).
+  const d = new Date();
+  const dow = d.getDay() || 7;
+  d.setDate(d.getDate() + (isoDay - dow));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
+async function controlled(page) {
+  await page.goto("/");
+  await page.waitForFunction(async () => (await navigator.serviceWorker.ready) && true);
+  await page.reload();
+  await page.waitForFunction(() => Boolean(navigator.serviceWorker.controller));
+}
+
+test("the sample board opens on a phone", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Up next" })).toBeVisible();
+  await expect(page.locator("#fts-banner")).toHaveText(/Sample board/);
+  await expect(page.getByRole("button", { name: "Account and settings" })).toBeVisible();
+});
+
+test("the settings sheet opens from the account button", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  await expect(page.getByRole("dialog")).toContainText("Home-screen widget");
+});
+
+test("a widget or notification link opens the event", async ({ page }) => {
+  await page.goto("/#event=ev-20261017-northside-cup");
+  await expect(page.getByRole("dialog")).toContainText("Autumn Cup");
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("a widget link opens a weekly session on its date", async ({ page }) => {
+  await page.goto(`/#routine=r-northside-tue@${thisWeekday(2)}`);
+  await expect(page.getByRole("dialog")).toBeVisible();
+});
+
+test("#add opens the add sheet", async ({ page }) => {
+  await page.goto("/#add");
+  await expect(page.locator("#a-paste")).toBeVisible();
+});
+
+test("sharing a screenshot and text from another app opens them in the add sheet", async ({ page }) => {
+  await controlled(page);
+  // What Android does on "Share → Team Sheet": a multipart POST to the manifest's share_target.
+  await page.evaluate(async () => {
+    const canvas = Object.assign(document.createElement("canvas"), { width: 40, height: 40 });
+    canvas.getContext("2d").fillRect(0, 0, 20, 20);
+    const blob = await new Promise((r) => canvas.toBlob(r, "image/png"));
+    const form = Object.assign(document.createElement("form"), { method: "POST", action: "/share", enctype: "multipart/form-data" });
+    const text = Object.assign(document.createElement("input"), { name: "text", value: "Party at Maja's on Saturday 14:00" });
+    const file = Object.assign(document.createElement("input"), { type: "file", name: "media" });
+    const dt = new DataTransfer();
+    dt.items.add(new File([blob], "invite.png", { type: "image/png" }));
+    file.files = dt.files;
+    form.append(text, file);
+    document.body.append(form);
+    form.submit();
+  });
+  await expect(page.locator("#a-paste")).toHaveValue("Party at Maja's on Saturday 14:00");
+  await expect(page.locator("#a-files")).toContainText(/invite|Shared|1/);
+  await expect(page).not.toHaveURL(/share=/);
+  // On the sample board there is no server to read it, and the app says so.
+  await expect(page.locator("#toastRoot")).toContainText("needs an account");
+  // The shared items are removed once opened.
+  expect(await page.evaluate(async () => (await (await caches.open("share-inbox")).keys()).length)).toBe(0);
+});
+
+test("the app opens offline once it has been visited", async ({ page, context }) => {
+  await controlled(page);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Up next" })).toBeVisible();
+  await expect(page.locator("#fts-banner")).toHaveText(/Offline/);
+  await context.setOffline(false);
+});
+
+test("the manifest makes it installable and a share target", async ({ request }) => {
+  const manifest = await (await request.get("/manifest.webmanifest")).json();
+  expect(manifest.display).toBe("standalone");
+  expect(manifest.share_target.action).toBe("/share");
+  for (const icon of manifest.icons) expect((await request.get(icon.src)).status()).toBe(200);
+});

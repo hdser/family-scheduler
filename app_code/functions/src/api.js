@@ -1,0 +1,38 @@
+// /api/** (Hosting forwards it here). Used by the Android widget, which has no Firebase sign-in.
+//   POST   /api/widget/token   {code, device}  -> {key}
+//   GET    /api/widget/agenda?days=7           -> the widget feed     (Authorization: Bearer <key>)
+//   DELETE /api/widget/token                   -> disconnect          (Authorization: Bearer <key>)
+
+import { onRequest } from "firebase-functions/https";
+import * as logger from "firebase-functions/logger";
+import { redeemCode, widgetAgenda, widgetHousehold } from "./widget.js";
+
+const bearer = (req) => /^Bearer\s+(.+)$/i.exec(req.get("authorization") || "")?.[1]?.trim() || "";
+
+export const api = onRequest({ cors: false, invoker: "public" }, async (req, res) => {
+  res.set("Cache-Control", "no-store");
+  const path = req.path.replace(/^\/api/, "");
+  try {
+    if (path === "/widget/token" && req.method === "POST") {
+      const key = await redeemCode(req.body?.code, req.body?.device);
+      if (!key) return void res.status(400).json({ error: "That code is unknown or has expired. Get a new one." });
+      return void res.json({ key });
+    }
+    if (path === "/widget/token" && req.method === "DELETE") {
+      const hh = await widgetHousehold(bearer(req));
+      if (hh) await hh.ref.delete();
+      return void res.status(204).end();
+    }
+    if (path === "/widget/agenda" && req.method === "GET") {
+      const hh = await widgetHousehold(bearer(req));
+      if (!hh) return void res.status(401).json({ error: "Not connected." });
+      const feed = await widgetAgenda(hh.fid, Number(req.query.days) || 7);
+      if (!feed) return void res.status(410).json({ error: "This household no longer exists." });
+      return void res.json(feed);
+    }
+    res.status(404).json({ error: "Not found." });
+  } catch (e) {
+    logger.error("api", { path, error: e?.message });
+    res.status(500).json({ error: "Something went wrong." });
+  }
+});
