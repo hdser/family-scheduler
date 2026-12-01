@@ -12,7 +12,7 @@ scheduled tasks in `../tasks/`) is untouched and keeps running until the cut-ove
 
 | Folder | What |
 |---|---|
-| `web/` | The web app. Runs the existing board (rendered from `../board/index.src.html` by `web/scripts/prepare.mjs`) inside an app shell: sign-in, households, offline, share into the app, links from the widget and notifications, settings. |
+| `web/` | The web app: the board (`web/src/board/`, moved from `../board/index.src.html` and run for any household) inside an app shell: sign-in, households, offline, share into the app, links from the widget and notifications, settings. |
 | `functions/` | Server: widget pairing and feed (`/api/widget/*`), test notification, reading messages with Claude (`readMessage`, capped per household per month). |
 | `shared/` | Scheduling rules used by the web app, the server and the widget feed. `plan.js` is a port of `../scripts/calendar_plan.py` and is tested against it. |
 | `android/` | The Android app: the web app full screen (Trusted Web Activity), "Share → Team Sheet", notifications, and the Today widget. See `android/README.md`. |
@@ -22,7 +22,7 @@ scheduled tasks in `../tasks/`) is untouched and keeps running until the cut-ove
 
 ## Run it
 
-Needs Node 22+ and Python 3 (for rendering the board). The emulators and deploys also need
+Needs Node 22+ (Python 3 only for one test that compares with `scripts/calendar_plan.py`). The emulators and deploys also need
 the Firebase CLI (`npm install -g firebase-tools`) and Java; firebase-tools 15 needs Java 21
 (older CLIs run on earlier Java). From this folder:
 
@@ -68,6 +68,14 @@ npm run test:e2e:emulator
 - `test:emulator`: security rules and the widget pairing and feed, in the Firestore emulator.
 - `test:e2e`: on a Pixel-sized Chrome: the board, links from the widget and notifications, sharing a screenshot into the add sheet, opening offline.
 - `test:e2e:emulator`: sign in, get a household, change the board, and a change made offline syncing later.
+
+When changing how the board looks, compare every view before and after (`web/tests/golden/`):
+
+```bash
+cd web && npm run build && npx playwright test -c playwright.golden.config.js --update-snapshots
+```
+
+then make the change and run the same without `--update-snapshots`.
 
 CI runs all of these and builds the Android app (`../.github/workflows/app_code.yml`).
 

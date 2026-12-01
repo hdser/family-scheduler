@@ -3,6 +3,22 @@
 Newest first. Each entry says what was decided and why. The board's own decisions are in
 `../../docs/decisions.md`.
 
+## 2026-12-01: The board moved into the app, driven by the household
+`web/src/board/board.js` and `board.css` are the board from `board/index.src.html`, with the
+build-time placeholders replaced by the household passed in at run time: its people
+(any number of kids and adults, each with a colour slot), forwarding address, area,
+league and club settings. CSS rules that were written once per kid or adult are written
+once as a template and repeated per person in place, so their order (which decides which
+rule wins) is unchanged. Kids from the third on get new colours. A one-off conversion
+checked every replacement, and all 28 reference screenshots (every view, phone and
+desktop, light and dark) matched pixel for pixel afterwards. Python and
+`private/family.json` are no longer needed to build the app. The original board keeps
+running from `board/` until the cut-over.
+
+## 2026-12-01: Previews on port 4317, never someone else's server
+Port 4173 (Vite's default) was taken by another project's preview, and the tests reused it.
+The app's previews use 4317 and the tests refuse to reuse a running server.
+
 ## 2026-12-01: Firestore port 8085 for the emulators
 Port 8080 is often taken on a development machine (here by an SSH tunnel). The web app's
 emulator settings and `firebase.json` use 8085.

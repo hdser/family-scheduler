@@ -8,12 +8,27 @@
 <meta name="description" content="Your family's matches, trainings, school and to-dos in one place.">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/icon-192.png" type="image/png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap">
 <title>Team Sheet</title>
 <style>:root{color-scheme:light dark}html,body{margin:0;background:var(--bg,#F7F8FA)}[hidden]{display:none!important}</style>
 </head>
 <body>
 <div id="fts-gate" class="fts-gate" hidden></div>
-<!--BOARD-->
+<!-- the board's page (src/board/board.js fills it in) -->
+<div class="app">
+  <aside class="rail" aria-label="Sections">
+    <div class="brand"><span class="mark" aria-hidden="true"><i></i><i></i></span><div><b>Team Sheet</b><span></span></div></div>
+    <nav class="nav" id="nav"></nav>
+    <div class="rail-foot" id="railFoot"></div>
+  </aside>
+  <main class="main" id="main">
+    <div class="skeleton" aria-label="Loading"><div></div><div></div><div></div></div>
+  </main>
+</div>
+<nav class="tabbar" id="tabbar" aria-label="Sections"></nav>
+<div id="fabRoot"></div>
+<div id="drawerRoot"></div>
+<div id="toastRoot" aria-live="polite"></div>
 <div id="fts-banner" class="fts-banner" role="status" hidden></div>
 <button id="fts-account" class="fts-account" type="button" aria-label="Account and settings" hidden></button>
 <script type="module" src="/src/main.js"></script>

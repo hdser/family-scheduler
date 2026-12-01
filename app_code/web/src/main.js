@@ -10,7 +10,11 @@ import { makeClaude } from "./runtime/shim.js";
 import { handleDeepLinks } from "./deeplink.js";
 import { takeShare } from "./share.js";
 import { setupAccount } from "./account.js";
+import { startBoard as runBoard } from "./board/board.js";
+import { installBoardCss, withSlots } from "./board/board-css.js";
+import demoHousehold from "./demo/household.json";
 
+installBoardCss([]); // the board's look (and colour tokens) before anyone is known
 registerServiceWorker();
 startBanner();
 
@@ -36,7 +40,7 @@ async function startDemo() {
   ]);
   const today = nowIn(Intl.DateTimeFormat().resolvedOptions().timeZone).slice(0, 10);
   const data = shiftDates(sample.default, sampleShiftDays(today));
-  const board = startBoard(makeClaude({ db: memoryDb(data), canWrite: true, sample: offlineSample(notify) }));
+  const board = startBoard(makeClaude({ db: memoryDb(data), canWrite: true, sample: offlineSample(notify) }), demoHousehold);
   setBanner({ note: "Sample board · nothing is saved" });
   afterBoard(board, { mode: "demo" });
 }
@@ -75,7 +79,7 @@ async function openBoard(fb, user) {
   }
   const canWrite = household.role === "owner" || household.role === "adult";
   const db = familyDb(fb.db, household.fid, user.uid);
-  const board = startBoard(makeClaude({ db, canWrite, sample: serverSample(fb.call("readMessage"), notify) }));
+  const board = startBoard(makeClaude({ db, canWrite, sample: serverSample(fb.call("readMessage"), notify) }), household.house);
   hideGate();
   window.addEventListener("teamsheet:write-error", (e) =>
     notify(e.detail?.code === "invalid_argument" ? "A change couldn't be saved: you can view this board but not change it." : "A change couldn't be saved."),
@@ -91,14 +95,11 @@ async function openBoard(fb, user) {
   });
 }
 
-/** Runs the board's own script, now that `window.claude` answers its questions. */
-function startBoard(claude) {
-  window.claude = claude;
-  const source = document.getElementById("board-script");
-  const script = document.createElement("script");
-  script.textContent = `${source.textContent}\n//# sourceURL=board.js`;
-  document.body.appendChild(script);
-  if (!window.__board) throw new Error("The board didn't start.");
+/** Starts the board for one household: its people's colours first, then the board itself. */
+function startBoard(claude, house) {
+  const people = withSlots(house.people);
+  installBoardCss(people);
+  window.__board = runBoard(claude, { ...house, people });
   return window.__board;
 }
 

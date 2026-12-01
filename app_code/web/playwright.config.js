@@ -11,14 +11,14 @@ export default defineConfig({
   fullyParallel: false,
   reporter: process.env.CI ? "github" : "list",
   use: {
-    baseURL: "http://localhost:4173",
+    baseURL: "http://localhost:4317",
     ...devices["Pixel 7"],
     ...(channel ? { channel } : {}),
     serviceWorkers: "allow",
   },
   webServer: {
     command: "npx vite preview",
-    url: "http://localhost:4173",
-    reuseExistingServer: true,
+    url: "http://localhost:4317",
+    reuseExistingServer: false,
   },
 });
