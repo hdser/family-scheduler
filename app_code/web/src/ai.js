@@ -1,5 +1,7 @@
 // "Fill in from a message" and "Read a timetable": the board's `sample` capability,
 // answered by the readMessage function (Claude on the server, with a monthly cap per household).
+// The board still builds its own prompt (for the sample board); the app sends only what to
+// read ({kind, text, person, slotKind} and the images).
 
 export const IMAGE_LIMITS = { maxCount: 4, mediaTypes: ["image/png", "image/jpeg", "image/webp", "image/gif"] };
 const MAX_EDGE = 1568; // larger images are scaled down by the model anyway
@@ -12,10 +14,11 @@ export function serverSample(readMessage, notify) {
         notify("You're offline. What you added stays in the form; try again when you're back online.");
         throw { code: "cancelled" };
       }
-      const kind = /"slots"\s*:/.test(prompt) ? "slots" : "events";
+      // Only what to read goes to the server; it writes the instructions itself.
+      const input = opts.input || { kind: /"slots"\s*:/.test(prompt) ? "slots" : "events", text: "" };
       const images = await Promise.all((opts.images || []).slice(0, IMAGE_LIMITS.maxCount).map(toImagePart));
       try {
-        const { data } = await readMessage({ prompt, kind, images });
+        const { data } = await readMessage({ input, images });
         if (typeof data.remaining === "number" && data.remaining <= 5) {
           notify(data.remaining === 0 ? "That was this month's last read." : `${data.remaining} reads left this month.`);
         }

@@ -959,7 +959,7 @@ function readSchedule(){
     'Use "day" (1=Monday … 7=Sunday) for a repeating weekly timetable, and "date" for rosters with specific dates. Work out each date from the day numbers, week numbers (e.g. v42) and month shown; dates are in the current school year around today.'+(kind==="work"?' This is a work roster: include ONLY booked or confirmed shifts (for example entries with a green tick, or with a workplace name). Skip availability, requests, open time ranges and anything marked with a clock or question icon. Put the workplace in "place" (if the name is cut off with "..." write only the visible part, without the dots) and use "Work" as the label unless the roster names the shift.':'')+' Include every block, in time order. If a block says a pupil is in one of several groups, label it e.g. "Maths or Crafts (MA / SL, by group)".'+
     (txt?'\n\nText:\n"""\n'+txt+'\n"""':'');
   msg.hidden=false;msg.className="fillmsg";msg.innerHTML='<span class="spin"></span><span>Reading the schedule…</span>';
-  var opts={modelTier:"default"};if(imgs.length)opts.images=imgs;
+  var opts={modelTier:"default",input:{kind:"slots",text:txt,person:p,slotKind:kind}};if(imgs.length)opts.images=imgs;
   S.sample.json(prompt,opts).then(function(r){
     var rows=(r&&r.slots)||[];
     IMPROWS=rows.filter(function(x){return /^\d{2}:\d{2}$/.test(x.start||"")&&/^\d{2}:\d{2}$/.test(x.end||"")&&(x.day||/^\d{4}-\d{2}-\d{2}$/.test(x.date||""))}).map(function(x){return {person:p,kind:kind,day:x.date?null:+x.day,date:x.date||null,start:x.start,end:x.end,label:String(x.label||"").slice(0,60),place:String(x.place||"").replace(/\s+\S*(\.\.\.|…)\s*$/,"").replace(/(\.\.\.|…)\s*$/,"").slice(0,80),note:String(x.note||"").slice(0,80)}});
@@ -1286,7 +1286,7 @@ function fillFromMessage(){
     '"missing" (outside the list): one short sentence naming anything important you could not find, or "".\n\n'+
     'Message text:\n"""\n'+(txt||"(no text pasted; read the attached screenshot)")+'\n"""'+(imgs.length?'\n'+imgs.length+' attached image(s) are screenshots of the message or invitation.':'');
   btn.disabled=true;msg.hidden=false;msg.className="fillmsg";msg.innerHTML='<span class="spin" aria-hidden="true"></span><span>Reading the message…</span>';
-  var opts={modelTier:"default"};if(imgs.length)opts.images=imgs;
+  var opts={modelTier:"default",input:{kind:"events",text:txt}};if(imgs.length)opts.images=imgs;
   S.sample.json(prompt,opts).then(function(r){
     r=r&&typeof r==="object"?r:{};
     var list=Array.isArray(r.events)?r.events:Array.isArray(r)?r:(r.title?[r]:[]);

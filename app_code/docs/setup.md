@@ -28,9 +28,9 @@ the household data includes children's schedules.
    npx firebase functions:secrets:set ANTHROPIC_API_KEY
    ```
 
-3. `cp functions/.env.example functions/.env` and put your own Google address in
-   `AI_ALLOWED_EMAILS`. Until step 3 of the plan moves the prompts to the server, only
-   the addresses listed there can use "Fill in from a message".
+3. `cp functions/.env.example functions/.env`. Every signed-in parent can use "Fill in from
+   a message" within the monthly cap (`AI_MONTHLY_LIMIT`, 40 reads per household); list
+   addresses in `AI_ALLOWED_EMAILS` to keep it to a few people while you try it.
 
 ## 3. Deploy
 

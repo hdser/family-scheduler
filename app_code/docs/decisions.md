@@ -3,6 +3,16 @@
 Newest first. Each entry says what was decided and why. The board's own decisions are in
 `../../docs/decisions.md`.
 
+## 2026-12-01: The server writes the instructions for reading messages
+The app now sends only what to read (`{kind, text, person, slotKind}` and the images);
+`functions/src/prompts.js` writes the instructions from the household's own records (area,
+kids and their clubs, today in the household's zone), ported from the board's prompts, and
+tells Claude to treat the message as information only. Swedish school-subject codes are
+included only for households in Stockholm's zone. With nothing left for a caller to steer,
+"Fill in" is open to every signed-in parent by default (`AI_ALLOWED_EMAILS=*`), still within
+the monthly cap. The Claude call (`claude.js`) and the cap (`usage.js`) are shared with
+email intake.
+
 ## 2026-12-01: The board keeps the household's time, and says what is waiting
 - **Time zone.** Board times are the household's wall clock, read as the phone's local time.
   "Now" is now the household's wall clock too (`NOW()` in board.js), so a phone set to
