@@ -39,8 +39,11 @@ async function startDemo() {
     import("../.generated/sample-db.json"),
   ]);
   const today = nowIn(Intl.DateTimeFormat().resolvedOptions().timeZone).slice(0, 10);
-  const data = shiftDates(sample.default, sampleShiftDays(today));
-  const board = startBoard(makeClaude({ db: memoryDb(data), canWrite: true, sample: offlineSample(notify) }), demoHousehold);
+  let data = shiftDates(sample.default, sampleShiftDays(today));
+  let house = demoHousehold;
+  // Tests can try the sample board with another family (tests/e2e/families.spec.js).
+  if (typeof window.__demoSetup === "function") ({ house, data } = window.__demoSetup({ house: structuredClone(house), data }));
+  const board = startBoard(makeClaude({ db: memoryDb(data), canWrite: true, sample: offlineSample(notify) }), house);
   setBanner({ note: "Sample board · nothing is saved" });
   afterBoard(board, { mode: "demo" });
 }

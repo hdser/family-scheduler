@@ -252,7 +252,7 @@ function workOverlap(it,d){
   return workAt(d).filter(function(w){return w.s.getTime()<b&&w.e.getTime()>a});
 }
 function workChip(ws){if(!ws||!ws.length)return "";var names=ws.map(function(w){return PEOPLE[w.p].name}).filter(function(n,i,a){return a.indexOf(n)===i});
-  return '<span class="chip workc'+(names.length>1?' both':'')+'" title="'+esc(ws.map(function(w){return PEOPLE[w.p].name+' working '+hm(w.s)+'–'+hm(w.e)}).join(", "))+'">'+(names.length>1?'Both working':esc(names[0])+' working')+'</span>'}
+  return '<span class="chip workc'+(names.length>1?' both':'')+'" title="'+esc(ws.map(function(w){return PEOPLE[w.p].name+' working '+hm(w.s)+'–'+hm(w.e)}).join(", "))+'">'+(names.length>1?(names.length<ADULT_IDS.length?esc(names.join(" & ")):ADULT_IDS.length===2?'Both':'All')+' working':esc(names[0])+' working')+'</span>'}
 function itemsForDay(d){
   var ds=sod(d),de=addDays(ds,1),out=[],cl=computeClashes(allEvents());
   routineFor(d).forEach(function(r){

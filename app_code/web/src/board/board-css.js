@@ -64,7 +64,8 @@ function palette(kids, adults) {
     light.push(`--a${a.slot}:${l}`);
     dark.push(`--a${a.slot}:${d}`);
   }
-  const L = [`--lanes:${Math.max(1, kids.length)}`, ...light].join(";");
+  // lanes in the day and week views; choices per row in the phone's kid filter (Everyone + kids, at most 4)
+  const L = [`--lanes:${Math.max(1, kids.length)}`, `--kidseg:${Math.min(kids.length + 1, 4)}`, ...light].join(";");
   if (!dark.length) return `:root{${L}}\n`;
   const D = dark.join(";");
   return (

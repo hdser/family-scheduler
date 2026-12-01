@@ -505,7 +505,7 @@ button.blk:hover{filter:brightness(.97)}
   .topbar{align-items:stretch;flex-direction:column;gap:12px}
   .topbar .head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
   .topbar .right{display:grid;grid-template-columns:1fr;gap:8px}
-  .topbar .right .seg.kids{display:grid;grid-template-columns:repeat(3,1fr)}
+  .topbar .right .seg.kids{display:grid;grid-template-columns:repeat(var(--kidseg,3),1fr)}
   .tabbar{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--glass);-webkit-backdrop-filter:saturate(1.6) blur(18px);backdrop-filter:saturate(1.6) blur(18px);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
   .tabbar button{border:0;background:transparent;display:grid;justify-items:center;gap:3px;font-size:.66rem;font-weight:600;color:var(--muted);padding:5px 0 3px;position:relative;min-height:50px}
   .tabbar button svg{width:22px;height:22px;padding:3px 8px;box-sizing:content-box;border-radius:6px;transition:background .15s}
