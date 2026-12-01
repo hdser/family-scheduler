@@ -80,7 +80,7 @@ jobs:
         run: |
           set -o pipefail
           for attempt in 1 2 3; do
-            if gradle -p app_code/android assembleDebug lintConnectedDebug lintDemoDebug 2>&1 | tee gradle.log; then exit 0; fi
+            if gradle -p app_code/android --continue assembleDebug lintConnectedDebug lintDemoDebug 2>&1 | tee gradle.log; then exit 0; fi
             grep -qE "status code 429|Could not GET|Could not resolve|Connection reset" gradle.log || exit 1
             echo "::warning::Downloads refused (attempt $attempt); retrying in 60 seconds"
             sleep 60

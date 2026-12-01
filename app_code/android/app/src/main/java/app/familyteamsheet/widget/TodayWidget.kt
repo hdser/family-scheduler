@@ -60,7 +60,7 @@ class TodayWidget : GlanceAppWidget() {
         provideContent {
             GlanceTheme {
                 when {
-                    !ready -> NotConnected()
+                    !ready -> NotReady()
                     agenda == null -> Message(Flavor.WAITING_TEXT)
                     else -> AgendaView(agenda)
                 }
@@ -105,7 +105,7 @@ private fun Card(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun NotConnected() {
+private fun NotReady() {
     val context = LocalContext.current
     Card {
         Column(modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity(Flavor.connectIntent(context)))) {
