@@ -8,15 +8,15 @@ const password = 'Phone-test-password-2026';
 const dialog = (page) => page.getByRole('dialog');
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 
-async function signUp(page, email) {
-  await page.goto('/');
+async function signUp(page, email, invitePath) {
+  await page.goto(invitePath || '/');
   await button(page, 'Continue with email').click();
   const sheet = dialog(page);
   await sheet.getByLabel('Email', { exact: true }).fill(email);
   await sheet.getByLabel('Password').fill(password);
   await sheet.getByLabel('Account').selectOption('create');
   await button(sheet, 'Continue').click();
-  await expect(page.getByRole('heading', { name: 'Set up your household.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: invitePath ? 'Join a household.' : 'Set up your household.' })).toBeVisible();
 
   // Consume the verification message emitted by the local Auth emulator.
   const codesURL = authOrigin + '/emulator/v1/projects/demo-team-sheet/oobCodes';
@@ -71,10 +71,16 @@ test('two phones share edits, reconcile an offline conflict and isolate a differ
   const household = 'Relay household ' + run.slice(0, 6);
   const title = 'Family relay practice';
   try {
-    await Promise.all([signUp(page, 'owner-' + run + '@example.com'), signUp(caregiver, email)]);
+    await signUp(page, 'owner-' + run + '@example.com');
     const houseId = await newHousehold(page, household);
     await openSettings(page);
     await dialog(page).locator('[data-action=people]').click();
+    await button(dialog(page), 'Add family member').click();
+    await dialog(page).getByLabel('Name', { exact: true }).fill('Robin’s grandparent');
+    await dialog(page).getByLabel('Profile', { exact: true }).selectOption('adult');
+    await button(dialog(page), 'Add family member').click();
+    await expect(dialog(page).getByRole('button', { name: /Robin’s grandparent Adult/ })).toBeVisible();
+    await dialog(page).getByRole('button', { name: /Invite an adult/ }).click();
     const inviteForm = dialog(page).locator('form[data-form=invite]');
     await inviteForm.getByLabel('Email address').fill(email);
     await inviteForm.getByLabel('Access').selectOption('adult');
@@ -82,16 +88,33 @@ test('two phones share edits, reconcile an offline conflict and isolate a differ
     const link = dialog(page).getByRole('textbox', { name: 'Link or address' });
     await expect(link).toBeVisible();
     const invite = new URL(await link.inputValue());
-    await caregiver.goto(invite.pathname + invite.search);
+    await signUp(caregiver, email, invite.pathname + invite.search);
+    await caregiver.reload();
+    await button(dialog(caregiver), 'I verified my email').or(button(dialog(caregiver), 'Accept invitation')).waitFor();
+    if (await button(dialog(caregiver), 'I verified my email').isVisible())
+      await button(dialog(caregiver), 'I verified my email').click();
     await button(dialog(caregiver), 'Accept invitation').click();
     await expect(caregiver.locator('.household-name')).toHaveText(household);
+    await expect(caregiver.locator('.filter').filter({ hasText: 'Robin’s grandparent' })).toBeVisible();
+    await openSettings(caregiver);
+    await dialog(caregiver).locator('[data-action=feeds]').click();
+    const subscription = dialog(caregiver).locator('form[data-form=feed]');
+    await subscription.getByLabel('Calendar', { exact: true }).selectOption('matches');
+    await expect(subscription.getByLabel('Club', { exact: true })).toBeVisible();
+    await expect(subscription.getByLabel('Team', { exact: true })).toBeVisible();
+    await expect(subscription.getByLabel('Whose shifts')).toBeHidden();
+    await button(subscription, 'Create private link').click();
+    const cal = new URL(await dialog(caregiver).getByLabel('Link or address').inputValue());
+    const feedBody = await caregiver.request.get(cal.pathname);
+    expect(await feedBody.text()).toContain('X-WR-CALNAME:Matches');
+    await button(dialog(caregiver), 'Close').click();
 
     await button(dialog(page), 'Close').click();
     await page.locator('#content button[data-action=add]').click();
     await dialog(page).locator('[data-action=edit][data-value=events]').click();
     const editor = dialog(page).locator('form[data-form=edit]');
     await editor.getByLabel('Event name').fill(title);
-    await editor.getByLabel('Robin').check();
+    await editor.getByLabel('Robin', { exact: true }).check();
     await editor.locator('[name=date]').fill(new Date().toISOString().slice(0, 10));
     await editor.getByLabel('Place', { exact: true }).fill('South field');
     const write = page.waitForResponse((r) => /\/api\/households\/[^/]+\/records\/events\/[^/]+$/.test(r.url()) && r.request().method() === 'POST');

@@ -1,3 +1,4 @@
+import { clubBadge, opponents } from './club-symbols.js';
 import { timePlanner } from './calendar.js';
 import { agenda, dayKey, addDays, nextCommitment } from '../shared/schedule.js';
 import {
@@ -86,8 +87,11 @@ export function statusOf(r, person = 'all') {
   const answers = [
     ...new Set(people.map((id) => r.attendBy?.[id]?.v || r.attendBy?.[id] || r.attend).filter(Boolean)),
   ];
-  if (answers.length) return answers.length === 1 ? rsvpText[answers[0]] || '' : 'Mixed attendance';
-  return ['tentative', 'possible'].includes(r.status) ? 'Possible' : r.optional ? 'Optional' : '';
+  const attendance = answers.length > 1 ? 'Mixed attendance' : rsvpText[answers[0]];
+  if (['tentative', 'possible'].includes(r.status)) return ['Possible', attendance].filter(Boolean).join(' · ');
+  if (r.kind === 'match' && r.status === 'confirmed' && r.statusByHand)
+    return ['Confirmed', attendance].filter(Boolean).join(' · ');
+  return attendance || (r.optional ? 'Optional' : '');
 }
 function taskDay(t) {
   return dateOf(t.due);
@@ -157,10 +161,13 @@ export function eventRow(s, r, person = 'all') {
     H(time) +
     (meet ? '<small>Meet</small>' : '') +
     '</span><span class="event-title"><strong>' +
+    clubBadge(s, r.club, 'small-crest') +
     H(r.title || 'Untitled') +
     '</strong><small>' +
     H(meta) +
-    '</small></span>' +
+    '</small>' +
+    opponents(s, r) +
+    '</span>' +
     (badges.length ? '<span class="state-label">' + H(badges.join(' · ')) + '</span>' : '') +
     icon('chevron') +
     '</button>'
@@ -235,6 +242,7 @@ function hero(s, r, t) {
     '" data-value="' +
     H(r.date) +
     '">' +
+    clubBadge(s, r.club, 'hero-crest') +
     H(r.title) +
     '</button></h2><div class="hero-meta">' +
     H(
@@ -248,6 +256,7 @@ function hero(s, r, t) {
         .join(' · '),
     ) +
     '</div>' +
+    opponents(s, r) +
     (r.notes ? '<p class="hero-note">' + H(r.notes) + '</p>' : '') +
     (change ? '<p class="hero-change">' + icon('clock') + H(change) + '</p>' : '') +
     '<div class="hero-actions">' +
@@ -475,7 +484,8 @@ function planner(s, u, slots = false) {
       (u.layers ? 'checked' : '') +
       '>Include school and work</label><label class="check-row"><input type="checkbox" data-action="routines" ' +
       (u.routines !== false ? 'checked' : '') +
-      '>Weekly practices</label></div>';
+      '>Weekly practices</label>' +
+      btn('Possible matches', 'fixtures', { cls: 'text-button', glyph: 'calendar' }) + '</div>';
   const tools = slots
     ? '<aside class="right-col"><section class="panel">' +
       sectionHead('Timetable tools') +
@@ -650,7 +660,10 @@ export function onboarding(s, link) {
   let card = '';
   if (!s.user) {
     card =
-      '<h1>Your family’s team sheet.</h1><p>Keep practices, school days, work shifts and replies together in one shared schedule.</p><div class="intro-buttons">' +
+      (link?.invite
+        ? '<h1>Join a household.</h1><p>Sign in or create an account with the email address from your invitation.</p>'
+        : '<h1>Your family’s team sheet.</h1><p>Keep practices, school days, work shifts and replies together in one shared schedule.</p>') +
+      '<div class="intro-buttons">' +
       btn('Sign in with Google', 'signin', { cls: 'button primary', glyph: 'arrow' }) +
       btn('Continue with email', 'auth', { cls: 'button' }) +
       btn('Explore the demo', 'demo', { cls: 'button' }) +

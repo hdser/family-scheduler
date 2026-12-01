@@ -1,7 +1,10 @@
+import { loadSymbols, symbolResults, saveSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
-import { addDays } from '../shared/schedule.js';
+import { addDays, possibleMatch } from '../shared/schedule.js';
 import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
-import { modalContent, submitFlow, editData } from './flows.js';
+import { modalContent, submitFlow, editData, itemFor, feedTeamOptions } from './flows.js';
+import { downloadCalendar } from './match-calendars.js';
+import { saveFile } from './file-export.js';
 import { H, icon, mark, btn, canEdit, personName, shortDate } from './ui.js';
 
 const app = document.querySelector('#app'),
@@ -76,6 +79,7 @@ function remember() {
 }
 function routeURL(m = null) {
   const url = new URL(location.href);
+  if (m?.name === 'auth' && url.searchParams.has('invite')) return url;
   for (const k of detailKeys) url.searchParams.delete(k);
   if (m && ['event', 'task'].includes(m.name)) {
     url.searchParams.set(m.name, m.id);
@@ -97,6 +101,7 @@ function open(m, replace = false, writeRoute = true) {
     stack.length = 0;
   }
   if (replace) stack.pop();
+  if (m.name === 'club-edit' && m.id) m.original = structuredClone(s.clubs.find((c) => c.id === m.id) || {});
   if (m.name === 'edit' && m.id)
     m.original = structuredClone((s[m.value] || []).find((x) => x.id === m.id) || {});
   const priorDepth = pageDepth(),
@@ -269,6 +274,7 @@ function applyQuery() {
   }
 }
 function draw() {
+  loadSymbols(s, draw);
   if (scope && s.household?.id !== scope) {
     historyModals.clear();
     dismiss();
@@ -357,17 +363,18 @@ function draw() {
   applyQuery();
 }
 const confirm = (title, message, label, run) => open({ name: 'confirm', title, message, label, run });
-function exportFile(doc) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'family-team-sheet-' + todayOf(s) + '.json';
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
 async function handle(t) {
   const { action: a, id = '', value = '', person = '' } = t.dataset,
     act = (name, p = {}) => store.action(name, p);
+  if (a === 'symbol-page') {
+    currentSymbolSearch(null, Number(value));
+    sheet.querySelector('[data-symbol-results]')?.scrollIntoView({ block: 'start' });
+    return;
+  }
+  if (a === 'symbol-export') {
+    if (await saveSymbols(s, value, id, saveFile)) notify('Club icon export saved.');
+    return;
+  }
   if (a === 'undo' && undoAction) {
     const undo = undoAction;
     undoAction = null;
@@ -568,8 +575,30 @@ async function handle(t) {
     return;
   }
   if (a === 'export') {
-    exportFile(await act('export'));
-    notify('Export downloaded.');
+    const data = await act('export');
+    if (await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'family-team-sheet-' + todayOf(s) + '.json'))
+      notify('Household export ready.');
+    return;
+  }
+  if (a === 'fixtures') {
+    open({ name: 'fixtures', club: id, team: '', person: id ? 'all' : ui.person, unchecked: new Set() });
+    return;
+  }
+  if (a === 'calendar-file') {
+    const row = itemFor(s, id, value);
+    if (!row) throw Error('This event is no longer available.');
+    if (await downloadCalendar(s, [row], 'family-event-' + row.date + '.ics', row.title))
+      notify('Calendar file ready.');
+    return;
+  }
+  if (a === 'confirm-match') {
+    const row = s.events.find((event) => event.id === id);
+    if (!canEdit(s) || !row || !possibleMatch(row)) throw Error('This match cannot be confirmed.');
+    confirm('Confirm this match?', row.title + ' will count as a household commitment. Family attendance and club replies are managed separately.', 'Confirm match', async () => {
+      await store.patch('events', id, { status: 'confirmed', statusByHand: true }, { status: row.status, statusByHand: row.statusByHand ?? null });
+      back();
+      notify('Match confirmed in the household schedule.');
+    });
     return;
   }
   if (a === 'inbox-filter') {
@@ -604,6 +633,14 @@ async function handle(t) {
         box.select();
         notify('Select Copy to copy this value.');
       } else throw Error('Clipboard access is unavailable.');
+    }
+    return;
+  }
+  if (a === 'share-invite') {
+    try {
+      await navigator.share({ title: 'Family Team Sheet invitation', url: value });
+    } catch (error) {
+      if (error.name !== 'AbortError') throw Error('Copy the invitation link to share it.');
     }
     return;
   }
@@ -735,8 +772,37 @@ document.addEventListener('submit', async (e) => {
     if (button?.isConnected) button.disabled = false;
   }
 });
+function currentSymbolSearch(target, page = 0) {
+  const m = stack.at(-1),
+    results = sheet.querySelector('[data-symbol-results]');
+  if (m?.name !== 'symbol-library' || !results) return;
+  if (target?.name === 'symbolSearch') m.search = target.value;
+  if (target?.name === 'symbolSport') m.sport = target.value;
+  m.page = page;
+  results.innerHTML = symbolResults(s, m);
+}
+document.addEventListener('input', (e) => {
+  if (e.target.name === 'symbolSearch') currentSymbolSearch(e.target);
+});
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.form?.dataset.form === 'fixtures') {
+    const modal = stack.at(-1);
+    if (el.name === 'fixture') {
+      if (el.checked) modal.unchecked.delete(el.value);
+      else modal.unchecked.add(el.value);
+      el.form.querySelector('[type=submit]').disabled = !el.form.querySelector('[name=fixture]:checked');
+    } else {
+      if (el.name === 'fixtureClub') {
+        modal.club = el.value;
+        modal.team = '';
+      } else if (el.name === 'fixtureTeam') modal.team = el.value;
+      drawSheet(true);
+      sheet.querySelector('[name="' + el.name + '"]')?.focus({ preventScroll: true });
+    }
+    return;
+  }
+  if (el.name === 'symbolSport') currentSymbolSearch(el);
   if (el.name === 'theme') {
     theme(el.value);
     localStorage.setItem('team-sheet-theme', el.value);
@@ -746,8 +812,14 @@ document.addEventListener('change', (e) => {
     f.querySelector('[data-week-field]').hidden = el.value !== 'weekly';
     f.querySelector('[data-date-field]').hidden = el.value === 'weekly';
   }
-  if (el.name === 'type' && el.form?.dataset.form === 'feed')
-    el.form.querySelector('[data-work-person]').hidden = el.value !== 'work';
+  if (el.form?.dataset.form === 'feed') {
+    if (el.name === 'type') {
+      el.form.querySelector('[data-work-person]').hidden = el.value !== 'work';
+      el.form.querySelector('[data-match-scope]').hidden = el.value !== 'matches';
+    } else if (el.name === 'club') {
+      el.form.elements.team.innerHTML = feedTeamOptions(s, el.value);
+    }
+  }
   if (el.name?.startsWith('decision-')) {
     const n = el.name.slice(9),
       tar = el.form.querySelector('[data-target-for="' + n + '"]');

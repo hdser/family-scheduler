@@ -4,9 +4,11 @@ The Play package opens the scheduler’s HTTPS site in a Trusted Web Activity, h
 
 ## Open the offline demo on your phone
 
-On an Android 8 or newer phone, [download family-team-sheet-demo.apk](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.1.0/family-team-sheet-demo.apk). Tap it in **Downloads**, choose **Install**, then open **Family Team Sheet Demo**. Today opens to Alva’s Autumn Cup. Attendance and other edits stay on the phone.
+On Android 8 or newer, tap the downloaded APK in **Downloads**, choose **Install** or **Update**, then open **Family Team Sheet Demo**. Today opens to Alva’s Autumn Cup. Family profiles, club symbols and attendance edits stay on the phone. **Calendar → Possible matches** lets you select match days and save an iCalendar file with the Android Files picker. [Download family-team-sheet-demo.apk](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.2.0/family-team-sheet-demo.apk)
 
 The `demo` module bundles the fictional web interface inside the APK. Build it from `app_codex` with `npm run android:demo`. To test shared households or the home-screen widget, use the connected package below.
+
+To exercise the Android Files picker, start a disposable Android emulator with the fictional demo and run `ANDROID_SERIAL=emulator-5554 node android/demo/exports-smoke.mjs` from `app_codex`, substituting the serial from `adb devices`. The test installs the built demo, saves files to Downloads, imports a club library and restores the emulator’s airplane-mode setting afterward.
 
 ## Try the connected APK over USB
 

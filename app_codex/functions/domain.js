@@ -1,3 +1,4 @@
+import { isClubImage } from '../shared/club-symbols.js';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export class Problem extends Error {
@@ -69,7 +70,7 @@ const fieldLists = {
   routine: 'kid personIds club label day start end place note yieldsTo from to',
   todos: 'title kid personIds club priority due dueLabel detail url linkLabel eventId done doneAt',
   timetable: 'person personId personIds kind label day date start end place note from to',
-  clubs: 'name short sport team kids personIds system contact web fees notes order',
+  clubs: 'name short sport team kids personIds system contact web fees notes order symbol logoName',
   breaks: 'label from to who personIds note',
 };
 const humanOnly = new Set(
@@ -92,7 +93,9 @@ export function cleanFields(collection, fields, imported = false) {
     if (imported && (!allowed.includes(k) || humanOnly.has(k))) continue;
     requireThat(allowed.includes(k), 400, 'Unsupported field: ' + k);
     if (v !== null) {
-      if (['who', 'personIds', 'kids'].includes(k))
+      if (k === 'symbol')
+        requireThat(!imported && (v === '' || isClubImage(v)), 400, 'Choose a valid club image.');
+      else if (['who', 'personIds', 'kids'].includes(k))
         requireThat(Array.isArray(v) && v.length <= 40 && v.every((x) => id(x)), 400, 'Invalid people.');
       else if (k === 'games')
         requireThat(

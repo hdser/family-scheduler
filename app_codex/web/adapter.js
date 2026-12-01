@@ -320,6 +320,8 @@ async function live(path, body, method) {
 }
 async function queue(collection, recordId, fields, isNew = false, base = null) {
   writable();
+  if (collection === 'people' && state.role !== 'owner')
+    throw Error('Only the household owner can manage family profiles.');
   if (!['people', 'events', 'routine', 'todos', 'timetable', 'breaks', 'clubs'].includes(collection))
     throw Error('This item cannot be edited.');
   if (state.mode === 'demo')

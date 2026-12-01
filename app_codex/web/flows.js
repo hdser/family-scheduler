@@ -1,4 +1,16 @@
 import {
+  clubBadge,
+  teamBadge,
+  clubField,
+  clubDirectory,
+  clubDetail,
+  clubEdit,
+  symbolLibrary,
+  symbolDetail,
+  symbolForm,
+  symbolSubmit,
+} from './club-symbols.js';
+import {
   H,
   icon,
   btn,
@@ -28,7 +40,8 @@ import {
   itemKey,
 } from './ui.js';
 import { todayOf, entries, statusOf, changeLabel, verificationControls } from './screens.js';
-import { addDays } from '../shared/schedule.js';
+import { addDays, possibleMatch } from '../shared/schedule.js';
+import { exportFixtures, fixturePicker, personalCalendarActions } from './match-calendars.js';
 
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const grid = (a, b) => '<div class="form-grid">' + a + b + '</div>';
@@ -90,6 +103,7 @@ function eventDetail(s, id, date) {
   const time = r.allDay ? 'All day' : displayTime(r.start) + (r.end ? '–' + displayTime(r.end) : '');
   let b =
     '<div class="toolbar">' +
+    clubBadge(s, r.club, 'large-crest') +
     chips(s, r) +
     (statusOf(r) ? '<span class="state-label">' + H(statusOf(r)) + '</span>' : '') +
     '</div>' +
@@ -111,6 +125,11 @@ function eventDetail(s, id, date) {
     external(r.infoLabel || 'More info', r.infoUrl) +
     external('Open email', r.sourceUrl, 'mail') +
     '</div>';
+  if (!['cancelled', 'skipped'].includes(r.status)) {
+    b += section('Add to your calendar', personalCalendarActions(r, s.household.timezone));
+    if (can && possibleMatch(r))
+      b += btn('Confirm in household schedule', 'confirm-match', { id: r.id, cls: 'button primary' });
+  }
   if (r.clashes?.length)
     b += section(
       'Overlapping commitments',
@@ -143,16 +162,17 @@ function eventDetail(s, id, date) {
     b += section(
       'Games',
       r.games
-        .map(
-          (g) =>
-            '<p>' +
-            H(
-              [displayTime(g.time) || g.time, [g.home, g.away].filter(Boolean).join(' – '), g.place]
-                .filter(Boolean)
-                .join(' · '),
-            ) +
-            '</p>',
-        )
+        .map((g) => {
+          const teams = [g.home, g.away]
+            .filter(Boolean)
+            .map((name) => teamBadge(s, name, r) + H(name))
+            .join(' – ');
+          return (
+            '<p class="match-logos">' +
+            [H(displayTime(g.time) || g.time), teams, H(g.place)].filter(Boolean).join(' · ') +
+            '</p>'
+          );
+        })
         .join(''),
     );
   if (isEvent && r.status !== 'cancelled') {
@@ -312,13 +332,14 @@ function editor(s, u, collection, id) {
       routine: 'weekly practice',
       timetable: 'timetable slot',
       breaks: 'school holiday',
-      people: 'person',
+      people: 'family member',
     }[collection];
   let b = '';
   if (collection === 'events') {
     b =
       field('Event name', 'title', { value: r.title, required: true }) +
       personCheckboxes(s, assigned) +
+      clubField(s, r.club) +
       grid(
         field('Date', 'date', { type: 'date', value: r.start?.slice(0, 10) || date, required: true }),
         field('Last date', 'endDate', { type: 'date', value: r.end?.slice(0, 10) || '' }),
@@ -367,6 +388,7 @@ function editor(s, u, collection, id) {
         field('Reply by', 'rsvpBy', { type: 'date', value: r.rsvpBy?.slice(0, 10) }),
         field('Reply time', 'rsvpTime', { type: 'time', value: hm(r.rsvpBy) }),
       ) +
+      field('Team', 'team', { value: r.team }) +
       field('Club reply link', 'rsvpUrl', { type: 'url', value: r.rsvpUrl }) +
       field('More information link', 'infoUrl', { type: 'url', value: r.infoUrl }) +
       '<label class="check-row"><input type="checkbox" name="optional" ' +
@@ -395,7 +417,8 @@ function editor(s, u, collection, id) {
       );
   } else if (collection === 'people') {
     b =
-      field('Name', 'name', { value: r.name, required: true }) +
+      '<p class="hint">A schedule profile lets you assign activities and filter the calendar by name.</p>' +
+      field('Name', 'name', { value: r.name, required: true, attrs: 'maxlength="160" autocomplete="off"' }) +
       selectField(
         'Profile',
         'kind',
@@ -404,7 +427,7 @@ function editor(s, u, collection, id) {
             ['child', 'Child'],
             ['adult', 'Adult'],
           ],
-          r.kind === 'kid' ? 'child' : r.kind || 'child',
+          ['adult', 'caregiver'].includes(r.kind) ? 'adult' : 'child',
         ),
       ) +
       field('Profile colour', 'color', { type: 'color', value: r.color || r.colour || '#1f4fd8' });
@@ -421,7 +444,7 @@ function editor(s, u, collection, id) {
     const routine = collection === 'routine';
     b = field(routine ? 'Practice name' : 'Slot name', 'label', { value: r.label, required: true });
     b += routine
-      ? personCheckboxes(s, assigned)
+      ? personCheckboxes(s, assigned) + clubField(s, r.club)
       : selectField(
           'Person',
           'person',
@@ -493,7 +516,7 @@ function editor(s, u, collection, id) {
       save(
         old
           ? 'Save changes'
-          : 'Add ' + (collection === 'people' ? 'person' : linkTypes[collection]?.toLowerCase() || 'item'),
+          : 'Add ' + (collection === 'people' ? 'family member' : linkTypes[collection]?.toLowerCase() || 'item'),
       ) +
       '</form>',
   ];
@@ -513,11 +536,13 @@ export function editData(s, form, validating = true) {
       throw Error('The end must follow the start.');
     return {
       title: v('title'),
+      club: v('club'),
       personIds: people,
       kid: people.length === 1 ? people[0] : 'both',
       start: time(v('date'), v('startTime')),
       end,
       meet: v('meet'),
+      team: v('team'),
       place: v('place'),
       notes: v('notes'),
       kind: v('kind'),
@@ -546,6 +571,7 @@ export function editData(s, form, validating = true) {
   if (coll === 'routine')
     return {
       ...common,
+      club: v('club'),
       day: Number(v('day')),
       kid: people.length === 1 ? people[0] : 'both',
       personIds: people,
@@ -884,7 +910,13 @@ function settings(s) {
         ['Your role', s.role],
         ['Account', s.user?.email],
       ]) +
-      rowButton('People and caregivers', s.people.length + ' schedule profiles', 'people', '', 'users'),
+      rowButton(
+        'Family members',
+        s.mode === 'demo' ? 'Schedule profiles on this device' : 'Schedule profiles and household access',
+        'people',
+        '',
+        'users',
+      ),
   );
   if (s.mode === 'demo')
     body = '<p class="demo-info">This is a fictional household. Demo edits stay in this browser.</p>' + body;
@@ -952,54 +984,62 @@ function settings(s) {
   return ['Settings', body + '<p class="privacy-link">' + privacyLink + '</p>'];
 }
 function members(s) {
-  const memberList = s.settings?.members || s.members || [];
-  let b = section(
-    'People on the schedule',
-    (s.people || [])
-      .map((p) =>
-        isOwner(s)
-          ? rowButton(p.name, p.kind, 'edit', p.id, 'edit', 'people')
-          : '<p>' + H(p.name) + ' · ' + H(p.kind) + '</p>',
-      )
-      .join('') + (isOwner(s) ? btn('Add person', 'person-add', { glyph: 'plus' }) : ''),
+  const owner = isOwner(s);
+  const profiles = (s.people || []).map((p) => {
+    const kind = ['adult', 'caregiver'].includes(p.kind) ? 'Adult' : 'Child';
+    if (owner) return rowButton(p.name, kind, 'edit', p.id, 'edit', 'people');
+    return '<div class="link-row"><span><strong>' + H(p.name) + '</strong><small>' + kind + '</small></span></div>';
+  });
+  const list = section(
+    'Schedule profiles',
+    '<p>Choose who an activity belongs to, from school lessons to work shifts.</p>' +
+      (owner ? btn('Add family member', 'person-add', { cls: 'button primary', glyph: 'plus' }) : '') +
+      (profiles.join('') || '<p class="hint">Your household has no profiles yet.</p>'),
   );
-  b += section(
-    'People with access',
-    memberList
-      .map(
-        (p) =>
-          '<div class="link-row"><span><strong>' +
-          H(p.name || p.email || p.id) +
-          '</strong><small>' +
-          H(p.role) +
-          '</small></span>' +
-          (isOwner(s) && p.role !== 'owner'
-            ? btn('Manage', 'member', { id: p.id, cls: 'button small' })
-            : '') +
-          '</div>',
-      )
-      .join('') || '<p>' + H(s.user?.email || 'Demo caregiver') + ' · ' + H(s.role) + '</p>',
-  );
-  if (isOwner(s))
-    b += section(
-      'Invite someone',
-      '<form data-form="invite">' +
-        field('Email address', 'email', { type: 'email', required: true }) +
-        selectField(
-          'Access',
-          'role',
-          options(
-            [
-              ['adult', 'Adult · can edit'],
-              ['viewer', 'Viewer · can read'],
-            ],
-            'adult',
-          ),
-        ) +
-        submit('Create invitation') +
-        '</form>',
+  if (s.mode === 'demo')
+    return [
+      'Family members',
+      list +
+        section(
+          'Household access',
+          '<p>This demo saves profiles on this device. A connected household can also invite adults to share the schedule.</p>' +
+            (s.canConnect ? btn('Leave demo to sign in', 'leave-demo') : ''),
+        ),
+    ];
+  const roleNames = { owner: 'Owner', adult: 'Can edit', viewer: 'Can view' };
+  const accounts = (s.members || []).map((p) => {
+    const uid = p.uid || p.id;
+    const description = [p.name && p.email, roleNames[p.role] || p.role, uid === s.user?.uid && 'You'];
+    const manage = owner && p.role !== 'owner' ? btn('Manage', 'member', { id: uid, cls: 'button small' }) : '';
+    return (
+      '<div class="link-row"><span><strong>' +
+      H(p.name || p.email || 'Household member') +
+      '</strong><small>' + H(description.filter(Boolean).join(' · ')) + '</small></span>' +
+      manage + '</div>'
     );
-  return ['People and caregivers', b];
+  });
+  const invite = owner
+    ? rowButton('Invite an adult', 'Share a link for editing or view-only access.', 'invite-adult', '', 'mail')
+    : '';
+  return [
+    'Family members',
+    list + section('Household access', invite + accounts.join('')),
+  ];
+}
+function inviteAdult(s) {
+  if (!isOwner(s) || s.mode === 'demo') return members(s);
+  return [
+    'Invite an adult',
+    '<p>Create a link for the email address the adult will use to sign in. You can send it by message or email.</p>' +
+      '<form data-form="invite">' +
+      field('Email address', 'email', { type: 'email', required: true, attrs: 'autocomplete="email"' }) +
+      selectField(
+        'Access', 'role',
+        options([['adult', 'Can edit the schedule'], ['viewer', 'Can view the schedule']], 'adult'),
+      ) +
+      submit('Create invitation') +
+      '</form>',
+  ];
 }
 function forwarding(s) {
   const cfg = s.settings || {},
@@ -1062,25 +1102,44 @@ function copyBox(value) {
     '</div>'
   );
 }
+export function feedTeamOptions(s, club) {
+  const teams = new Set();
+  for (const profile of s.clubs)
+    if ((!club || profile.id === club) && profile.team) teams.add(profile.team);
+  for (const event of s.events)
+    if (!event.hidden && event.kind === 'match' && (!club || event.club === club) && event.team)
+      teams.add(event.team);
+  return options([['', 'All teams'], ...[...teams].sort().map((team) => [team, team])], '');
+}
 function feeds(s) {
+  if (s.mode === 'demo')
+    return [
+      'Calendar subscriptions',
+      '<p>A connected household can subscribe to live match, family and work calendars. In this demo you can save possible matches to a calendar file.</p>' +
+        rowButton('Export possible matches', 'Choose the match days for your calendar.', 'fixtures', '', 'calendar'),
+    ];
   const cfg = s.settings || {};
+  const clubs = new Map(s.clubs.map((club) => [club.id, club.name || club.id]));
+  for (const event of s.events)
+    if (!event.hidden && event.kind === 'match' && event.club && !clubs.has(event.club))
+      clubs.set(event.club, event.club);
+  const subscriptions = (cfg.feeds || []).map((feed) => {
+    let title = 'Family activities', detail = 'Household';
+    if (feed.type === 'work') {
+      title = 'Work shifts';
+      detail = personName(s, feed.personId);
+    } else if (feed.type === 'matches') {
+      title = feed.name || 'Matches';
+      detail = 'Possible, confirmed and cancelled matches';
+    }
+    return (
+      '<div class="link-row"><span><strong>' + H(title) + '</strong><small>' + H(detail) + '</small></span>' +
+      btn('Revoke', 'revoke-feed', { id: feed.id, cls: 'button small danger' }) + '</div>'
+    );
+  });
   let b =
     '<p>Subscribe to a private read-only calendar. Calendar apps choose when to refresh it.</p>' +
-    section(
-      'Subscriptions',
-      (cfg.feeds || [])
-        .map(
-          (x) =>
-            '<div class="link-row"><span><strong>' +
-            H(x.type === 'work' ? 'Work shifts' : 'Family activities') +
-            '</strong><small>' +
-            H(x.personId ? personName(s, x.personId) : 'Household') +
-            '</small></span>' +
-            btn('Revoke', 'revoke-feed', { id: x.id, cls: 'button small danger' }) +
-            '</div>',
-        )
-        .join('') || empty('No active subscriptions', '', 'calendar'),
-    );
+    section('Subscriptions', subscriptions.join('') || empty('No active subscriptions', '', 'calendar'));
   b += section(
     'Create a subscription',
     '<form data-form="feed">' +
@@ -1091,6 +1150,7 @@ function feeds(s) {
           [
             ['family', 'Family activities'],
             ['work', 'Work shifts'],
+            ['matches', 'Club and team matches'],
           ],
           'family',
         ),
@@ -1105,6 +1165,10 @@ function feeds(s) {
         ),
       ) +
       '</div>' +
+      '<div data-match-scope hidden>' +
+      selectField('Club', 'club', options([['', 'All clubs'], ...clubs], '')) +
+      selectField('Team', 'team', feedTeamOptions(s, '')) +
+      '<p class="hint">Possible matches update in your calendar when they are confirmed, moved or cancelled.</p></div>' +
       submit('Create private link') +
       '</form>',
   );
@@ -1226,6 +1290,8 @@ function conflictView(s) {
 }
 export function modalContent(s, u, m) {
   switch (m.name) {
+    case 'fixtures':
+      return fixturePicker(s, m);
     case 'event':
       return eventDetail(s, m.id, m.value);
     case 'task':
@@ -1239,7 +1305,10 @@ export function modalContent(s, u, m) {
           rowButton('To-do', 'Reply, sign-up or payment', 'edit', '', 'tasks', 'todos') +
           rowButton('Weekly practice', 'Repeating sports session', 'edit', '', 'repeat', 'routine') +
           rowButton('School or work slot', 'Lesson, bus or shift', 'edit', '', 'timetable', 'timetable') +
-          rowButton('Import a message', 'Paste text or choose a screenshot', 'import', '', 'upload'),
+          rowButton('Import a message', 'Paste text or choose a screenshot', 'import', '', 'upload') +
+          (isOwner(s)
+            ? rowButton('Family member', 'Add a child or adult to your schedule', 'people', '', 'users')
+            : ''),
       ];
     case 'import':
       return importView(s, u, m);
@@ -1250,32 +1319,37 @@ export function modalContent(s, u, m) {
     case 'settings':
       return settings(s);
     case 'clubs':
-      return [
-        'Club directory',
-        (s.clubs || []).map((x) => rowButton(x.name, x.sport || x.team, 'club', x.id, 'flag')).join('') ||
-          empty('No clubs recorded', '', 'flag'),
-      ];
+      return clubDirectory(s);
+    case 'club-edit':
+      return clubEdit(s, m.id);
+    case 'symbol-library':
+      return symbolLibrary(s, m);
+    case 'symbol-detail':
+      return symbolDetail(s, m);
+    case 'symbol-import':
+    case 'symbol-upload':
+      return symbolForm(s, m);
     case 'club': {
       const c = s.clubs.find((x) => x.id === m.id);
-      return c
-        ? [
-            c.name,
-            attrs([
-              ['Sport', c.sport],
-              ['Team', c.team],
-              ['Platform', c.system],
-              ['Contact', c.contact],
-              ['Fees', c.fees],
-              ['Notes', c.notes],
-            ]) + external('Club website', c.web),
-          ]
-        : ['Club', empty('Club unavailable')];
+      if (!c) return ['Club', empty('Club unavailable')];
+      return clubDetail(
+        s,
+        c,
+        attrs([
+          ['Reply via', c.system],
+          ['Contact', c.contact],
+          ['Fees', c.fees],
+          ['Notes', c.notes],
+        ]),
+      );
     }
     case 'people':
       return members(s);
+    case 'invite-adult':
+      return inviteAdult(s);
     case 'member': {
-      const member = (s.settings?.members || s.members).find((x) => (x.uid || x.id) === m.id);
-      if (!member) return ['Caregiver', empty('Membership unavailable')];
+      const member = (s.members || []).find((x) => (x.uid || x.id) === m.id);
+      if (!isOwner(s) || !member || member.role === 'owner') return members(s);
       return [
         member.name || member.email || 'Caregiver',
         attrs([
@@ -1337,7 +1411,11 @@ export function modalContent(s, u, m) {
     case 'result':
       return [
         m.title,
-        (m.message ? '<p>' + H(m.message) + '</p>' : '') + (m.result ? copyBox(m.result) : ''),
+        (m.message ? '<p>' + H(m.message) + '</p>' : '') +
+          (m.shareInvite && navigator.share
+            ? btn('Share invitation', 'share-invite', { value: m.result, cls: 'button primary' })
+            : '') +
+          (m.result ? copyBox(m.result) : ''),
       ];
     case 'confirm':
       return [
@@ -1400,6 +1478,12 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     f = new FormData(form),
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
+  if (type === 'fixtures') {
+    if (await exportFixtures(s, m, form)) notify('Possible matches calendar ready.');
+    return;
+  }
+  if (type.startsWith('symbol-') || type === 'club-edit')
+    return symbolSubmit({ s, store, m, open, notify }, form);
   if (type === 'household') {
     const people = ['children', 'adults'].flatMap((k) =>
       v(k)
@@ -1445,6 +1529,10 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
       u.view = 'calendar';
       u.period = 'day';
       open({ name: 'event', id: recordId, value: u.date }, true);
+    } else if (collection === 'people') {
+      back();
+      notify(id ? 'Profile updated.' : fields.name + ' added to the family schedule.');
+      return;
     } else if (collection === 'todos') open({ name: 'task', id: recordId }, true);
     else close();
     notify('Saved to the schedule.');
@@ -1530,8 +1618,9 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     open({
       name: 'result',
       title: 'Invitation ready',
-      message: 'Share this link with ' + v('email') + '.',
+      message: 'Send this link to ' + v('email') + '. They have seven days to sign in with that address and accept.',
       result: r.url,
+      shareInvite: true,
     });
     return;
   }
@@ -1565,6 +1654,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     const r = await act('feed', {
       type: v('type'),
       ...(v('type') === 'work' ? { personId: v('personId') } : {}),
+      ...(v('type') === 'matches' ? { club: v('club'), team: v('team') } : {}),
     });
     open({
       name: 'result',

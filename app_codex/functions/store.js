@@ -109,12 +109,24 @@ export function siteOrigin() {
   return new URL(raw).origin;
 }
 export async function issueInvite(h, user, body) {
-  const role = body.role === 'viewer' ? 'viewer' : 'adult';
+  const role = body.role ?? 'adult';
+  requireThat(['adult', 'viewer'].includes(role), 400, 'Choose edit or view-only access.');
   const recipient = email(body.email),
     token = opaque(),
     expiresAt = Date.now() + 7 * 86400000;
   await db.runTransaction(async (tx) => {
     await membership(h, user.uid, true, tx);
+    const [members, prior] = await Promise.all([
+      tx.get(h.collection('members')),
+      tx.get(db.collection('invites').where('email', '==', recipient)),
+    ]);
+    requireThat(
+      !members.docs.some((m) => String(m.get('email') || '').toLowerCase() === recipient),
+      409,
+      'This person already has access. Manage their access in Family members.',
+    );
+    for (const previous of prior.docs)
+      if (previous.get('householdId') === h.id) tx.delete(previous.ref);
     tx.create(db.collection('invites').doc(digest(token)), {
       householdId: h.id,
       email: recipient,
@@ -139,6 +151,7 @@ export async function acceptInvite(user, token) {
       u = db.collection('users').doc(user.uid);
     await membership(h, invite.issuer, true, tx);
     const [existing, household, account] = await tx.getAll(h.collection('members').doc(user.uid), h, u);
+    const matchingInvites = await tx.get(db.collection('invites').where('email', '==', invite.email));
     requireThat(
       !household.get('deleting') && !account.get('deleting'),
       409,
@@ -153,7 +166,8 @@ export async function acceptInvite(user, token) {
     });
     tx.set(u, { householdId: h.id }, { merge: true });
     tx.set(u.collection('households').doc(h.id), { role, name: household.get('name') });
-    tx.delete(invited);
+    for (const pending of matchingInvites.docs)
+      if (pending.get('householdId') === h.id) tx.delete(pending.ref);
     return { householdId: h.id, role };
   });
 }

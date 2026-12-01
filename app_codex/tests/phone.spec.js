@@ -1,5 +1,63 @@
 import { expect, test } from '@playwright/test';
 const cup = 'ev-20261017-northside-cup';
+test('select a possible match, export it and confirm the same household event', async ({ page }) => {
+  const match = 'ev-20261024-northside-t1';
+  const sheet = page.getByRole('dialog');
+  await page.goto('/?calendar=week');
+  await page.getByRole('button', { name: 'Possible matches', exact: true }).click();
+  await sheet.getByLabel('Club', { exact: true }).selectOption('northside');
+  await sheet.getByLabel('Team', { exact: true }).selectOption('Northside HF 1');
+  const choice = sheet.getByRole('checkbox', { name: /Northside HF 1/ });
+  const save = sheet.getByRole('button', { name: 'Export selected (.ics)' });
+  await choice.uncheck();
+  await expect(save).toBeDisabled();
+  await choice.check();
+  const [download] = await Promise.all([page.waitForEvent('download'), save.click()]);
+  expect(download.suggestedFilename()).toBe('possible-matches.ics');
+  const chunks = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+  const ics = Buffer.concat(chunks).toString('utf8');
+  expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
+  expect(ics).toContain('STATUS:TENTATIVE');
+  expect(ics).toContain('ev%3A' + match);
+  await sheet.getByRole('button', { name: 'Details', exact: true }).click();
+  const google = new URL(await sheet.getByRole('link', { name: 'Google Calendar' }).getAttribute('href'));
+  expect(google.searchParams.get('dates')).toBe('20261024T080000Z/20261024T094000Z');
+  expect(google.searchParams.get('location')).toBe('West Hall');
+  await sheet.getByRole('button', { name: 'Going', exact: true }).click();
+  await expect(sheet.locator('.state-label')).toHaveText('Possible · Going');
+  await sheet.getByRole('button', { name: 'Confirm in household schedule' }).click();
+  await sheet.getByRole('button', { name: 'Confirm match', exact: true }).click();
+  await expect(sheet.locator('.state-label')).toHaveText('Confirmed · Going');
+  await expect(sheet.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await expect(sheet.locator('.state-label')).toHaveText('Confirmed · Going');
+  await page.goto('/?calendar=day');
+  await page.getByRole('button', { name: 'Possible matches', exact: true }).click();
+  await expect(sheet).toContainText('No upcoming possible matches');
+});
+test('a parent can add and edit child and adult profiles in the offline demo', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#content button[data-action="add"]').click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: /Family member/ }).click();
+  await expect(sheet.getByRole('button', { name: /Invite an adult/ })).toHaveCount(0);
+  for (const [name, kind] of [['Kit', 'Child'], ['Lee', 'Adult']]) {
+    await sheet.getByRole('button', { name: 'Add family member', exact: true }).click();
+    await sheet.getByLabel('Name', { exact: true }).fill(name);
+    await sheet.getByLabel('Profile', { exact: true }).selectOption({ label: kind });
+    await sheet.getByRole('button', { name: 'Add family member', exact: true }).click();
+    await expect(sheet.getByRole('button', { name: name + ' ' + kind })).toBeVisible();
+  }
+  await sheet.getByRole('button', { name: 'Kit Child' }).click();
+  await sheet.getByLabel('Name', { exact: true }).fill('Kit Rowan');
+  await sheet.getByRole('button', { name: 'Save changes' }).click();
+  await expect(sheet.getByRole('button', { name: 'Kit Rowan Child' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.reload();
+  await expect(page.locator('.filter').filter({ hasText: 'Kit Rowan' })).toBeVisible();
+  await expect(page.locator('.filter').filter({ hasText: 'Lee' })).toBeVisible();
+});
 test('the morning agenda and attendance survive reopening the exact event', async ({ page }) => {
   await page.goto('/');
   const hero = page.locator('.hero');
@@ -168,4 +226,75 @@ test('installed shell opens offline and Android shared text becomes a review dra
   });
   await expect(page).toHaveURL(/share=/);
   await expect(page.getByRole('dialog').locator('textarea[name=text]')).toHaveValue('Autumn Cup meet 08:15');
+});
+
+test('browse, assign, upload and export a complete club symbol library on a phone', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/');
+  const sheet = page.getByRole('dialog'),
+    settings = page.getByRole('button', { name: 'Household settings' });
+  const pack = await (await request.get('/icons/fictional-clubs.json')).json();
+  const own = () => sheet.getByRole('button', { name: /Northside HK/ }).first();
+  const directory = async () => {
+    await settings.click();
+    await sheet.getByRole('button', { name: /Club directory/ }).click();
+  };
+  await expect(page.locator('.hero .club-crest')).toBeVisible();
+  await directory();
+  await own().click();
+  await sheet.getByRole('button', { name: 'Choose symbol' }).click();
+  await sheet.getByLabel('Find a club').fill('Westbay');
+  await expect(sheet.locator('.symbol-tile')).toHaveCount(1);
+  await sheet.locator('.symbol-tile').click();
+  await sheet.getByRole('button', { name: 'Use for Northside HK' }).click();
+  await expect(sheet.locator('.profile-crest')).toHaveAttribute('src', pack.l[3][2]);
+  await sheet.getByRole('button', { name: 'Upload image' }).click();
+  await sheet
+    .getByLabel('Club image')
+    .setInputFiles({
+      name: 'crest.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(pack.l[4][2].split(',')[1], 'base64'),
+    });
+  await sheet.getByRole('button', { name: 'Use image' }).click();
+  const uploaded = await sheet.locator('.profile-crest').getAttribute('src');
+  expect(uploaded).toMatch(/^data:image\/png/);
+  expect(uploaded).not.toEqual(pack.l[3][2]);
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.reload();
+  await expect(page.locator('.hero .club-crest')).toHaveAttribute('src', uploaded);
+  await directory();
+  await sheet.getByRole('button', { name: 'Symbol library' }).click();
+  await sheet.getByRole('button', { name: 'Import logos.json' }).click();
+  const rows = pack.l
+    .slice(2)
+    .map(([sport, names, image]) => [sport, ['Imported ' + names[0], ...names], image]);
+  await sheet
+    .locator('input[name=pack]')
+    .setInputFiles({
+      name: 'logos.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({ v: 2, l: rows })),
+    });
+  await sheet.getByRole('button', { name: 'Import library' }).click();
+  await expect(sheet.locator('.symbol-tile').filter({ hasText: 'Imported Eastside BK' })).toBeVisible();
+  let download = page.waitForEvent('download');
+  await sheet.getByRole('button', { name: 'Export logos.json' }).click();
+  const json = await download;
+  expect(json.suggestedFilename()).toBe('logos.json');
+  let buffer = [];
+  for await (const chunk of await json.createReadStream()) buffer.push(chunk);
+  const exported = JSON.parse(Buffer.concat(buffer));
+  for (const r of rows)
+    expect(exported.l.some((x) => x[0] === r[0] && x[1].includes(r[1][0]) && x[2] === r[2])).toBeTruthy();
+  download = page.waitForEvent('download');
+  await sheet.getByRole('button', { name: 'Export all icons (.zip)' }).click();
+  expect((await download).suggestedFilename()).toBe('club-icons.zip');
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.reload();
+  await directory();
+  await sheet.getByRole('button', { name: 'Symbol library' }).click();
+  await expect(sheet.locator('.symbol-tile').filter({ hasText: 'Imported Eastside BK' })).toBeVisible();
 });

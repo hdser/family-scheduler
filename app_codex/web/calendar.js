@@ -1,3 +1,4 @@
+import { clubBadge } from './club-symbols.js';
 import { H, dateLabel, shortDate, displayTime, atLocal, hm, ids, itemKey, personName, who } from './ui.js';
 
 const minutesPerDay = 1440;
@@ -233,6 +234,7 @@ function block(s, item, range, status, position, compact, laneIndex, laneCount) 
     '" aria-label="' +
     H(long) +
     '"><strong class="block-title">' +
+    clubBadge(s, r.club, 'grid-crest') +
     H(r.title) +
     '</strong><strong class="block-initials" aria-hidden="true">' +
     H(initials) +
@@ -270,6 +272,7 @@ function allDayRow(s, days, status) {
                 '" title="' +
                 H(title) +
                 '">' +
+                clubBadge(s, r.club, 'grid-crest') +
                 H(r.title) +
                 '</button>'
               );

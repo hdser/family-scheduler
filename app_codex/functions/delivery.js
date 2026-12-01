@@ -11,11 +11,13 @@ import {
   addDays,
   remindersFor,
   calendarFeed,
+  calendarFile,
+  matchCalendarRows,
 } from '../shared/schedule.js';
 
 const DAY = 86400000;
 export async function feedIssue(h, user, body) {
-  requireThat(['family', 'work'].includes(body.type), 400, 'Choose a family or work feed.');
+  requireThat(['family', 'work', 'matches'].includes(body.type), 400, 'Choose a family, work or match calendar.');
   const personId = body.type === 'work' ? id(body.personId) : null;
   if (personId)
     requireThat(
@@ -23,13 +25,22 @@ export async function feedIssue(h, user, body) {
       404,
       'Choose a current work profile.',
     );
+  const scope = {};
+  if (body.type === 'matches') {
+    for (const field of ['club', 'team'])
+      if (body[field]) scope[field] = label(body[field], 160);
+    const club = scope.club && /^[\w-]{1,140}$/.test(scope.club)
+      ? await h.collection('clubs').doc(scope.club).get()
+      : null;
+    scope.name = ['Matches', club?.get('name') || scope.club, scope.team].filter(Boolean).join(' · ');
+  }
   const token = opaque(),
     key = digest(token),
     url = siteOrigin() + '/api/calendar/' + token + '.ics';
   await db.runTransaction(async (tx) => {
     await membership(h, user.uid, false, tx);
     const ref = h.collection('feeds').doc(key);
-    tx.create(ref, { uid: user.uid, type: body.type, personId, createdAt: nowISO() });
+    tx.create(ref, { uid: user.uid, type: body.type, personId, ...scope, createdAt: nowISO() });
     tx.create(db.collection('feedKeys').doc(key), { householdId: h.id, uid: user.uid });
   });
   return { id: key, url };
@@ -42,6 +53,20 @@ export async function feedGet(token) {
   await membership(h, route.uid);
   const f = (await h.collection('feeds').doc(key).get()).data();
   requireThat(f, 404, 'Calendar unavailable.');
+  if (f.type === 'matches') {
+    const [home, matches] = await Promise.all([
+      h.get(),
+      documents(h.collection('events').where('kind', '==', 'match')),
+    ]);
+    requireThat(home.exists && !home.get('deleting'), 404, 'Calendar unavailable.');
+    const timezone = home.get('timezone');
+    const rows = matchCalendarRows(matches, {
+      from: addDays(dayKey(new Date(), timezone), -14),
+      club: f.club,
+      team: f.team,
+    });
+    return calendarFile(rows, { timezone, householdId: h.id, origin: siteOrigin(), name: f.name });
+  }
   const [data, legacy] = await Promise.all([board(h), h.collection('meta').doc('gcal').get()]);
   const today = dayKey(new Date(), data.household.timezone),
     items = agenda(data, addDays(today, -14), addDays(today, 90));

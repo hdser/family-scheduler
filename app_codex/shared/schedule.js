@@ -81,8 +81,7 @@ function item(row, collection, date, start, end, occurrenceId, person) {
     status,
     place: row.place || '',
     notes: row.notes || row.note || '',
-    eligible:
-      status === 'confirmed' && answers.some((v) => v !== 'not' && (!row.optional || v === 'going')),
+    eligible: status === 'confirmed' && answers.some((v) => v !== 'not' && (!row.optional || v === 'going')),
   };
 }
 function applies(row, person) {
@@ -114,13 +113,10 @@ function scheduledSlot(row, collection, date, person) {
     person,
   );
 }
-export function agenda(data, from, to, person = 'all') {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return [];
-  const result = [],
-    events = (data.events || []).filter((r) => !r.hidden);
-  const marks = events.filter((r) => r.cancelsRoutine || r.overrideRoutine);
+function datedEvents(events, from, to, person) {
+  const result = [];
   for (const e of events) {
-    if (!e.start || e.cancelsRoutine || e.overrideRoutine || !applies(e, person)) continue;
+    if (e.hidden || !e.start || e.cancelsRoutine || e.overrideRoutine || !applies(e, person)) continue;
     const start = e.start.slice(0, 16),
       date = start.slice(0, 10),
       allDay = start.length === 10;
@@ -130,6 +126,32 @@ export function agenda(data, from, to, person = 'all') {
     if (date <= to && end > (allDay ? from : from + 'T00:00'))
       result.push(item(e, 'events', date, start, end, e.id, person));
   }
+  return result;
+}
+export function possibleMatch(row) {
+  return row.kind === 'match' && ['tentative', 'possible'].includes(row.status);
+}
+export function matchCalendarRows(
+  events,
+  { from, person = 'all', club = '', team = '', possibleOnly = false },
+) {
+  // Club seasons can run beyond the rolling agenda window. Only dated matches need expanding.
+  const matches = events.filter(
+    (event) =>
+      event.kind === 'match' &&
+      (!possibleOnly || possibleMatch(event)) &&
+      (!club || event.club === club) &&
+      (!team || event.team === team),
+  );
+  return datedEvents(matches, from, '9999-12-31', person).sort(
+    (a, b) => a.practical.localeCompare(b.practical) || a.title.localeCompare(b.title),
+  );
+}
+export function agenda(data, from, to, person = 'all') {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return [];
+  const events = data.events || [];
+  const result = datedEvents(events, from, to, person);
+  const marks = events.filter((r) => !r.hidden && (r.cancelsRoutine || r.overrideRoutine));
   for (let date = from; date <= to; date = addDays(date, 1)) {
     const weekday = new Date(date + 'T12:00Z').getUTCDay() || 7;
     const flags = marks.filter((m) => m.start?.slice(0, 10) === date);
@@ -269,7 +291,6 @@ export function calendarFeed(
   items,
   { timezone, origin, householdId, type = 'family', personId, excluded = [] },
 ) {
-  const omit = new Set(excluded);
   let rows = items.filter(
     (i) =>
       i.eligible &&
@@ -293,6 +314,22 @@ export function calendarFeed(
     }
     rows = blocks;
   }
+  return calendarFile(rows, { timezone, origin, householdId, excluded });
+}
+export function calendarDescription(row) {
+  const details = [];
+  if (!row.allDay && row.practical < row.start)
+    details.push('Meet ' + row.practical.slice(11, 16) + ' · Starts ' + row.start.slice(11, 16));
+  if (row.team) details.push(row.team);
+  if (row.notes) details.push(row.notes);
+  for (const game of row.games || []) {
+    const line = [game.time, [game.home, game.away].filter(Boolean).join(' – '), game.place].filter(Boolean);
+    if (line.length) details.push(line.join(' · '));
+  }
+  return details.join('\n');
+}
+export function calendarFile(rows, { timezone, origin, householdId, excluded = [], name }) {
+  const omit = new Set(excluded);
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -300,24 +337,22 @@ export function calendarFeed(
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
   ];
+  if (name) lines.push('X-WR-CALNAME:' + icsText(name));
   for (const row of rows) {
     const key = row.collection === 'events' ? 'ev:' + row.id : row.occurrenceId;
     if (omit.has(key)) continue;
-    const link = new URL('/', origin);
-    link.searchParams.set('household', householdId);
-    link.searchParams.set('event', row.linkId || row.occurrenceId);
     const modified =
       typeof row.updatedAt === 'string' && Number.isFinite(Date.parse(row.updatedAt))
         ? new Date(row.updatedAt)
         : instant(row.start, timezone);
     lines.push(
       'BEGIN:VEVENT',
-      'UID:' +
-        icsText(encodeURIComponent(householdId) + '-' + encodeURIComponent(key) + '@familyteamsheet'),
+      'UID:' + icsText(encodeURIComponent(householdId) + '-' + encodeURIComponent(key) + '@familyteamsheet'),
       'DTSTAMP:' + stamp(modified),
       'LAST-MODIFIED:' + stamp(modified),
       'SUMMARY:' + icsText(row.title),
     );
+    if (Number.isSafeInteger(row.revision) && row.revision >= 0) lines.push('SEQUENCE:' + row.revision);
     if (row.allDay)
       lines.push(
         'DTSTART;VALUE=DATE:' + row.start.replaceAll('-', ''),
@@ -328,9 +363,20 @@ export function calendarFeed(
         'DTSTART:' + stamp(instant(row.practical, timezone)),
         'DTEND:' + stamp(instant(row.end, timezone)),
       );
-    if (row.notes) lines.push('DESCRIPTION:' + icsText(row.notes));
+    if (['possible', 'tentative'].includes(row.status)) lines.push('STATUS:TENTATIVE', 'TRANSP:TRANSPARENT');
+    else if (['cancelled', 'skipped'].includes(row.status))
+      lines.push('STATUS:CANCELLED', 'TRANSP:TRANSPARENT');
+    else lines.push('STATUS:CONFIRMED');
+    const description = calendarDescription(row);
+    if (description) lines.push('DESCRIPTION:' + icsText(description));
     if (row.place) lines.push('LOCATION:' + icsText(row.place));
-    lines.push('URL:' + link.href, 'END:VEVENT');
+    if (origin) {
+      const link = new URL('/', origin);
+      link.searchParams.set('household', householdId);
+      link.searchParams.set('event', row.linkId || row.occurrenceId);
+      lines.push('URL:' + link.href);
+    }
+    lines.push('END:VEVENT');
   }
   return [...lines, 'END:VCALENDAR', ''].map(fold).join('\r\n');
 }

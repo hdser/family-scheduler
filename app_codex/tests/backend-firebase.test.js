@@ -1,3 +1,4 @@
+import fictionalSymbols from '../web/icons/fictional-clubs.json' with { type: 'json' };
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, createHmac } from 'node:crypto';
@@ -67,9 +68,14 @@ test(
       (await fetch(readURL, { headers: { Authorization: 'Bearer ' + outsider.token } })).status,
       403,
     );
+    await api(prefix + 'invite', parent.token, { email: parent.email }, 409);
+    await api(prefix + 'invite', parent.token, { email: second.email, role: 'owner' }, 400);
+    const earlier = await api(prefix + 'invite', parent.token, { email: second.email, role: 'adult' });
     const invite = await api(prefix + 'invite', parent.token, { email: second.email, role: 'viewer' });
+    await api('invites/accept', second.token, { token: earlier.token }, 403);
     await api('invites/accept', outsider.token, { token: invite.token }, 403);
     await api('invites/accept', second.token, { token: invite.token });
+    await api(prefix + 'invite', parent.token, { email: second.email }, 409);
     await api('invites/accept', second.token, { token: invite.token }, 403);
     assert.equal((await api(prefix + 'board', second.token)).household.id, house.householdId);
     await api(
@@ -278,11 +284,68 @@ test(
       if (completed) assert(!receipt);
       else assert(receipt.url.endsWith('&task=' + tid));
     }
+    await api(prefix + 'records/clubs/river', parent.token, { fields: { name: 'River Club' } });
+    const crest = fictionalSymbols.l[1][2];
+    await api(prefix + 'records/clubs/river', second.token, { fields: { symbol: crest }, base: { symbol: null } });
+    assert.equal((await api(prefix + 'board', parent.token)).clubs.find((club) => club.id === 'river').symbol, crest);
+    await api(prefix + 'records/clubs/river', second.token, { fields: { symbol: 'https://example.test/crest' } }, 400);
+    const matches = [
+      ['season', 'Season final', 'river', 'Blue', addDays(today, 150)],
+      ['near', 'Early fixture', 'river', 'Red', addDays(today, 1)],
+      ['other', 'Other club fixture', 'lakeside', 'Blue', addDays(today, 2)],
+    ];
+    for (const [key, title, club, team, start] of matches)
+      await api(prefix + 'records/events/' + key, parent.token, {
+        fields: { title, kind: 'match', club, team, start, status: 'tentative' },
+      });
+    const matchesFeed = await api(prefix + 'feeds', parent.token, { type: 'matches', club: 'river', team: 'Blue' });
+    const matchesURL = origin + new URL(matchesFeed.url).pathname;
+    const readCalendar = async (url) => {
+      const response = await fetch(url);
+      assert.equal(response.status, 200);
+      return (await response.text()).replace(/\r\n /g, '');
+    };
+    const tentative = await readCalendar(matchesURL);
+    assert.match(tentative, /X-WR-CALNAME:Matches · River Club · Blue/);
+    assert.match(tentative, /SUMMARY:Season final/);
+    assert.match(tentative, /STATUS:TENTATIVE/);
+    assert.match(tentative, /SEQUENCE:1/);
+    assert.equal(tentative.match(/BEGIN:VEVENT/g)?.length, 1);
+    const uid = tentative.match(/^UID:(.+)$/m)[1];
+    for (const [status, sequence] of [['confirmed', 2], ['cancelled', 3]]) {
+      await api(prefix + 'records/events/season', parent.token, { fields: { status }, base: { status: sequence === 2 ? 'tentative' : 'confirmed' } });
+      const next = await readCalendar(matchesURL);
+      assert.equal(next.match(/^UID:(.+)$/m)[1], uid);
+      assert(next.includes('STATUS:' + status.toUpperCase()));
+      assert(next.includes('SEQUENCE:' + sequence));
+    }
+    const allTeamsFeed = await api(prefix + 'feeds', second.token, { type: 'matches', club: 'river' });
+    const allTeams = await readCalendar(origin + new URL(allTeamsFeed.url).pathname);
+    assert.match(allTeams, /SUMMARY:Early fixture/);
+    assert.match(allTeams, /SUMMARY:Season final/);
+    assert.doesNotMatch(allTeams, /SUMMARY:Other club fixture/);
+    const allClubsFeed = await api(prefix + 'feeds', second.token, { type: 'matches', team: 'Blue' });
+    const allClubs = await readCalendar(origin + new URL(allClubsFeed.url).pathname);
+    assert.match(allClubs, /SUMMARY:Other club fixture/);
+    assert.doesNotMatch(allClubs, /SUMMARY:Early fixture/);
+    await api(prefix + 'feeds/revoke', second.token, { id: matchesFeed.id }, 403);
+    await api(prefix + 'feeds/revoke', parent.token, { id: matchesFeed.id });
+    assert.equal((await fetch(matchesURL)).status, 404);
     const feed = await api(prefix + 'feeds', parent.token, { type: 'family' });
     const feedPath = new URL(feed.url).pathname;
-    assert.match(await (await fetch(origin + feedPath)).text(), /BEGIN:VCALENDAR/);
+    const familyEvents = await readCalendar(origin + feedPath);
+    assert.match(familyEvents, /BEGIN:VCALENDAR/);
+    assert.doesNotMatch(familyEvents, /SUMMARY:Early fixture/);
     await api(prefix + 'feeds/revoke', parent.token, { id: feed.id });
     assert.equal((await fetch(origin + feedPath)).status, 404);
+    await api(prefix + 'records/people/worker', parent.token, { fields: { name: 'Shift worker', kind: 'adult' } });
+    await api(prefix + 'records/timetable/shift', parent.token, {
+      fields: { label: 'Test work shift', kind: 'work', person: 'worker', date: addDays(today, 3), start: '08:00', end: '12:00' },
+    });
+    const workFeed = await api(prefix + 'feeds', parent.token, { type: 'work', personId: 'worker' });
+    const workEvents = await readCalendar(origin + new URL(workFeed.url).pathname);
+    assert.match(workEvents, /SUMMARY:Test work shift/);
+    assert.doesNotMatch(workEvents, /SUMMARY:(Early fixture|Season final|Other club fixture)/);
     const pair = await api('widget/pair', null, {});
     await api('widget/exchange', null, pair, 202);
     await api(prefix + 'widget/approve', second.token, { code: pair.code });

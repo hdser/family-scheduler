@@ -1,0 +1,461 @@
+import examples from './icons/fictional-clubs.json' with { type: 'json' };
+import {
+  isClubImage,
+  parseLogoPack,
+  symbolIndex,
+  withAssignedSymbols,
+  logoPack,
+  packByteLimit,
+  symbolLimit,
+  normalizeName,
+} from '../shared/club-symbols.js';
+import { localGet, localSet } from './local.js';
+import {
+  H,
+  btn,
+  icon,
+  rowButton,
+  canEdit,
+  isOwner,
+  empty,
+  field,
+  selectField,
+  options,
+  submit,
+  external,
+} from './ui.js';
+import { symbolArchive, rasterFile } from './symbol-archive.js';
+
+const sample = parseLogoPack(examples),
+  noSymbols = [];
+const scopeOf = (s) => (s.household ? JSON.stringify([s.mode, s.user?.uid || '', s.household.id]) : '');
+let activeScope = '',
+  imported = null,
+  cache,
+  loading;
+export function loadSymbols(s, refresh) {
+  const scope = scopeOf(s);
+  if (scope === activeScope) return;
+  activeScope = scope;
+  imported = null;
+  cache = null;
+  loading = scope
+    ? localGet('club-symbols:' + scope)
+        .then((pack) => {
+          if (scope === activeScope && pack) {
+            imported = parseLogoPack(pack);
+            cache = null;
+            refresh();
+          }
+        })
+        .catch(() => {})
+    : null;
+}
+function library(s) {
+  const ownScope = scopeOf(s) === activeScope;
+  const base = (ownScope && imported) || (s.mode === 'demo' ? sample : noSymbols);
+  if (cache?.base === base && cache.clubs === s.clubs && cache.scope === scopeOf(s)) return cache;
+  const rows = withAssignedSymbols(base, s.clubs);
+  cache = { base, clubs: s.clubs, scope: scopeOf(s), rows, match: symbolIndex(rows) };
+  return cache;
+}
+function resolvedClub(s, club) {
+  if (isClubImage(club?.symbol)) return { image: club.symbol, names: [club.name], sport: club.sport };
+  if (!club || club.symbol === '') return null;
+  const { match } = library(s);
+  return [club.logoName, club.logo_name, club.name, club.short]
+    .filter(Boolean)
+    .map((n) => match(n, club.sport))
+    .find(Boolean);
+}
+const initials = (name) =>
+  String(name || '')
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => Array.from(w)[0])
+    .join('')
+    .toUpperCase();
+function badge(row, label, cls = '') {
+  return row
+    ? '<img class="club-crest ' + cls + '" src="' + H(row.image) + '" alt="" decoding="async">'
+    : '<span aria-hidden="true" class="club-crest initials ' + cls + '">' + H(initials(label)) + '</span>';
+}
+export function clubBadge(s, id, cls = '') {
+  const c = s.clubs?.find((r) => r.id === id);
+  return c ? badge(resolvedClub(s, c), c.short || c.name, cls) : '';
+}
+function fixtureTeam(s, activity, name) {
+  const club = s.clubs?.find((c) => c.id === activity.club);
+  const match = library(s).match;
+  const row = match(name, club?.sport);
+  if (!club) return { ours: false, row };
+  const normalized = normalizeName(name);
+  const ownNames = [activity.team, club.name, club.short, club.logoName, club.logo_name].filter(Boolean);
+  const ours = ownNames.some(
+    (alias) => normalizeName(alias) === normalized || (row && match(alias, club.sport) === row),
+  );
+  return { ours, row: ours ? resolvedClub(s, club) : row };
+}
+export function teamBadge(s, name, activity) {
+  const { row } = fixtureTeam(s, activity, name);
+  return row ? badge(row, name, 'small-crest') : '';
+}
+export function opponents(s, activity) {
+  const club = s.clubs?.find((c) => c.id === activity.club);
+  if (!club) return '';
+  const names = activity.games?.length
+    ? activity.games.flatMap((g) => [g.home, g.away])
+    : ['fan', 'match', 'tournament'].includes(activity.kind)
+      ? String(activity.title)
+          .split(' · ')[0]
+          .split(/\s+(?:–|-|vs\.?|mot)\s+/i)
+      : [];
+  if (names.length < 2) return '';
+  const seen = new Set(),
+    teams = [];
+  for (const name of names.filter(Boolean)) {
+    const clean = String(name).split(',')[0].trim(),
+      key = normalizeName(clean);
+    if (!key || seen.has(key)) continue;
+    const { ours, row } = fixtureTeam(s, activity, clean);
+    if (ours) continue;
+    seen.add(key);
+    teams.push('<span>' + badge(row, clean, 'small-crest') + H(clean) + '</span>');
+  }
+  return teams.length ? '<span class="club-opponents"><small>vs</small>' + teams.join('') + '</span>' : '';
+}
+export function clubField(s, selected) {
+  const choices = (s.clubs || []).map((c) => [c.id, c.name]);
+  if (selected && !choices.some(([id]) => id === selected)) choices.push([selected, selected]);
+  return selectField('Club', 'club', options([['', 'No club'], ...choices], selected || ''));
+}
+export function clubDirectory(s) {
+  const clubs = [...(s.clubs || [])].sort(
+    (a, b) => (a.order ?? 999) - (b.order ?? 999) || a.name.localeCompare(b.name),
+  );
+  const list = clubs
+    .map(
+      (c) =>
+        '<button type="button" class="club-directory-row" data-action="club" data-id="' +
+        H(c.id) +
+        '">' +
+        clubBadge(s, c.id, 'large-crest') +
+        '<span><strong>' +
+        H(c.name) +
+        '</strong><small>' +
+        H([c.sport, c.team].filter(Boolean).join(' · ')) +
+        '</small></span>' +
+        icon('chevron') +
+        '</button>',
+    )
+    .join('');
+  return [
+    'Club directory',
+    (list || empty('No clubs recorded', '', 'flag')) +
+      '<div class="actions">' +
+      (canEdit(s) ? btn('Add club', 'club-edit', { glyph: 'plus' }) : '') +
+      btn('Symbol library', 'symbol-library', { glyph: 'layers' }) +
+      '</div>',
+  ];
+}
+export function clubDetail(s, c, details) {
+  const controls =
+    btn('Choose symbol', 'symbol-library', { id: c.id, glyph: 'layers' }) +
+    btn('Upload image', 'symbol-upload', { id: c.id, glyph: 'upload' }) +
+    btn('Edit club', 'club-edit', { id: c.id, glyph: 'edit' });
+  return [
+    c.name,
+    '<div class="club-heading">' +
+      clubBadge(s, c.id, 'profile-crest') +
+      '<span>' +
+      H([c.sport, c.team].filter(Boolean).join(' · ')) +
+      '</span></div>' +
+      details +
+      external('Club website', c.web) +
+      rowButton('Possible matches', 'Look up a league fixture for this club.', 'fixtures', c.id, 'calendar') +
+      (canEdit(s) ? '<div class="actions">' + controls + '</div>' : ''),
+  ];
+}
+const pageSize = 36;
+function browserState(s, m) {
+  const rows = library(s).rows;
+  const query = normalizeName(m.search);
+  const selected = rows
+    .map((r, index) => ({ r, index }))
+    .filter(
+      ({ r }) =>
+        (!m.sport || r.sport === m.sport) &&
+        (!query || r.names.some((name) => normalizeName(name).includes(query))),
+    );
+  const max = Math.max(0, Math.ceil(selected.length / pageSize) - 1),
+    page = Math.min(m.page || 0, max);
+  return { rows, selected, page, max };
+}
+export function symbolResults(s, m) {
+  const { selected, page, max, rows } = browserState(s, m);
+  const entries = selected
+    .slice(page * pageSize, (page + 1) * pageSize)
+    .map(
+      ({ r, index }) =>
+        '<button type="button" class="symbol-tile" data-action="symbol-detail" data-id="' +
+        index +
+        '" data-value="' +
+        H(m.id) +
+        '">' +
+        badge(r, r.names[0], 'large-crest') +
+        '<span>' +
+        H(r.names[0]) +
+        '</span></button>',
+    )
+    .join('');
+  const controls = max
+    ? '<div class="symbol-pages">' +
+      btn('Previous', 'symbol-page', { value: String(page - 1), disabled: page === 0 }) +
+      '<span>Page ' +
+      (page + 1) +
+      ' of ' +
+      (max + 1) +
+      '</span>' +
+      btn('Next', 'symbol-page', { value: String(page + 1), disabled: page === max }) +
+      '</div>'
+    : '';
+  return (
+    '<p class="muted" aria-live="polite">' +
+    selected.length +
+    ' of ' +
+    rows.length +
+    ' icons</p>' +
+    (entries
+      ? '<div class="symbol-tiles">' + entries + '</div>'
+      : empty(
+          'No matching icons',
+          rows.length
+            ? 'Try a different club name or sport.'
+            : 'Import a logos.json file or upload a club image.',
+          'flag',
+        )) +
+    controls
+  );
+}
+export function symbolLibrary(s, m) {
+  const rows = library(s).rows,
+    sports = [...new Set(rows.map((r) => r.sport).filter(Boolean))].sort();
+  const club = s.clubs?.find((c) => c.id === m.id);
+  const tools =
+    (rows.length
+      ? btn('Export all icons (.zip)', 'symbol-export', { value: 'zip', glyph: 'upload' }) +
+        btn('Export logos.json', 'symbol-export', { value: 'json' })
+      : '') + (isOwner(s) ? btn('Import logos.json', 'symbol-import', { glyph: 'plus' }) : '');
+  return [
+    club ? 'Choose symbol for ' + club.name : 'Symbol library',
+    '<div class="actions symbol-actions">' +
+      tools +
+      '</div><div class="symbol-filters">' +
+      field('Find a club', 'symbolSearch', { type: 'search', value: m.search, attrs: 'autocomplete="off"' }) +
+      selectField(
+        'Sport',
+        'symbolSport',
+        options([['', 'All sports'], ...sports.map((v) => [v, v])], m.sport || ''),
+      ) +
+      '</div><div data-symbol-results>' +
+      symbolResults(s, m) +
+      '</div>',
+  ];
+}
+export function symbolDetail(s, m) {
+  const row = library(s).rows[Number(m.id)];
+  if (!row) return ['Symbol', empty('Symbol unavailable')];
+  const target = s.clubs.find((c) => c.id === m.value);
+  const assign =
+    canEdit(s) && s.clubs.length
+      ? '<form data-form="symbol-assign" data-index="' +
+        H(m.id) +
+        '">' +
+        (target
+          ? '<input type="hidden" name="club" value="' + H(target.id) + '">'
+          : selectField(
+              'Club',
+              'club',
+              options(
+                s.clubs.map((c) => [c.id, c.name]),
+                s.clubs[0]?.id,
+              ),
+            )) +
+        submit(target ? 'Use for ' + target.name : 'Use this symbol') +
+        '</form>'
+      : '';
+  return [
+    row.names[0],
+    '<div class="symbol-preview">' +
+      badge(row, row.names[0], 'profile-crest') +
+      '<p>' +
+      H(row.sport) +
+      '</p></div>' +
+      (row.names.length > 1 ? '<p>' + H(row.names.slice(1).join(' · ')) + '</p>' : '') +
+      assign +
+      '<div class="actions">' +
+      btn('Save image', 'symbol-export', { value: 'single', id: m.id, glyph: 'upload' }) +
+      '</div>',
+  ];
+}
+export function clubEdit(s, id) {
+  const c = s.clubs.find((x) => x.id === id) || {};
+  return [
+    id ? 'Edit club' : 'Add club',
+    '<form data-form="club-edit" data-id="' +
+      H(id) +
+      '">' +
+      field('Club name', 'name', { value: c.name, required: true }) +
+      field('Short name', 'short', { value: c.short }) +
+      field('Name in the symbol library', 'logoName', { value: c.logoName || c.logo_name }) +
+      field('Sport', 'sport', { value: c.sport }) +
+      field('Team', 'team', { value: c.team }) +
+      field('Club website', 'web', { type: 'url', value: c.web }) +
+      submit('Save club') +
+      '</form>',
+  ];
+}
+export function symbolForm(s, m) {
+  if (m.name === 'symbol-upload')
+    return [
+      'Upload club image',
+      '<form data-form="symbol-upload" data-id="' +
+        H(m.id) +
+        '"><label class="field">Club image<input type="file" name="image" accept="image/png,image/jpeg,image/webp" required></label><p class="muted">Choose a PNG, JPEG or WebP up to 5 MB. The saved crest is shared with the household.</p>' +
+        submit('Use image') +
+        '</form>',
+    ];
+  return [
+    'Import club symbols',
+    '<form data-form="symbol-import"><label class="field">Original board or exported logos.json<input type="file" name="pack" accept="application/json,.json" required></label><p class="muted">This replaces this device’s symbol library for this household. Club assignments are kept. You can export the current library first.</p>' +
+      submit('Import library') +
+      '</form>',
+  ];
+}
+async function resizedImage(file, legacyVector = false) {
+  if (
+    !file ||
+    !(
+      ['image/png', 'image/jpeg', 'image/webp'].includes(file.type) ||
+      (legacyVector && file.type === 'image/svg+xml')
+    ) ||
+    file.size > 5 * 1024 * 1024
+  )
+    throw Error('Choose a PNG, JPEG or WebP up to 5 MB.');
+  const url = URL.createObjectURL(file),
+    image = new Image();
+  try {
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, 144 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
+  } catch {
+    throw Error('This image could not be opened. Choose another image.');
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+async function decodeImport(doc) {
+  // Some original example libraries contain SVG crests. Decode them as inert images and store pixels.
+  if (doc?.v === 2 && Array.isArray(doc.l) && doc.l.length <= symbolLimit) {
+    for (const row of doc.l) {
+      if (!Array.isArray(row)) continue;
+      const svg =
+        row.length === 4 && row[2] === 'image/svg+xml'
+          ? row[3]
+          : row.length === 3 && typeof row[2] === 'string' && row[2].startsWith('data:image/svg+xml;base64,')
+            ? row[2].slice(26)
+            : '';
+      if (!svg) continue;
+      if (typeof svg !== 'string' || svg.length > 180000) throw Error('This vector crest is too large.');
+      let bytes;
+      try {
+        bytes = Uint8Array.from(atob(svg), (char) => char.charCodeAt(0));
+      } catch {
+        throw Error('This vector crest could not be opened.');
+      }
+      const bitmap = await resizedImage(new Blob([bytes], { type: 'image/svg+xml' }), true);
+      row.splice(2, row.length - 2, bitmap);
+    }
+  }
+  return parseLogoPack(doc);
+}
+export async function symbolSubmit({ s, store, m, open, notify }, form) {
+  const type = form.dataset.form,
+    f = new FormData(form);
+  if (type === 'symbol-import') {
+    if (!isOwner(s)) throw Error('A household owner can replace the symbol library.');
+    const captured = scopeOf(s);
+    await loading;
+    const file = f.get('pack');
+    if (!file?.size || file.size > packByteLimit) throw Error('Choose a logos.json file smaller than 16 MB.');
+    let doc;
+    try {
+      doc = JSON.parse(await file.text());
+    } catch {
+      throw Error('Choose a valid logos.json file.');
+    }
+    const rows = await decodeImport(doc);
+    if (activeScope !== captured) throw Error('Household changed. Please select the file again.');
+    await localSet('club-symbols:' + captured, logoPack(rows));
+    if (activeScope !== captured) return;
+    imported = rows;
+    cache = null;
+    open({ name: 'symbol-library' }, true);
+    notify(rows.length + ' icons imported.');
+    return;
+  }
+  if (!canEdit(s)) throw Error('An adult household member can edit clubs.');
+  if (type === 'club-edit') {
+    const fields = Object.fromEntries(
+      ['name', 'short', 'sport', 'team', 'web', 'logoName'].map((k) => [k, String(f.get(k) || '').trim()]),
+    );
+    let id = form.dataset.id;
+    if (!fields.name) throw Error('Enter a club name.');
+    if (id) {
+      const changed = Object.fromEntries(
+        Object.entries(fields).filter(([k, v]) => v !== String(m.original?.[k] || '')),
+      );
+      if (Object.keys(changed).length)
+        await store.patch(
+          'clubs',
+          id,
+          changed,
+          Object.fromEntries(Object.keys(changed).map((k) => [k, m.original?.[k] ?? null])),
+        );
+    } else ({ id } = await store.add('clubs', fields));
+    open({ name: 'club', id }, true);
+    notify('Club saved.');
+    return;
+  }
+  const id = form.dataset.id || String(f.get('club')),
+    club = s.clubs.find((c) => c.id === id);
+  if (!club) throw Error('Choose a club.');
+  const captured = scopeOf(s);
+  const selected =
+    type === 'symbol-upload'
+      ? await resizedImage(f.get('image'))
+      : library(s).rows[Number(form.dataset.index)]?.image;
+  if (!isClubImage(selected)) throw Error('Select a valid symbol.');
+  if (activeScope !== captured) throw Error('Household changed. Please select the image again.');
+  await store.patch('clubs', id, { symbol: selected }, { symbol: club.symbol ?? null });
+  open({ name: 'club', id }, true);
+  notify('Club symbol saved.');
+}
+export async function saveSymbols(s, format, id, saveFile) {
+  const rows = library(s).rows;
+  if (format === 'single') {
+    const row = rows[Number(id)];
+    if (!row) throw Error('Symbol unavailable.');
+    const file = rasterFile(row);
+    return saveFile(new Blob([file.bytes], { type: file.type }), file.name);
+  }
+  if (!rows.length) throw Error('There are no icons to export.');
+  return format === 'zip'
+    ? saveFile(symbolArchive(rows), 'club-icons.zip')
+    : saveFile(new Blob([JSON.stringify(logoPack(rows))], { type: 'application/json' }), 'logos.json');
+}
