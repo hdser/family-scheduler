@@ -1,0 +1,6 @@
+name = "family-team-sheet-mail"
+main = "index.js"
+compatibility_date = "2026-03-01"
+workers_dev = false
+# Set INBOUND_URL to your deployed /api/inbound handler.
+# Store the same shared key in Wrangler and Firebase Secret Manager: INBOUND_HMAC_SECRET.

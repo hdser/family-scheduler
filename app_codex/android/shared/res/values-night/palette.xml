@@ -1,0 +1,9 @@
+<resources>
+    <color name="paper">@color/browser_dark</color>
+    <color name="panel">#151A22</color>
+    <color name="ink">#E8ECF1</color>
+    <color name="muted">#98A2B3</color>
+    <color name="accent">#7C9BFF</color>
+    <bool name="light_system_bars">false</bool>
+    <style name="PlatformBase" parent="@android:style/Theme.Material.NoActionBar" />
+</resources>

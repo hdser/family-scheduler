@@ -1,0 +1,32 @@
+{
+  "name": "family-team-sheet",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node tools/dev.mjs",
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/*.test.js",
+    "test:phone": "playwright test --config tests/playwright.config.js",
+    "emulators": "node tools/emulators.mjs",
+    "migrate": "node tools/migrate/import.mjs",
+    "android": "cd android && ./gradlew :app:assembleDebug",
+    "android:demo": "cd android && ./gradlew :demo:standaloneApk",
+    "build:release": "node tools/build.mjs --release",
+    "test:relay": "node --test email-worker/relay.test.js",
+    "test:backend": "TS_BACKEND_EMULATOR_TEST=1 node --test tests/backend-firebase.test.js tests/migration-emulator.test.js",
+    "test:household-phone": "RUN_HOUSEHOLD_PHONE=1 TS_TEST_URL=http://127.0.0.1:15000 playwright test --config tests/playwright.config.js",
+    "android:local": "cd android && ./gradlew :app:assembleDebug -PlocalEmulators=true && mkdir -p ../build/artifacts && cp app/build/outputs/apk/debug/app-debug.apk ../build/artifacts/family-team-sheet-local.apk"
+  },
+  "dependencies": {
+    "firebase": "12.10.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.63.0",
+    "esbuild": "0.25.12",
+    "firebase-tools": "14.19.1"
+  }
+}

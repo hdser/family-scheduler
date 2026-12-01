@@ -1,0 +1,110 @@
+import { _android as android, expect } from '@playwright/test';
+import { fileURLToPath } from 'node:url';
+import { mkdir } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+
+const pkg = 'app.family.teamsheet.demo';
+const apk = fileURLToPath(new URL('../../build/artifacts/family-team-sheet-demo.apk', import.meta.url));
+const serial = process.env.ANDROID_SERIAL;
+if (!serial?.startsWith('emulator-')) throw Error('Set ANDROID_SERIAL to a running test emulator.');
+const devices = await android.devices({ omitDriverInstall: true });
+const device = devices.find((candidate) => candidate.serial() === serial);
+if (!device) throw Error('Test emulator is unavailable: ' + serial);
+const shell = async (command) => (await device.shell(command)).toString().trim();
+const airplane = await shell('settings get global airplane_mode_on');
+const priorNightMode = (await shell('cmd uimode night')).match(/Night mode: (yes|no|auto|custom)\b/)?.[1];
+const start = async () => {
+  await shell('am start -n ' + pkg + '/.DemoActivity');
+  const view = await device.webView({ pkg }, { timeout: 30000 });
+  const page = await view.page();
+  page.setDefaultTimeout(15000);
+  await page.emulateMedia({ colorScheme: null });
+  await expect(page.locator('.hero')).toContainText('Autumn Cup', { timeout: 25000 });
+  await expect(page.locator('.sync-banner[role=alert]')).toHaveCount(0);
+  return page;
+};
+
+async function capture(page, path) {
+  await mkdir(dirname(path), { recursive: true });
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+  // Wait for WebView to paint before capturing Android's full display.
+  await page.screenshot();
+  await device.screenshot({ path });
+}
+
+try {
+  await shell('input keyevent KEYCODE_WAKEUP');
+  await shell('wm dismiss-keyguard');
+  if (priorNightMode) await shell('cmd uimode night no');
+  await shell('cmd connectivity airplane-mode enable');
+  if (await shell('settings get global airplane_mode_on') !== '1') throw Error('Airplane mode was not enabled.');
+  await device.installApk(apk);
+  await shell('am force-stop ' + pkg);
+  let page = await start();
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(247, 248, 250)');
+  if (process.argv[2]) {
+    const path = resolve(process.argv[2]);
+    await capture(page, path);
+  }
+  await page.locator('.bottom-nav [data-id="calendar"]').click();
+  await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Day', exact: true }).click();
+  const layers = page.getByRole('checkbox', { name: 'Include school and work' });
+  await layers.uncheck();
+  const day = page.locator('.time-planner[data-period=day]');
+  const saturday = '[data-date="2026-10-17"]';
+  const cup = day.locator('.planner-day-column' + saturday + ' .planner-block[data-id="ev-20261017-northside-cup"]');
+  await expect(cup).toContainText('Autumn Cup');
+  await expect(day.locator('.planner-now')).toBeAttached();
+  const week = page.locator('.time-planner[data-period=week]');
+  const imageDir = process.argv[2] ? dirname(resolve(process.argv[2])) : null;
+  if (imageDir) {
+    await day.evaluate((grid) => grid.scrollIntoView({ block: 'start' }));
+    await capture(page, join(imageDir, 'calendar-day-offline-apk.png'));
+  }
+  await cup.click();
+  await expect(page.getByRole('dialog').getByRole('heading', { name: 'Autumn Cup' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  await expect(week.locator('.planner-day-column')).toHaveCount(7);
+  await expect(week.locator('[data-action=planner-day][data-id="2026-10-12"]')).toBeVisible();
+  await expect(week.locator('.school-band, .work-band')).toHaveCount(0);
+  if (imageDir) {
+    await week.evaluate((grid) => window.scrollTo(0, grid.getBoundingClientRect().top + scrollY - 54));
+    await capture(page, join(imageDir, 'calendar-week-offline-apk.png'));
+  }
+  await layers.check();
+  await expect(week.locator('.school-band').first()).toBeAttached();
+  await expect(week.locator('.work-band').first()).toBeAttached();
+  await layers.uncheck();
+  await week.locator('[data-action=planner-day][data-id="2026-10-17"]').click();
+  await expect(cup).toBeVisible();
+  await page.locator('.bottom-nav [data-id="today"]').click();
+  await page.locator('.hero').getByRole('button', { name: 'Details', exact: true }).click();
+  const going = page.getByRole('button', { name: 'Going', exact: true });
+  const answer = await going.getAttribute('aria-pressed') === 'true' ? 'Maybe' : 'Going';
+  const chosen = page.getByRole('button', { name: answer, exact: true });
+  await chosen.click();
+  await expect(chosen, 'The edit is acknowledged on the first launch').toHaveAttribute('aria-pressed', 'true');
+  await shell('am force-stop ' + pkg);
+  await expect.poll(() => device.webViews().some((view) => view.pkg() === pkg)).toBe(false);
+  page = await start();
+  await page.locator('.hero').getByRole('button', { name: 'Details', exact: true }).click();
+  await expect(page.getByRole('button', { name: answer, exact: true }), 'Acknowledged attendance survives process restart').toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  if (priorNightMode) {
+    await shell('am force-stop ' + pkg);
+    await expect.poll(() => device.webViews().some((view) => view.pkg() === pkg)).toBe(false);
+    await shell('cmd uimode night yes');
+    page = await start();
+    await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(14, 17, 23)');
+  }
+  console.log('Offline launch, durable RSVP, Day/Week slots and interactions, optional layers and system themes passed on ' + serial + '.');
+} finally {
+  if (priorNightMode) await shell('cmd uimode night ' + priorNightMode);
+  if (airplane !== '1') await shell('cmd connectivity airplane-mode disable');
+  await Promise.all(devices.map((candidate) => candidate.close()));
+}

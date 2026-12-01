@@ -1,0 +1,164 @@
+import { randomUUID } from 'node:crypto';
+import { devices, expect, test } from '@playwright/test';
+
+test.use({ actionTimeout: 12_000 });
+const origin = process.env.TS_TEST_URL;
+const authOrigin = 'http://127.0.0.1:19099';
+const password = 'Phone-test-password-2026';
+const dialog = (page) => page.getByRole('dialog');
+const button = (page, name) => page.getByRole('button', { name, exact: true });
+
+async function signUp(page, email) {
+  await page.goto('/');
+  await button(page, 'Continue with email').click();
+  const sheet = dialog(page);
+  await sheet.getByLabel('Email', { exact: true }).fill(email);
+  await sheet.getByLabel('Password').fill(password);
+  await sheet.getByLabel('Account').selectOption('create');
+  await button(sheet, 'Continue').click();
+  await expect(page.getByRole('heading', { name: 'Set up your household.' })).toBeVisible();
+
+  // Consume the verification message emitted by the local Auth emulator.
+  const codesURL = authOrigin + '/emulator/v1/projects/demo-team-sheet/oobCodes';
+  let code;
+  await expect.poll(async () => {
+    const response = await page.request.get(codesURL);
+    expect(response.ok()).toBeTruthy();
+    const messages = (await response.json()).oobCodes || [];
+    code = messages.find((m) => m.email === email && m.requestType === 'VERIFY_EMAIL')?.oobCode;
+    return Boolean(code);
+  }).toBe(true);
+  const verified = await page.request.post(authOrigin + '/identitytoolkit.googleapis.com/v1/accounts:update?key=demo', {
+    data: { oobCode: code },
+  });
+  expect(verified.ok(), await verified.text()).toBeTruthy();
+}
+
+async function newHousehold(page, name) {
+  const signup = page.locator('form[data-form="household"]');
+  await signup.getByLabel('Household name').fill(name);
+  await signup.locator('[name=children]').fill('Robin');
+  await signup.getByLabel('Time zone').fill('UTC');
+  const response = page.waitForResponse((r) => r.url().endsWith('/api/households') && r.request().method() === 'POST');
+  await button(signup, 'Create household').click();
+  const created = await response;
+  expect(created.ok(), await created.text()).toBeTruthy();
+  await expect(page.locator('.household-name')).toHaveText(name);
+  return (await created.json()).householdId;
+}
+
+async function openSettings(page) {
+  if (await dialog(page).isVisible()) await button(dialog(page), 'Close').click();
+  await button(page, 'Household settings').click();
+  await expect(dialog(page).getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+}
+
+async function editVenue(page, venue) {
+  const sheet = dialog(page);
+  await sheet.locator('button[data-action="edit"][data-value="events"]').click();
+  await sheet.getByLabel('Place', { exact: true }).fill(venue);
+  await button(sheet, 'Save changes').click();
+}
+
+test('two phones share edits, reconcile an offline conflict and isolate a different household', async ({ browser, page, context }) => {
+  test.skip(process.env.RUN_HOUSEHOLD_PHONE !== '1', 'Uses the local Firebase emulator suite.');
+  test.setTimeout(150_000);
+  expect(origin).toBe('http://127.0.0.1:15000');
+  const second = await browser.newContext({ ...devices['Pixel 7'], baseURL: origin });
+  const caregiver = await second.newPage();
+  const run = randomUUID();
+  const email = 'caregiver-' + run + '@example.com';
+  const household = 'Relay household ' + run.slice(0, 6);
+  const title = 'Family relay practice';
+  try {
+    await Promise.all([signUp(page, 'owner-' + run + '@example.com'), signUp(caregiver, email)]);
+    const houseId = await newHousehold(page, household);
+    await openSettings(page);
+    await dialog(page).locator('[data-action=people]').click();
+    const inviteForm = dialog(page).locator('form[data-form=invite]');
+    await inviteForm.getByLabel('Email address').fill(email);
+    await inviteForm.getByLabel('Access').selectOption('adult');
+    await button(inviteForm, 'Create invitation').click();
+    const link = dialog(page).getByRole('textbox', { name: 'Link or address' });
+    await expect(link).toBeVisible();
+    const invite = new URL(await link.inputValue());
+    await caregiver.goto(invite.pathname + invite.search);
+    await button(dialog(caregiver), 'Accept invitation').click();
+    await expect(caregiver.locator('.household-name')).toHaveText(household);
+
+    await button(dialog(page), 'Close').click();
+    await page.locator('#content button[data-action=add]').click();
+    await dialog(page).locator('[data-action=edit][data-value=events]').click();
+    const editor = dialog(page).locator('form[data-form=edit]');
+    await editor.getByLabel('Event name').fill(title);
+    await editor.getByLabel('Robin').check();
+    await editor.locator('[name=date]').fill(new Date().toISOString().slice(0, 10));
+    await editor.getByLabel('Place', { exact: true }).fill('South field');
+    const write = page.waitForResponse((r) => /\/api\/households\/[^/]+\/records\/events\/[^/]+$/.test(r.url()) && r.request().method() === 'POST');
+    await editor.locator('button[type=submit]').click();
+    const eventResponse = await write;
+    expect(eventResponse.ok(), await eventResponse.text()).toBeTruthy();
+    const eventId = new URL(eventResponse.url()).pathname.split('/').pop();
+    const eventPath = '/?household=' + houseId + '&event=' + eventId;
+    await expect(caregiver.locator('main')).toContainText(title);
+    await Promise.all([page.goto(eventPath), caregiver.goto(eventPath)]);
+    const firstSheet = dialog(page), secondSheet = dialog(caregiver);
+    await expect(firstSheet.getByRole('heading', { name: title })).toBeVisible();
+    await expect(secondSheet.getByRole('heading', { name: title })).toBeVisible();
+
+    // Leave the form open across the other adult’s edit. Saving one field must preserve the RSVP.
+    await secondSheet.locator('[data-action=edit][data-value=events]').click();
+    await secondSheet.getByLabel('Place', { exact: true }).fill('North field');
+    await button(firstSheet, 'Going').click();
+    await button(secondSheet, 'Save changes').click();
+    await expect(firstSheet).toContainText('North field');
+    await expect(button(firstSheet, 'Going')).toHaveAttribute('aria-pressed', 'true');
+    await caregiver.goto(eventPath);
+    await expect(button(secondSheet, 'Going')).toHaveAttribute('aria-pressed', 'true');
+
+    await openSettings(page);
+    await firstSheet.locator('[data-action=devices]').click();
+    await button(firstSheet, 'Trust this device').click();
+    await expect(button(firstSheet, 'Remove saved household data')).toBeVisible();
+    await page.goto(eventPath);
+    await expect(firstSheet).toContainText('North field');
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) await new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+    });
+    await context.setOffline(true);
+    await page.reload();
+    await expect(firstSheet).toContainText('North field');
+    await expect(button(firstSheet, 'Going')).toHaveAttribute('aria-pressed', 'true');
+    await button(firstSheet, 'Maybe').click();
+    await editVenue(page, 'East field');
+    await editVenue(caregiver, 'West field');
+    // Wait for the online caregiver’s venue change to commit before reconnecting the first phone.
+    await caregiver.goto(eventPath);
+    await expect(secondSheet).toContainText('West field');
+    await context.setOffline(false);
+    await expect(button(secondSheet, 'Maybe')).toHaveAttribute('aria-pressed', 'true', { timeout: 25_000 });
+    if (await firstSheet.isVisible()) await button(firstSheet, 'Close').click();
+    await page.locator('main [data-action=conflicts]').click();
+    await expect(firstSheet).toContainText('East field');
+    await expect(firstSheet).toContainText('West field');
+    await button(firstSheet, 'Keep latest').click();
+    await page.goto(eventPath);
+    await expect(firstSheet).toContainText('West field');
+    await expect(button(firstSheet, 'Maybe')).toHaveAttribute('aria-pressed', 'true');
+
+    await openSettings(page);
+    await firstSheet.locator('[data-action=signout]').click();
+    await expect(button(page, 'Continue with email')).toBeVisible();
+    await signUp(page, 'outsider-' + run + '@example.com');
+    const otherHouse = 'Other household ' + run.slice(0, 6);
+    await newHousehold(page, otherHouse);
+    await page.goto(eventPath);
+    await expect(firstSheet).toContainText('does not have access');
+    await expect(page.locator('.household-name')).toHaveText(otherHouse);
+    await expect(page.locator('body')).not.toContainText(title);
+    await expect(page.locator('body')).not.toContainText('West field');
+  } finally {
+    await second.close();
+  }
+});

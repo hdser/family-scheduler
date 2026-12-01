@@ -1,0 +1,17 @@
+build/
+dist/
+node_modules/
+.firebase/
+firebase-debug*.log
+*-debug.log
+.env
+.env.*
+!.env.example
+*.local.json
+*.jks
+test-results/
+playwright-report/
+!web/icons/*.png
+
+.secret.local
+*debug.log*

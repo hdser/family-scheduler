@@ -1,0 +1,790 @@
+import { store } from './adapter.js';
+import { addDays } from '../shared/schedule.js';
+import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
+import { modalContent, submitFlow, editData } from './flows.js';
+import { H, icon, mark, btn, canEdit, personName, shortDate } from './ui.js';
+
+const app = document.querySelector('#app'),
+  sheet = document.querySelector('#sheet'),
+  notice = document.querySelector('#notice');
+const ui = { view: 'today', person: 'all', date: null, period: 'day', todoView: 'open', layers: false, routines: true };
+const calendarPeriods = ['day', 'week', 'month'];
+const stack = [];
+const sessionKey = crypto.randomUUID(),
+  historyModals = new Map();
+const pageDepth = () => (history.state?.tsSession === sessionKey ? Number(history.state.depth) || 0 : 0);
+let undoAction = null;
+let s = store.state,
+  scope = '',
+  busy = false,
+  focusReturn = null,
+  timer,
+  openedLink = '',
+  lastMarkup = '',
+  sheetVersion = '',
+  pendingLink = false;
+const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion'];
+function theme(value) {
+  if (value === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = value;
+  const background = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = background;
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => theme(document.documentElement.dataset.theme || 'auto'));
+try {
+  theme(localStorage.getItem('team-sheet-theme') || 'auto');
+} catch {}
+function notify(msg, undo = null) {
+  undoAction = undo;
+  notice.textContent = msg;
+  if (undo) {
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.dataset.action = 'undo';
+    action.textContent = 'Undo';
+    notice.append(' ', action);
+  }
+  clearTimeout(timer);
+  timer = setTimeout(
+    () => {
+      notice.textContent = '';
+      undoAction = null;
+    },
+    undo ? 8000 : 4000,
+  );
+}
+function fail(e) {
+  const msg = e?.message || String(e);
+  if (sheet.open) {
+    const area = sheet.querySelector('.error-line');
+    if (area) {
+      area.textContent = msg;
+      area.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+  }
+  notify(msg);
+}
+function remember() {
+  if (!s.household) return;
+  try {
+    localStorage.setItem(
+      'ts-ui:' + s.household.id,
+      JSON.stringify({ person: ui.person, layers: ui.layers, routines: ui.routines, period: ui.period }),
+    );
+  } catch {}
+}
+function routeURL(m = null) {
+  const url = new URL(location.href);
+  for (const k of detailKeys) url.searchParams.delete(k);
+  if (m && ['event', 'task'].includes(m.name)) {
+    url.searchParams.set(m.name, m.id);
+    if (s.household) url.searchParams.set('household', s.household.id);
+  }
+  return url;
+}
+function replaceRoute(m) {
+  const url = routeURL(m);
+  history.replaceState(history.state, '', url);
+  openedLink = url.search;
+}
+function open(m, replace = false, writeRoute = true) {
+  if (s.household && !canEdit(s) && ['edit', 'add', 'import'].includes(m.name)) {
+    m = { name: 'unavailable', message: 'A caregiver with edit access can add or change household items.' };
+  }
+  if (!sheet.open) {
+    focusReturn = document.activeElement;
+    stack.length = 0;
+  }
+  if (replace) stack.pop();
+  if (m.name === 'edit' && m.id)
+    m.original = structuredClone((s[m.value] || []).find((x) => x.id === m.id) || {});
+  const priorDepth = pageDepth(),
+    depth = replace && priorDepth ? priorDepth : priorDepth + 1;
+  const destination = writeRoute ? routeURL(m) : new URL(location.href);
+  if (!priorDepth && !writeRoute)
+    history.replaceState({ tsSession: sessionKey, depth: 0 }, '', routeURL(null));
+  stack.push(m);
+  historyModals.set(depth, [...stack]);
+  const method = replace && priorDepth ? 'replaceState' : 'pushState';
+  history[method]({ tsSession: sessionKey, depth }, '', destination);
+  openedLink = destination.search;
+  drawSheet(true);
+  if (m.name === 'inbox' && canEdit(s) && store.listDrafts) {
+    const household = s.household.id;
+    store
+      .listDrafts()
+      .then((drafts) => {
+        if (s.household?.id !== household) return;
+        m.localDrafts = drafts;
+        if (stack.at(-1) === m) drawSheet();
+      })
+      .catch(fail);
+  }
+}
+function back() {
+  if (pageDepth()) {
+    history.back();
+    return;
+  }
+  if (stack.length < 2) {
+    close();
+    return;
+  }
+  stack.pop();
+  drawSheet(true);
+}
+function dismiss() {
+  stack.length = 0;
+  sheetVersion = '';
+  if (sheet.open) sheet.close();
+  if (focusReturn?.isConnected) focusReturn.focus({ preventScroll: true });
+}
+function close(clear = true) {
+  const depth = pageDepth();
+  dismiss();
+  if (clear) {
+    if (depth) history.go(-depth);
+    else replaceRoute(null);
+  }
+}
+function drawSheet(force = false) {
+  const m = stack.at(-1);
+  if (!m) return;
+  let title = '',
+    body = '';
+  if (m.name === 'saved-draft') {
+    const url = new URL(location.href);
+    for (const k of detailKeys) url.searchParams.delete(k);
+    url.searchParams.set('share', m.id);
+    title = 'Draft saved';
+    body =
+      '<p>This draft is stored on this device for 24 hours. Open it when you’re back online.</p><div class="actions"><a class="button" href="' +
+      H(url.href) +
+      '">Open saved draft</a>' +
+      btn('Household inbox', 'inbox') +
+      btn('Copy draft link', 'copy', { value: url.href }) +
+      '</div>';
+  } else [title, body] = modalContent(s, ui, m);
+  const markup =
+    '<header class="sheet-head"><div class="title-line">' +
+    (stack.length > 1 ? btn('', 'back', { cls: 'icon-button', glyph: 'left', title: 'Back' }) : '') +
+    '<h2 id="sheet-title">' +
+    H(title) +
+    '</h2></div>' +
+    btn('', 'close', { cls: 'icon-button', glyph: 'close', title: 'Close' }) +
+    '</header><div class="sheet-body"><p class="error-line" role="alert"></p>' +
+    body +
+    '</div>';
+  if (!force) {
+    if (sheetVersion === markup) return;
+    if (
+      sheet.querySelector('form') &&
+      !(m.name === 'review' && !sheet.querySelector('[data-id][data-form="review"] .review-item'))
+    )
+      return;
+  }
+  sheetVersion = markup;
+  const pos = sheet.scrollTop;
+  sheet.innerHTML = markup;
+  if (m.name === 'edit' && !m.formStart) {
+    const form = sheet.querySelector('form[data-form="edit"]');
+    if (form) m.formStart = editData(s, form, false);
+  }
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = force ? 0 : pos;
+  if (force) sheet.querySelector('[data-action="close"]')?.focus({ preventScroll: true });
+}
+function applyQuery() {
+  if (pendingLink || openedLink === location.search || s.loading || !s.user) return;
+  openedLink = location.search;
+  const p = new URLSearchParams(location.search),
+    hid = p.get('household');
+  if (p.has('accountDeletion')) {
+    open({ name: 'account' }, false, false);
+    return;
+  }
+  if (!s.household && !p.has('invite')) {
+    openedLink = '';
+    return;
+  }
+  if (p.has('shareError')) {
+    open(
+      {
+        name: 'unavailable',
+        message:
+          'The shared file could not be saved. Share up to four JPEG, PNG or WebP images up to 6 MB combined, or paste the message.',
+      },
+      false,
+      false,
+    );
+    return;
+  }
+  if (p.has('invite')) {
+    open({ name: 'invite', id: p.get('invite') }, false, false);
+    return;
+  }
+  if (hid && hid !== s.household?.id) {
+    pendingLink = true;
+    store
+      .action('selectHousehold', { id: hid })
+      .then(() => {
+        openedLink = '';
+      })
+      .catch(() =>
+        open(
+          {
+            name: 'unavailable',
+            message: 'This account does not have access to the household that shared this link.',
+          },
+          false,
+          false,
+        ),
+      )
+      .finally(() => {
+        pendingLink = false;
+        draw();
+      });
+    return;
+  }
+  if (p.has('pair')) {
+    open({ name: 'widgets', id: p.get('pair') }, false, false);
+    return;
+  }
+  if (p.has('share')) {
+    const id = p.get('share');
+    pendingLink = true;
+    store
+      .sharedDraft(id)
+      .then((draft) => open({ name: 'import', shareId: id, draft }, false, false))
+      .catch((e) => open({ name: 'unavailable', message: e.message }, false, false))
+      .finally(() => {
+        pendingLink = false;
+      });
+    return;
+  }
+  if (p.has('event') || p.has('task')) {
+    const name = p.has('event') ? 'event' : 'task';
+    open({ name, id: p.get(name) }, false, false);
+  }
+}
+function draw() {
+  if (scope && s.household?.id !== scope) {
+    historyModals.clear();
+    dismiss();
+    history.replaceState({ tsSession: sessionKey, depth: 0 }, '', location.href);
+    undoAction = null;
+    notice.textContent = '';
+    try {
+      localStorage.removeItem('ts-ui:' + scope);
+    } catch {}
+  }
+  if (s.household && s.household.id !== scope) {
+    scope = s.household.id;
+    Object.assign(ui, { date: todayOf(s), person: 'all', layers: false, routines: true, period: 'day' });
+    try {
+      const saved = JSON.parse(localStorage.getItem('ts-ui:' + scope) || '{}');
+      Object.assign(ui, {
+        ...(calendarPeriods.includes(saved.period) ? { period: saved.period } : {}),
+        ...(saved.person ? { person: saved.person } : {}),
+        ...(typeof saved.layers === 'boolean' ? { layers: saved.layers } : {}),
+        ...(typeof saved.routines === 'boolean' ? { routines: saved.routines } : {}),
+      });
+    } catch {}
+    const query = new URLSearchParams(location.search);
+    const period = query.get('calendar');
+    if (calendarPeriods.includes(period)) {
+      Object.assign(ui, { view: 'calendar', period });
+      const date = query.get('date') || '';
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && addDays(date, 0) === date)
+        ui.date = date;
+    }
+  }
+  if (!s.household && scope) {
+    scope = '';
+    close(false);
+    openedLink = '';
+  }
+  const params = new URLSearchParams(location.search);
+  if (s.household && (ui.view === 'calendar' || params.has('calendar'))) {
+    const url = new URL(location.href);
+    if (ui.view === 'calendar') {
+      url.searchParams.set('calendar', ui.period);
+      if (ui.date !== todayOf(s)) url.searchParams.set('date', ui.date);
+      else url.searchParams.delete('date');
+    } else {
+      url.searchParams.delete('calendar');
+      url.searchParams.delete('date');
+    }
+    if (url.href !== location.href) history.replaceState(history.state, '', url);
+  }
+  let m = s.household
+    ? shell(s, ui)
+    : s.loading
+      ? '<main class="boot" id="content">' +
+        mark() +
+        '<h1>Family Team Sheet</h1><p>Opening your schedule…</p></main>'
+      : onboarding(s, { invite: params.get('invite') });
+  if (s.error) m = '<div class="sync-banner" role="alert">' + H(s.error) + '</div>' + m;
+  // Refreshes from another caregiver should keep the active input, focus and scroll.
+  if (m !== lastMarkup) {
+    const previousGrid = app.querySelector('.planner-scroll');
+    const gridKey = app.querySelector('.planner-day-column')?.dataset.date;
+    const scrollLeft = previousGrid?.scrollLeft || 0;
+    const scrollTop = previousGrid?.scrollTop || 0;
+    const key = document.activeElement?.dataset?.action,
+      id = document.activeElement?.dataset?.id,
+      hasFocus = app.contains(document.activeElement);
+    app.innerHTML = m;
+    lastMarkup = m;
+    const nextGrid = app.querySelector('.planner-scroll');
+    if (previousGrid && nextGrid && gridKey === app.querySelector('.planner-day-column')?.dataset.date) {
+      nextGrid.scrollLeft = scrollLeft;
+      nextGrid.scrollTop = scrollTop;
+    }
+    if (hasFocus && key) {
+      const match = [...app.querySelectorAll('[data-action]')].find(
+        (x) => x.dataset.action === key && x.dataset.id === id,
+      );
+      match?.focus({ preventScroll: true });
+    }
+  }
+  document.title =
+    (s.household
+      ? { today: 'Today', calendar: 'Calendar', timetable: 'School & work', tasks: 'To-dos' }[ui.view] + ' · '
+      : '') + 'Family Team Sheet';
+  if (stack.length && s.household) drawSheet();
+  applyQuery();
+}
+const confirm = (title, message, label, run) => open({ name: 'confirm', title, message, label, run });
+function exportFile(doc) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'family-team-sheet-' + todayOf(s) + '.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+async function handle(t) {
+  const { action: a, id = '', value = '', person = '' } = t.dataset,
+    act = (name, p = {}) => store.action(name, p);
+  if (a === 'undo' && undoAction) {
+    const undo = undoAction;
+    undoAction = null;
+    await undo();
+    notify('Change undone.');
+    return;
+  }
+  if (a === 'close') {
+    close();
+    return;
+  }
+  if (a === 'back') {
+    back();
+    return;
+  }
+  if (a === 'confirm-now') {
+    const m = stack.at(-1);
+    await m.run();
+    return;
+  }
+  if (a === 'nav') {
+    close();
+    ui.view = id;
+    ui.date = ui.date || todayOf(s);
+    draw();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (a === 'person') {
+    ui.person = id;
+    remember();
+    draw();
+    return;
+  }
+  if (a === 'period') {
+    ui.period = id;
+    remember();
+    draw();
+    return;
+  }
+  if (a === 'move') {
+    ui.date =
+      ui.period === 'month'
+        ? monthMove(ui.date, Number(value))
+        : addDays(ui.date, Number(value) * (ui.period === 'week' ? 7 : 1));
+    draw();
+    return;
+  }
+  if (a === 'date' || a === 'date-today' || a === 'planner-day') {
+    ui.date = a === 'date-today' ? todayOf(s) : id;
+    if (a === 'planner-day') {
+      ui.period = 'day';
+      remember();
+    }
+    draw();
+    return;
+  }
+  if (a === 'task-filter') {
+    ui.todoView = id;
+    draw();
+    return;
+  }
+  if (a === 'leave-demo') {
+    window.location.reload();
+    return;
+  }
+  if (a === 'signin') {
+    await store.signIn();
+    return;
+  }
+  if (a === 'demo') {
+    await store.demo();
+    close();
+    return;
+  }
+  if (a === 'signout') {
+    await store.signOut();
+    close();
+    return;
+  }
+  if (a === 'verify-email') {
+    await act('sendVerification');
+    notify('Verification email sent.');
+    return;
+  }
+  if (a === 'refresh-user') {
+    await act('refreshUser');
+    draw();
+    if (sheet.open) drawSheet(true);
+    if (!s.user?.emailVerified)
+      notify('Verification is still pending. Open the link in your email, then check again.');
+    return;
+  }
+  if (a === 'accept-invite') {
+    await act('acceptInvite', { token: id });
+    close();
+    notify('Household joined.');
+    return;
+  }
+  if (a === 'attend') {
+    await store.patch('events', id, { ['attendBy.' + person]: value });
+    drawSheet(true);
+    notify('Family attendance saved.');
+    return;
+  }
+  if (a === 'task-done') {
+    await store.patch('todos', id, {
+      done: value === 'true',
+      doneAt: value === 'true' ? new Date().toISOString() : null,
+    });
+    close();
+    notify(value === 'true' ? 'To-do completed.' : 'To-do reopened.', () =>
+      store.patch('todos', id, {
+        done: value !== 'true',
+        doneAt: value === 'true' ? null : new Date().toISOString(),
+      }),
+    );
+    return;
+  }
+  if (a === 'cancel-event') {
+    const restore = value === 'confirmed';
+    confirm(
+      restore ? 'Restore event?' : 'Cancel event?',
+      restore
+        ? 'This event will return to the household schedule.'
+        : 'Both caregivers will see the cancellation. Calendar reminders for this event will stop.',
+      restore ? 'Restore event' : 'Cancel event',
+      async () => {
+        await store.patch('events', id, { status: value, statusByHand: true });
+        close();
+        notify(restore ? 'Event restored.' : 'Event cancelled.');
+      },
+    );
+    return;
+  }
+  if (a === 'skip-routine') {
+    confirm(
+      'Skip this session?',
+      shortDate(value) + ' will be marked skipped. The weekly practice continues on its usual day.',
+      'Skip this session',
+      async () => {
+        await store.add('events', {
+          title: 'Skipped practice',
+          kind: 'change',
+          start: value,
+          cancelsRoutine: id,
+          status: 'confirmed',
+        });
+        close();
+        notify('Session skipped.');
+      },
+    );
+    return;
+  }
+  if (a === 'switch-routine' || a === 'prefer-routine') {
+    const [otherId, date] = value.split('|'),
+      always = a === 'prefer-routine';
+    confirm(
+      always ? 'Change the weekly preference?' : 'Switch this practice?',
+      always
+        ? 'The selected practice will take priority whenever these weekly sessions overlap.'
+        : 'The preference changes only for ' + shortDate(date) + '.',
+      always ? 'Set weekly preference' : 'Switch this session',
+      async () => {
+        await act(always ? 'preferRoutine' : 'switchRoutine', { id, otherId, date });
+        close();
+        notify('Practice choice saved.');
+      },
+    );
+    return;
+  }
+  if (a === 'remove') {
+    confirm('Remove this item?', 'This change affects the shared household schedule.', 'Remove', async () => {
+      await act('removeRecord', { collection: value, id });
+      close();
+      notify('Item removed.');
+    });
+    return;
+  }
+  if (a === 'alias') {
+    const run = async () => {
+      const r = await act('alias');
+      open({
+        name: 'result',
+        title: 'Forwarding address',
+        message: 'Use this private address for school and club messages.',
+        result: r.address,
+      });
+    };
+    if (value === 'replace')
+      confirm(
+        'Replace forwarding address?',
+        'New mail sent to the old address will no longer reach the household.',
+        'Replace address',
+        run,
+      );
+    else await run();
+    return;
+  }
+  if (a === 'export') {
+    exportFile(await act('export'));
+    notify('Export downloaded.');
+    return;
+  }
+  if (a === 'inbox-filter') {
+    stack.at(-1).value = id;
+    drawSheet(true);
+    return;
+  }
+  if (a === 'draft-resume') {
+    open({ name: 'import', shareId: id, draft: await store.sharedDraft(id) });
+    return;
+  }
+  if (a === 'draft-discard') {
+    confirm(
+      'Discard this draft?',
+      'The saved text and images will be removed from this device.',
+      'Discard draft',
+      async () => {
+        await store.removeDraft(id);
+        open({ name: 'inbox' }, true);
+        notify('Draft discarded.');
+      },
+    );
+    return;
+  }
+  if (a === 'copy') {
+    try {
+      await navigator.clipboard.writeText(value);
+      notify('Copied.');
+    } catch {
+      const box = sheet.querySelector('.copy-input');
+      if (box) {
+        box.select();
+        notify('Select Copy to copy this value.');
+      } else throw Error('Clipboard access is unavailable.');
+    }
+    return;
+  }
+  if (a === 'member-role' || a === 'remove-member') {
+    const remove = a === 'remove-member',
+      changingOwner = value === 'owner';
+    const title = remove
+      ? 'Remove household access?'
+      : changingOwner
+        ? 'Transfer ownership?'
+        : 'Change household access?';
+    const msg = remove
+      ? 'This account will lose access to the shared schedule.'
+      : changingOwner
+        ? 'This caregiver will manage household access and become its owner.'
+        : 'The new permission applies to this caregiver on every device.';
+    confirm(
+      title,
+      msg,
+      remove ? 'Remove access' : changingOwner ? 'Transfer ownership' : 'Change access',
+      async () => {
+        await act('member', remove ? { uid: id, action: 'remove' } : { uid: id, role: value });
+        close();
+        notify('Household access updated.');
+      },
+    );
+    return;
+  }
+  if (a === 'device' || a === 'trusted-device') {
+    await act(a === 'device' ? 'device' : 'trustedDevice', { enabled: value === 'true' });
+    drawSheet(true);
+    notify('Device preference saved.');
+    return;
+  }
+  if (a === 'trust-toggle') {
+    await act('trustSource', { email: id, trusted: value === 'true' });
+    drawSheet(true);
+    notify('Sender preference saved.');
+    return;
+  }
+  if (a === 'resolve') {
+    await store.resolve(id, value === 'true');
+    drawSheet(true);
+    notify('Conflict resolved.');
+    return;
+  }
+  if (['revoke-feed', 'revoke-widget', 'remove-member', 'leave-household', 'delete-account'].includes(a)) {
+    const map = {
+      'revoke-feed': [
+        'Revoke subscription?',
+        'Existing calendar apps will lose access.',
+        'Revoke',
+        'revokeFeed',
+      ],
+      'revoke-widget': [
+        'Revoke widget?',
+        'The paired widget will lose access on its next refresh.',
+        'Revoke',
+        'revokeWidget',
+      ],
+      'remove-member': [
+        'Remove caregiver access?',
+        'This account will lose access to the household.',
+        'Remove access',
+        'removeMember',
+      ],
+      'leave-household': [
+        'Leave this household?',
+        'You will lose access to the shared schedule.',
+        'Leave household',
+        'leaveHousehold',
+      ],
+      'delete-account': [
+        'Delete your account?',
+        'This permanently deletes your account and its membership data. An owner may need to transfer ownership before deletion.',
+        'Delete account',
+        'deleteAccount',
+      ],
+    };
+    const [title, msg, button, name] = map[a];
+    confirm(title, msg, button, async () => {
+      await act(name, id ? { id } : {});
+      close();
+      notify('Done.');
+    });
+    return;
+  }
+  const shortcuts = {
+    'slot-add': 'timetable',
+    'task-add': 'todos',
+    'break-add': 'breaks',
+    'person-add': 'people',
+  };
+  if (shortcuts[a]) {
+    open({ name: 'edit', value: shortcuts[a], id: '' });
+    return;
+  }
+  open({ name: a, id, value });
+}
+document.addEventListener('click', async (e) => {
+  const target = e.target.closest('[data-action]');
+  if (!target || target.disabled || busy) return;
+  if (target.type === 'checkbox') return;
+  e.preventDefault();
+  busy = true;
+  try {
+    await handle(target);
+  } catch (err) {
+    fail(err);
+  } finally {
+    busy = false;
+  }
+});
+document.addEventListener('submit', async (e) => {
+  const form = e.target;
+  if (!form.dataset.form) return;
+  e.preventDefault();
+  if (busy) return;
+  const button = e.submitter;
+  busy = true;
+  if (button) button.disabled = true;
+  try {
+    await submitFlow({ store, s, u: ui, m: stack.at(-1) || {}, open, back, close, notify }, form);
+    draw();
+  } catch (err) {
+    fail(err);
+  } finally {
+    busy = false;
+    if (button?.isConnected) button.disabled = false;
+  }
+});
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.name === 'theme') {
+    theme(el.value);
+    localStorage.setItem('team-sheet-theme', el.value);
+  }
+  if (el.name === 'frequency') {
+    const f = el.form;
+    f.querySelector('[data-week-field]').hidden = el.value !== 'weekly';
+    f.querySelector('[data-date-field]').hidden = el.value === 'weekly';
+  }
+  if (el.name === 'type' && el.form?.dataset.form === 'feed')
+    el.form.querySelector('[data-work-person]').hidden = el.value !== 'work';
+  if (el.name?.startsWith('decision-')) {
+    const n = el.name.slice(9),
+      tar = el.form.querySelector('[data-target-for="' + n + '"]');
+    if (tar) tar.hidden = el.value !== 'update';
+  }
+  if (['layers', 'routines'].includes(el.dataset.action)) {
+    ui[el.dataset.action] = el.checked;
+    remember();
+    draw();
+  }
+});
+sheet.addEventListener('cancel', (e) => {
+  e.preventDefault();
+  back();
+});
+sheet.addEventListener('click', (e) => {
+  if (e.target === sheet) {
+    const r = sheet.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
+  }
+});
+window.addEventListener('popstate', () => {
+  const trail = historyModals.get(pageDepth());
+  if (trail) {
+    stack.splice(0, stack.length, ...trail);
+    openedLink = location.search;
+    drawSheet(true);
+  } else {
+    dismiss();
+    openedLink = '';
+    draw();
+  }
+});
+setInterval(() => {
+  if (!document.hidden && s.mode !== 'demo' && s.household) draw();
+}, 60000);
+store.subscribe((state) => {
+  s = state;
+  draw();
+});

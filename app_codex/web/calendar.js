@@ -1,0 +1,471 @@
+import { H, dateLabel, shortDate, displayTime, atLocal, hm, ids, itemKey, personName, who } from './ui.js';
+
+const minutesPerDay = 1440;
+const familyLane = '@family';
+const palette = ['var(--person-1)', 'var(--person-2)', '#2F6FAD', '#A35C19', '#7951A2'];
+
+function minute(raw) {
+  const [hours, minutes] = hm(raw).split(':').map(Number);
+  return hours * 60 + minutes;
+}
+function wallMinute(raw, date) {
+  if (raw.slice(0, 10) < date) return 0;
+  if (raw.slice(0, 10) > date) return minutesPerDay;
+  return minute(raw);
+}
+function rangeOnDate(row) {
+  const start = wallMinute(row.practical || row.start, row.date);
+  const end = wallMinute(row.end, row.date);
+  return {
+    row,
+    start,
+    end: Math.min(minutesPerDay, Math.max(start + 1, end)),
+    activity: wallMinute(row.start, row.date),
+  };
+}
+function percent(number) {
+  return (number * 100).toFixed(4) + '%';
+}
+function personColor(s, id) {
+  const i = s.people.findIndex((p) => p.id === id);
+  if (i < 0) return 'var(--family-color)';
+  const color = s.people[i].color || s.people[i].colour;
+  return /^#[\da-f]{6}$/i.test(color || '') ? color : palette[i % palette.length];
+}
+function personLane(row) {
+  const people = row.personIds || [];
+  return people.length === 1 ? people[0] : familyLane;
+}
+function laneName(s, id) {
+  return id === familyLane ? 'Household' : personName(s, id);
+}
+function related(a, b) {
+  return a.start < b.end && a.end > b.start;
+}
+function lanesFor(s, person, days, slots) {
+  if (person !== 'all') return [person];
+  const visible = new Set(
+    days
+      .flatMap((day) => [...day.items, ...day.school])
+      .map((x) => personLane(x.row))
+      .filter((x) => x !== familyLane),
+  );
+  const people = s.people
+    .filter((p) => visible.has(p.id) || (!slots && ['kid', 'child'].includes(p.kind)))
+    .map((p) => p.id);
+  for (const id of visible) if (!people.includes(id)) people.push(id);
+  const sharedOverlaps = days.some((day) =>
+    day.items.some(
+      (a) =>
+        personLane(a.row) === familyLane &&
+        day.items.some((b) => personLane(b.row) !== familyLane && related(a, b)),
+    ),
+  );
+  if (!people.length || sharedOverlaps) people.push(familyLane);
+  return people;
+}
+// Within a chain of overlapping intervals every member gets the same column width.
+// A session beginning when another ends can reuse that column.
+function positions(items) {
+  const result = new Map(),
+    columns = [];
+  let group = [],
+    until = -1;
+  function finish() {
+    for (const entry of group) result.set(entry.item, { column: entry.column, total: columns.length });
+    group = [];
+    columns.length = 0;
+  }
+  for (const item of [...items].sort(
+    (a, b) => a.start - b.start || b.end - a.end || a.row.title.localeCompare(b.row.title),
+  )) {
+    if (group.length && item.start >= until) finish();
+    let column = columns.findIndex((end) => end <= item.start);
+    if (column === -1) column = columns.length;
+    columns[column] = item.end;
+    group.push({ item, column });
+    until = group.length === 1 ? item.end : Math.max(until, item.end);
+  }
+  finish();
+  return result;
+}
+function dayItems(date, rows, slots) {
+  const day = { date, items: [], school: [], work: [], allDay: [] };
+  const schoolByPerson = new Map();
+  for (const row of rows.filter((r) => r.date === date)) {
+    if (row.allDay) {
+      day.allDay.push(row);
+      continue;
+    }
+    const item = rangeOnDate(row);
+    if (!slots && row.collection === 'timetable' && row.kind === 'work') {
+      day.work.push(item);
+      continue;
+    }
+    if (!slots && row.collection === 'timetable' && row.kind === 'school') {
+      const key = personLane(row),
+        old = schoolByPerson.get(key);
+      if (old) {
+        old.start = Math.min(old.start, item.start);
+        old.end = Math.max(old.end, item.end);
+      } else schoolByPerson.set(key, item);
+    } else day.items.push(item);
+  }
+  day.school = [...schoolByPerson.values()];
+  return day;
+}
+function hoursFor(days, period, today, now) {
+  const shown = days.flatMap((day) => [...day.items, ...day.school, ...day.work]);
+  const starts = shown.map((x) => x.start),
+    ends = shown.map((x) => x.end);
+  if (period === 'week' || !shown.length) {
+    starts.push(8 * 60);
+    ends.push(21 * 60);
+  }
+  if (days.some((d) => d.date === today)) {
+    starts.push(now);
+    ends.push(now + 1);
+  }
+  const lo = Math.max(0, Math.min(23, Math.floor(Math.min(...starts) / 60)));
+  const hi = Math.min(24, Math.max(lo + 3, Math.ceil(Math.max(...ends) / 60)));
+  return { lo: Math.min(lo, hi - 3), hi };
+}
+const clockAt = (value) =>
+  displayTime(
+    String(Math.floor(value / 60) % 24).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0'),
+  );
+function topAndHeight(item, range) {
+  const length = (range.hi - range.lo) * 60;
+  return (
+    'top:' +
+    percent((item.start - range.lo * 60) / length) +
+    ';height:' +
+    percent((item.end - item.start) / length)
+  );
+}
+function eventAction(row) {
+  return (
+    'data-action="event" data-id="' +
+    H(itemKey(row)) +
+    '" data-value="' +
+    H(row.occurrenceDate || row.date) +
+    '"'
+  );
+}
+function eventTitle(s, row, status) {
+  const began = row.occurrenceDate || row.date;
+  const start = (began !== row.date ? shortDate(began) + ' ' : '') + displayTime(row.start);
+  const endDate = row.end.slice(0, 10);
+  const end = (endDate !== began ? shortDate(endDate) + ' ' : '') + displayTime(row.end);
+  const timing = row.allDay
+    ? 'All day'
+    : [
+        row.meet && hm(row.practical) !== hm(row.start) ? 'Meet ' + displayTime(row.practical) : '',
+        start + '–' + end,
+      ]
+        .filter(Boolean)
+        .join(' · ');
+  return [
+    row.title,
+    who(s, row),
+    shortDate(row.date),
+    timing,
+    row.place,
+    status,
+    row.clashes?.length ? 'Clash' : '',
+    row.workOverlap?.length ? 'Work overlap' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+function block(s, item, range, status, position, compact, laneIndex, laneCount) {
+  const r = item.row,
+    label = status(r),
+    key = personLane(r);
+  const long = eventTitle(s, r, label),
+    time = clockAt(item.start) + '–' + clockAt(item.end);
+  const col = (laneIndex + position.column / position.total) / laneCount,
+    w = 1 / (laneCount * position.total);
+  const classes = [
+    'planner-block',
+    r.collection,
+    'kind-' + String(r.kind || '').replace(/[^a-z-]/g, ''),
+    r.status === 'tentative' ? 'tentative' : '',
+    r.optional ? 'optional' : '',
+    r.eligible === false ? 'uncommitted' : '',
+    r.status === 'cancelled' || r.status === 'skipped' || label === 'Not going' ? 'inactive' : '',
+    r.clashes?.length ? 'has-clash' : '',
+    item.end - item.start < 46 ? 'short-block' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const style =
+    topAndHeight(item, range) +
+    ';--left:' +
+    percent(col) +
+    ';--width:' +
+    percent(w) +
+    ';--compact-left:' +
+    percent(compact.column / compact.total) +
+    ';--compact-width:' +
+    percent(1 / compact.total) +
+    ';--person-color:' +
+    personColor(s, key);
+  const meet = item.activity > item.start;
+  const initials = Array.from(r.title.trim().split(/\s+/u).slice(0, 2), (word) => Array.from(word)[0]).join(
+    '',
+  );
+  return (
+    '<button type="button" class="' +
+    classes +
+    '" ' +
+    eventAction(r) +
+    ' data-start-minute="' +
+    item.start +
+    '" data-activity-minute="' +
+    item.activity +
+    '" data-end-minute="' +
+    item.end +
+    '" style="' +
+    style +
+    '" title="' +
+    H(long) +
+    '" aria-label="' +
+    H(long) +
+    '"><strong class="block-title">' +
+    H(r.title) +
+    '</strong><strong class="block-initials" aria-hidden="true">' +
+    H(initials) +
+    '</strong><span class="block-time">' +
+    H((meet ? 'Meet ' : '') + time) +
+    '</span>' +
+    (meet ? '<span class="block-actual">Starts ' + H(displayTime(r.start)) + '</span>' : '') +
+    (r.place ? '<span class="block-place">' + H(r.place) + '</span>' : '') +
+    (label ? '<span class="block-status">' + H(label) + '</span>' : '') +
+    '</button>'
+  );
+}
+function allDayRow(s, days, status) {
+  if (!days.some((day) => day.allDay.length)) return '';
+  return (
+    '<div class="planner-line planner-all-day"><span class="ruler-cell">All day</span>' +
+    days
+      .map(
+        (day) =>
+          '<div class="all-day-cell" data-date="' +
+          day.date +
+          '">' +
+          day.allDay
+            .map((r) => {
+              const title = eventTitle(s, r, status(r));
+              return (
+                '<button type="button" class="all-day-block' +
+                (r.eligible === false ? ' uncommitted' : '') +
+                '" ' +
+                eventAction(r) +
+                ' style="--person-color:' +
+                personColor(s, personLane(r)) +
+                '" aria-label="' +
+                H(title) +
+                '" title="' +
+                H(title) +
+                '">' +
+                H(r.title) +
+                '</button>'
+              );
+            })
+            .join('') +
+          '</div>',
+      )
+      .join('') +
+    '</div>'
+  );
+}
+function hourRuler(range) {
+  let ticks = '';
+  for (let h = range.lo; h < range.hi; h++) {
+    ticks +=
+      '<span class="hour-tick" style="top:' +
+      percent((h - range.lo) / (range.hi - range.lo)) +
+      '">' +
+      H(clockAt(h * 60)) +
+      '</span>';
+  }
+  return '<div class="hour-ruler" aria-hidden="true">' + ticks + '</div>';
+}
+function dayColumn({ s, day, lanes, range, today, now, status }) {
+  let out = '';
+  const laneFor = (item) => (lanes.length === 1 ? 0 : lanes.indexOf(personLane(item.row)));
+  const workIds = [...new Set(day.work.flatMap((x) => ids(x.row)))];
+  for (const x of day.school) {
+    const idx = laneFor(x),
+      name = who(s, x.row),
+      time = clockAt(x.start) + '–' + clockAt(x.end),
+      legend = H(name + ' · School ' + time);
+    const left = idx < 0 ? 0 : idx / lanes.length,
+      width = idx < 0 ? 1 : 1 / lanes.length;
+    out +=
+      '<div class="school-band" role="img" style="' +
+      topAndHeight(x, range) +
+      ';left:' +
+      percent(left) +
+      ';width:' +
+      percent(width) +
+      '" aria-label="' +
+      legend +
+      '" title="' +
+      legend +
+      '"><span>School ' +
+      H(time) +
+      '</span></div>';
+  }
+  for (const x of day.work) {
+    const name = who(s, x.row),
+      time = clockAt(x.start) + '–' + clockAt(x.end),
+      id = ids(x.row)[0],
+      legend = H(name + ' · Working ' + time);
+    out +=
+      '<div class="work-band" role="img" style="' +
+      topAndHeight(x, range) +
+      ';--work-index:' +
+      workIds.indexOf(id) +
+      ';--person-color:' +
+      personColor(s, id) +
+      '" aria-label="' +
+      legend +
+      '" title="' +
+      legend +
+      '"></div>';
+  }
+  const compact = positions(day.items),
+    groups = new Map();
+  for (const item of day.items) {
+    const lane = laneFor(item);
+    if (!groups.has(lane)) groups.set(lane, []);
+    groups.get(lane).push(item);
+  }
+  for (const [lane, items] of groups) {
+    const layout = positions(items);
+    for (const item of items)
+      out += block(
+        s,
+        item,
+        range,
+        status,
+        layout.get(item),
+        compact.get(item),
+        Math.max(0, lane),
+        lane === -1 ? 1 : lanes.length,
+      );
+  }
+  if (day.date === today && range.lo * 60 <= now && now < range.hi * 60) {
+    out +=
+      '<div class="planner-now" aria-label="' +
+      H('Current time ' + clockAt(now)) +
+      '" style="top:' +
+      percent((now - range.lo * 60) / ((range.hi - range.lo) * 60)) +
+      '"></div>';
+  }
+  return (
+    '<div class="planner-day-column' +
+    (day.date === today ? ' current-day' : '') +
+    '" data-date="' +
+    day.date +
+    '" aria-label="' +
+    H(shortDate(day.date)) +
+    '">' +
+    out +
+    '</div>'
+  );
+}
+export function timePlanner({ s, u, dates, rows, slots, status }) {
+  const local = atLocal(s.now, s.household.timezone),
+    today = local.slice(0, 10),
+    now = minute(local);
+  const days = dates.map((d) => dayItems(d, rows, slots)),
+    lanes = lanesFor(s, u.person, days, slots);
+  const range = hoursFor(days, u.period, today, now),
+    week = u.period === 'week';
+  const headers = days
+    .map((day) => {
+      const label = H(shortDate(day.date));
+      const date =
+        '<small>' +
+        H(dateLabel(day.date, { weekday: 'short' })) +
+        '</small><b>' +
+        H(dateLabel(day.date, { day: 'numeric' })) +
+        '</b>';
+      return week
+        ? '<button type="button" data-action="planner-day" data-id="' +
+            day.date +
+            '" aria-label="Open day · ' +
+            label +
+            '" class="planner-date' +
+            (day.date === today ? ' is-current' : '') +
+            '">' +
+            date +
+            '</button>'
+        : '<div class="planner-date selected-day">' + label + '</div>';
+    })
+    .join('');
+  const people = lanes
+    .map(
+      (id) =>
+        '<span style="--person-color:' +
+        personColor(s, id) +
+        '" title="' +
+        H(laneName(s, id)) +
+        '">' +
+        H(laneName(s, id)) +
+        '</span>',
+    )
+    .join('');
+  const laneBars = days.map(() => '<div class="lane-captions">' + people + '</div>').join('');
+  const hcols = days.map((day) => dayColumn({ s, day, lanes, range, today, now, status })).join('');
+  const title = week ? 'Week time grid' : 'Day time grid';
+  const schoolKey = days.some((day) => day.school.length)
+    ? '<span class="school-key">School hours</span>'
+    : '';
+  const workKeys = days
+    .flatMap((d) => d.work)
+    .filter((x, i, items) => items.findIndex((o) => personLane(o.row) === personLane(x.row)) === i)
+    .map((x) => {
+      const id = personLane(x.row);
+      return (
+        '<span class="work-key" style="--person-color:' +
+        personColor(s, id) +
+        '">' +
+        H(personName(s, id)) +
+        ' at work</span>'
+      );
+    })
+    .join('');
+  return (
+    '<section class="time-planner" data-period="' +
+    u.period +
+    '" aria-label="' +
+    title +
+    '" style="--days:' +
+    days.length +
+    ';--lanes:' +
+    lanes.length +
+    ';--hours:' +
+    (range.hi - range.lo) +
+    '"><div class="planner-scroll" tabindex="0" role="region" aria-label="' +
+    title +
+    '"><div class="planner-inner"><div class="planner-line planner-dates"><span class="ruler-cell">' +
+    (week ? 'Week' : 'Day') +
+    '</span>' +
+    headers +
+    '</div><div class="planner-line lane-caption-row"><span class="ruler-cell"></span>' +
+    laneBars +
+    '</div>' +
+    allDayRow(s, days, status) +
+    '<div class="planner-line planner-grid-body">' +
+    hourRuler(range) +
+    hcols +
+    '</div></div></div>' +
+    (schoolKey || workKeys ? '<div class="planner-key">' + schoolKey + workKeys + '</div>' : '') +
+    '</section>'
+  );
+}

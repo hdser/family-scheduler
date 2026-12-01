@@ -1,0 +1,134 @@
+# Family Team Sheet for Android
+
+A private shared household agenda with an Android home-screen widget. The same interface works as an installable web app and on desktop. Each household sets its time zone. The original Claude board and its scheduled tasks run independently of this product.
+
+## Try the app
+
+**On an Android phone**, [download the standalone demo APK](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.1.0/family-team-sheet-demo.apk). Tap the download, choose **Install**, then open **Family Team Sheet Demo**. If Android prompts, allow the browser or file manager that opened the APK to install it. The demo requires Android 8 or later, includes the fictional Autumn Cup schedule, and saves edits on that phone. It opens offline on the first launch. To build the same demo locally, run `npm run android:demo` and look in `build/artifacts/`.
+
+On this Mac, double-click **Open Family Team Sheet.command** in Finder. It opens Today in your browser and starts the preview if needed. If it starts a server, keep its Terminal window open while you use the app. Double-click the launcher again after a restart.
+
+Open [Day](http://127.0.0.1:4173/?calendar=day) for person lanes on an hourly timeline or [Week](http://127.0.0.1:4173/?calendar=week) for seven aligned days. Tap a date heading to expand that day, or tap an activity to open its details. **Include school and work** overlays school hours and booked shifts.
+
+From this directory, use Node 22 and npm.
+
+```sh
+npm ci
+npm run dev
+```
+
+Open [the local app](http://127.0.0.1:4173). The default build opens a fictional household at 07:30 on cup day. Alva meets at 08:30 and plays at 09:00. Mark her Going. Open the inbox, import **Autumn Cup meet 08:15**, and choose **Update**. Return to Today and check the new meeting time, the original start, and the saved attendance. This demo stores changes in the browser. Shared accounts, automatic imports, feeds and widget pairing use the backend below.
+
+To try the web experience on a USB-connected Android phone, enable USB debugging, authorize the development computer, and run:
+
+```sh
+adb reverse tcp:4173 tcp:4173
+adb shell am start -a android.intent.action.VIEW -d http://localhost:4173
+```
+
+Install from Chrome’s menu. Android treats device localhost as a secure context, which lets the service worker and share target operate during local development. Use the Play package to test the native widget.
+
+## Install the Android test APK
+
+The local Android test package opens the live Firebase emulator app and can pair the native widget. It uses USB forwarding to this computer. Build it again with `npm run android:local` when needed. For the standard Play build, use the HTTPS deployment instructions below.
+
+With the emulator suite running and USB debugging enabled on an Android phone:
+
+```sh
+adb reverse tcp:15000 tcp:15000
+adb reverse tcp:19099 tcp:19099
+adb reverse tcp:18080 tcp:18080
+adb install -r build/artifacts/family-team-sheet-local.apk
+```
+
+Open **Family Team Sheet** on the phone and create a fictional household. Long-press the home screen and choose **Widgets → Family agenda** to pair the widget. USB debugging requires approval on the phone. For this loopback test build the browser may display its toolbar. The Play build uses verified HTTPS links.
+
+## Run a shared household locally
+
+Install a Java 21 JDK for Firebase emulators. The Android Gradle project supports JDK 17. Start the Firebase suite in a separate terminal:
+
+```sh
+npm run emulators
+```
+
+Open [the connected app](http://127.0.0.1:15000) and [the emulator console](http://127.0.0.1:14000). The command stages Functions, installs their locked dependencies, builds the browser client with emulator settings, and uses the isolated project `demo-team-sheet`. Create two fictional accounts using two browser profiles. The Auth emulator logs the verification link for an email/password account. Each invited adult signs in with the address on their invitation.
+
+| Emulator | Local port |
+|---|---|
+| Hosting and the same-origin API | 15000 |
+| Auth | 19099 |
+| Firestore | 18080 |
+| Functions | 15001 |
+| Storage | 19199 |
+| Emulator UI | 14000 |
+
+For a USB phone on this local backend, reverse ports 15000, 19099 and 18080 with adb and open http://localhost:15000 in Chrome. The first run downloads emulator components. To save and reload fictional emulator data, pass Firebase’s `--export-on-exit` and `--import` flags through `npm run emulators -- …`. Keep that directory outside git. Optional local function configuration can go in `functions/.env.local` and `functions/.secret.local`. The built-in emulator secrets are fictional.
+
+The deterministic emulator extraction fixture is **Fixture: Autumn Cup, 2026-10-17 at 09:00, meet 08:30 at North Arena.** The emulator tests also deliver authenticated forwarded notices into its inbox endpoint. No mailbox connection or paid model call is needed for these fixtures.
+
+## Build and verify
+
+```sh
+npm ci --prefix functions
+npm ci --prefix email-worker
+npm run build
+npm test
+npm run test:relay
+npm exec playwright install chromium
+npm run test:phone
+```
+
+With the emulators running, use:
+
+```sh
+npm run test:backend
+npm run test:household-phone
+```
+
+Set `TS_CHROME_CHANNEL=chrome` to use an installed Google Chrome. The demo phone suite covers a cold event link, attendance, calendar and task navigation, the offline shell, and the Android share POST. The emulator suites exercise the authenticated API and independent browser sessions. Tests use fictional data. To rebuild after changing a Function while emulators are running, run `TS_EMULATORS=1 npm run build`.
+
+The Android project produces an APK and a Play App Bundle. The widget and app links require a deployed HTTPS origin with the signing association for the actual installed package. The Android guide includes the Gradle commands, keystore variables, and Pixel/Samsung checklist. [Android builds and device testing](android/README.md)
+
+## Architecture and data
+
+- **web/** contains Today, Calendar, School & work, To-dos, import review, sign-in and household settings. The service worker caches versioned public assets. On a trusted device, the web adapter stores a household-scoped agenda and pending edits in IndexedDB. A rejected edit remains available for resolution. The browser never receives an AI key or the mail relay secret.
+- **shared/** expands dated events, routine preferences and one-date exceptions in household wall time, derives practical meeting times, and generates reminder instants and stable calendar entries. Daylight-saving transitions and exclusive all-day end dates have regression fixtures.
+- **functions/** implements the authenticated HTTP API, Firestore import processing and reminder planning and dispatch. All public client writes pass through role and field checks. Original model input is temporary. The database holds proposed and accepted changes, per-household monthly usage, and event-source metadata.
+- **email-worker/** receives the actual mail envelope at Cloudflare, parses MIME, and signs the relay to the backend. Matching trusted authenticated sources can update the schedule automatically. Other imports go to review. A household adult sees their own provider verification instructions under Forwarded email.
+- **android/** supplies the Trusted Web Activity, Android share handling, notification delegation, and a native resizable Today widget. The credential for the widget is separately revocable and read-only.
+- **tools/migrate/** reads the legacy export formats, checks the destination, preserves IDs and verifies a canonical digest of each imported collection.
+
+## Deploy a test or public instance
+
+1. Provision a Firebase project on a billing-enabled plan. Enable Firestore, a default Storage bucket, Firebase Hosting, Authentication (Google and email/password), Cloud Messaging, Cloud Functions, and scheduled functions. Choose Firestore and Storage locations before creating them. Functions are configured for `europe-west1`. Add the public hostname to Firebase Auth’s authorized domains.
+2. Obtain the public Firebase web-app configuration and Web Push VAPID public key. Set `FIREBASE_WEB_CONFIG` to the JSON object and `WEB_PUSH_VAPID_KEY` to the public key in the build environment. Set `PRIVACY_CONTACT` to the operator’s public contact address for the privacy notice at `/privacy`. Set `APP_ORIGIN` to the app’s HTTPS origin, `FORWARD_DOMAIN` to the inbound mail subdomain and `ANTHROPIC_MODEL` to the enabled model ID. Set `ANDROID_SHA256` to the comma-separated SHA-256 certificate fingerprints for the Android build(s) this origin should trust.
+3. In the intended Firebase project, use Secret Manager through the Firebase CLI for `INBOUND_HMAC_SECRET` and `ANTHROPIC_API_KEY`. Never put either secret in the client configuration. Set an AI spending limit and alerts on the provider account. The application also enforces a monthly input cap of 40 per household.
+4. From this directory run the release build below. The staged Functions package lives in `build/server`; the web client and Digital Asset Links live in `build/public`. Deploy only to the project used by the web configuration.
+
+   ```sh
+   npm run build:release
+   npm ci --prefix build/server --ignore-scripts
+   npx firebase deploy --project YOUR_FIREBASE_PROJECT --only firestore:rules,storage,functions,hosting
+   ```
+5. Configure a one-day deletion lifecycle rule for objects under the Storage prefix `incoming/` as recovery for interrupted processing. Enable Firestore TTL on disposable records with an `expiry` field (including pairing codes, pairing rate limits, and reminder jobs). Configure backup retention and verify restoration into a separate test environment.
+6. In `email-worker/`, configure Cloudflare Email Routing on the forwarding subdomain and route catch-all mail to the Worker. Set the Worker variable `INBOUND_URL` to `https://YOUR_HOST/api/inbound` and use Wrangler’s secret store for the same `INBOUND_HMAC_SECRET`. Deploy the Worker. Test a new matching email, a nonmatching email, a duplicate, and an ambiguous cancellation. The forwarding provider may require desktop setup and address verification before automatic forwarding starts.
+7. Build the Android package against the same hostname. Upload the signed AAB to an authorized Play internal track, then confirm the website serves the **Play app signing** fingerprint. Check a cold event link, shared photo, notification permission and closed-app delivery, a widget resize, revocation, and an offline reconnect on a Pixel and Samsung. Complete the applicable Play testing gate, privacy policy, Data safety disclosures and public account deletion URL at `/delete-account` before production distribution.
+
+## Migrate and recover
+
+Dry-run the included fictional export:
+
+```sh
+npm run migrate -- --dump tests/fixtures/autumn-cup.json --family tests/fixtures/family.json
+```
+
+For a real household, export the seven legacy collections and use the matching private family configuration. The dump may be a JSON object keyed by collection and ID, or a folder of `collection/id.json` files. Keep the export outside this project. The tool reports counts, a digest, and attachment references requiring separate recovery. A live import needs the target adult’s existing Firebase Auth UID and authorized Admin credentials.
+
+```sh
+npm run migrate -- --dump /secure/board-export --family /secure/family.json \
+  --project YOUR_FIREBASE_PROJECT --household TARGET_ID --owner AUTH_UID --apply
+npm run migrate -- --dump /secure/board-export --family /secure/family.json \
+  --project YOUR_FIREBASE_PROJECT --household TARGET_ID --owner AUTH_UID --verify
+```
+
+Compare a trial import with the original agenda for two weeks. Keep production reminders off during the comparison. At cutover, pause old writers, take a fresh export and import into a fresh destination. The tool refuses to overwrite an unrelated household or silently replace destination edits. Confirm counts, attendance, task completion, skipped practices, roster exceptions and legacy calendar exclusions. Hide or unsubscribe the old calendar on each phone when enabling the replacement reminders; stopping a sync job alone leaves future Google alerts scheduled. Once edits begin on the new app, export and reconcile those edits before reverting to the legacy board.
