@@ -61,6 +61,14 @@ try {
   expect(ics.toString()).toContain('Autumn Cup');
   await expect(page.getByRole('status')).toContainText('Calendar file ready');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.locator('.bottom-nav [data-id="calendar"]').click();
+  await page.getByRole('button', { name: 'Possible matches' }).click();
+  await page.getByRole('button', { name: 'Export selected (.ics)' }).click();
+  const possible = (await acceptSave('ics', stem + '-possible')).toString();
+  expect(possible).toContain('STATUS:TENTATIVE\r\n');
+  expect(possible).toContain('TRANSP:TRANSPARENT\r\n');
+  await expect(page.getByRole('status')).toContainText('Possible matches calendar ready');
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.locator('.settings-mobile').click();
   await page.getByRole('button', { name: /Club directory/ }).click();
   await page.getByRole('button', { name: 'Symbol library' }).click();
