@@ -5,6 +5,7 @@
 //   readMessage       callable: Claude reads a message or screenshot for the add sheet
 //   createInvite, acceptInvite  callables: invite a parent or a viewer by link
 //   createFeed, revokeFeed      callables: private calendar feeds (served by api at /api/ics/)
+//   onBoardWrite, replanReminders, sendReminders  reminders and change alerts (reminders.js)
 
 import "./src/setup.js"; // first: the region and the Admin SDK, before any function is defined
 
@@ -14,3 +15,4 @@ export { sendTestPush } from "./src/push.js";
 export { readMessage } from "./src/ai.js";
 export { acceptInvite, createInvite } from "./src/invites.js";
 export { createFeed, revokeFeed } from "./src/feeds.js";
+export { onBoardWrite, replanReminders, sendReminders } from "./src/reminders.js";

@@ -127,10 +127,16 @@ export function offerNextSteps(board, ctx) {
 
 function notificationsHtml(ctx) {
   const perm = ctx.pushPermission();
+  const n = ctx.notify || {};
+  const viewer = ctx.household?.role === "viewer";
+  const on = (k) => (viewer ? n[k] === true : n[k] !== false);
+  const prefs =
+    `<label class="check"><input type="checkbox" data-notify="reminders"${on("reminders") ? " checked" : ""}>Reminders: the evening before and an hour before</label>` +
+    `<label class="check"><input type="checkbox" data-notify="changes"${on("changes") ? " checked" : ""}>When plans change or are cancelled (quiet 21:00–07:00 unless it's today)</label>`;
   return section(
     "Notifications",
     perm === "granted"
-      ? '<p>Notifications are on for this phone.</p><p><button type="button" class="btn" data-fts="test-push">Send a test notification</button></p>'
+      ? '<p>Notifications are on for this phone.</p>' + prefs + '<p><button type="button" class="btn" data-fts="test-push">Send a test notification</button></p>'
       : perm === "unsupported"
         ? "<p>This browser can't show notifications. Use the installed app.</p>"
         : '<p>Get reminders before matches and trainings, and a note when plans change.</p><p><button type="button" class="btn primary" data-fts="enable-push">Turn on notifications</button></p>',
@@ -197,6 +203,18 @@ async function loadMembers(board, ctx) {
 
 function wire(board, ctx) {
   document.querySelectorAll("#drawerRoot [data-fts]").forEach((b) => b.addEventListener("click", () => act(b, board, ctx)));
+  document.querySelectorAll("#drawerRoot [data-notify]").forEach((c) =>
+    c.addEventListener("change", async () => {
+      ctx.notify = { ...(ctx.notify || {}), [c.dataset.notify]: c.checked };
+      try {
+        const { doc, setDoc } = await import("firebase/firestore");
+        await setDoc(doc(ctx.fb.db, "users", ctx.user.uid), { notify: ctx.notify }, { merge: true });
+        board.toast("Saved");
+      } catch {
+        board.toast("Couldn't save that.");
+      }
+    }),
+  );
 }
 
 async function act(button, board, ctx) {

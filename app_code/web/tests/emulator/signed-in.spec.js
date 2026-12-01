@@ -14,6 +14,7 @@ test.beforeEach(async ({ request }) => {
 });
 
 async function signIn(page, name, url = "/") {
+  if (process.env.SHOW_CONSOLE) page.on("console", (m) => console.log(`[browser] ${m.text()}`));
   await page.goto(url);
   const [popup] = await Promise.all([page.waitForEvent("popup"), page.getByRole("button", { name: "Continue with Google" }).click()]);
   // The auth emulator's stand-in for Google's account chooser. Its button does nothing
@@ -77,9 +78,14 @@ test("first run: set up a household, add the first event, then reminders and inv
   await expect(page.getByRole("dialog")).toContainText("Invite a parent");
 });
 
-test("the sample family: an answer is saved and survives a reload", async ({ page, request }) => {
+test("the sample family: reminders are planned, and an answer is saved and survives a reload", async ({ page, request }) => {
   await signIn(page, "Robin");
   await startSample(page);
+  // The board's changes reach the server's trigger, which plans the household's reminders.
+  const fidNow = await familyOf(request, "Robin");
+  await expect
+    .poll(async () => ((await get(request, "reminders")).documents || []).filter((d) => field(d, "fid") === fidNow).length, { timeout: 30000 })
+    .toBeGreaterThan(0);
   await page.goto("/#event=ev-20261017-northside-cup");
   const sheet = page.getByRole("dialog");
   await expect(sheet).toContainText("Autumn Cup");

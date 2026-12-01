@@ -3,6 +3,20 @@
 Newest first. Each entry says what was decided and why. The board's own decisions are in
 `../../docs/decisions.md`.
 
+## 2026-12-01: Reminders and change alerts come from the server
+Reminders are planned from the same agenda as the widget and feeds (`shared/reminders.js`),
+with the board's calendar-sync timings: matches, cups and parties at 19:00 the evening before
+and an hour before (the meeting time when there is one); trainings an hour before; all-day
+events at 18:00 the evening before; an unanswered reply deadline at 18:00 the day before.
+Any change to a household's events, weekly sessions or people re-plans its reminders
+(`onBoardWrite`), so a moved meeting time moves the reminder and a cancelled event loses its
+own; a 6-hourly job brings weekly sessions into the 8-day window. A 5-minute job sends what
+is due and drops anything more than 2 hours late (an offline phone shouldn't get yesterday's
+reminder). A changed, cancelled or newly arrived event (from email; not one a parent added
+themself) alerts the other parents, never its author, and waits for 07:00 during quiet hours
+(21:00–07:00) unless it is about today. Parents can turn reminders or change alerts off in
+Settings; viewers get nothing unless they turn it on.
+
 ## 2026-12-01: Private calendar links instead of writing to Google Calendar
 Calendar apps subscribe to a private link per household (`/api/ics/<fid>.<secret>.ics`,
 only a hash of the secret stored; "Stop sharing" ends it). The family feed uses the same

@@ -35,12 +35,14 @@ export function showSignIn(onSignIn, message) {
     action: {
       label: "Continue with Google",
       onClick: async (ev) => {
-        ev.currentTarget.disabled = true;
+        const button = ev.currentTarget; // gone from the event once we await
+        button.disabled = true;
         gateError("");
         try {
           await onSignIn();
         } catch (e) {
-          ev.currentTarget.disabled = false;
+          console.error("sign-in", e);
+          button.disabled = false;
           if (e?.code !== "auth/popup-closed-by-user" && e?.code !== "auth/cancelled-popup-request") {
             gateError("Couldn't sign in. Check your connection and try again.");
           }

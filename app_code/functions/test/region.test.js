@@ -7,7 +7,7 @@ test("all functions are in europe-west1", async () => {
   process.env.GCLOUD_PROJECT ||= "demo-teamsheet";
   const fns = await import("../index.js");
   const names = Object.keys(fns);
-  assert.ok(names.length >= 6, names.join(", "));
+  assert.ok(names.length >= 11, names.join(", "));
   for (const name of names) {
     assert.deepEqual(fns[name].__endpoint?.region, ["europe-west1"], name);
   }

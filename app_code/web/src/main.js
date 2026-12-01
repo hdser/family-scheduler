@@ -138,11 +138,17 @@ async function openBoard(fb, user) {
   window.addEventListener("teamsheet:write-error", (e) =>
     notify(e.detail?.code === "invalid_argument" ? "A change couldn't be saved: you can view this board but not change it." : "A change couldn't be saved."),
   );
+  let notifyPrefs = {}; // the parent's reminder and change-alert switches
+  try {
+    const { doc, getDoc } = await import("firebase/firestore");
+    notifyPrefs = (await getDoc(doc(fb.db, "users", user.uid))).get("notify") || {};
+  } catch {}
   const ctx = {
     mode: "firebase",
     fb,
     user,
     household,
+    notify: notifyPrefs,
     pushPermission: push.pushPermission,
     enablePush: () => push.enablePush(fb, user),
     sendTestPush: async () => (await fb.call("sendTestPush")({})).data,

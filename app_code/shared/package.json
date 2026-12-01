@@ -7,6 +7,7 @@
     "./ics": "./ics.js",
     "./people": "./people.js",
     "./plan": "./plan.js",
+    "./reminders": "./reminders.js",
     "./sample": "./sample.js",
     "./schemas": "./schemas.js",
     "./time": "./time.js"
