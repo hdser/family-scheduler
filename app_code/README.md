@@ -13,8 +13,9 @@ scheduled tasks in `../tasks/`) is untouched and keeps running until the cut-ove
 | Folder | What |
 |---|---|
 | `web/` | The web app: the board (`web/src/board/`, moved from `../board/index.src.html` and run for any household) inside an app shell: sign-in, households, offline, share into the app, links from the widget and notifications, settings. |
-| `functions/` | Server: widget pairing and feed (`/api/widget/*`), test notification, reading messages with Claude (`readMessage`, capped per household per month). |
+| `functions/` | Server: reading messages and email with Claude (prompts written here, capped per household per month), email intake and "From email" review, reminders and change alerts, calendar feeds, invitations, widget pairing and feed. |
 | `shared/` | Scheduling rules used by the web app, the server and the widget feed. `plan.js` is a port of `../scripts/calendar_plan.py` and is tested against it. |
+| `email-worker/` | Cloudflare Email Worker: hands mail sent to a household's address to the intake. See `email-worker/README.md`. |
 | `android/` | The Android app: the web app full screen (Trusted Web Activity), "Share → Team Sheet", notifications, and the Today widget. See `android/README.md`. |
 | `firestore.rules` | Who can read and change what. Households are private to their members. |
 | `tests/` | Security-rules tests. |
@@ -105,3 +106,11 @@ from one settings button; the status line says what is waiting to sync or to be 
 details no longer hide in hover tooltips; and answers record who gave them. The checks the
 plan lists for step 2 are automated: one-kid and larger households, two households kept
 apart (security rules), sign-out clearing the phone, and two parents editing while offline.
+
+Step 3, *intake, alerts and feeds*, is done in code: forwarded email goes on the board by
+itself when it's clear and from someone trusted, and waits under "From email" otherwise;
+reminders and change alerts are sent from the server; families and working parents can
+subscribe to private calendar links. Its check is automated: an invitation, a corrected
+meeting time and a cancellation end as one event with its history and the family's answer
+intact, the widget and calendar feed updated, and no reminder left behind; plus duplicate
+forwards, unclear dates, daylight saving and a one-day school import.
