@@ -10,12 +10,11 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { FieldValue, getFirestore, Timestamp } from "firebase-admin/firestore";
 import { onCall } from "firebase-functions/https";
 import { callerHousehold } from "./households.js";
-import { agenda } from "./shared/plan.js";
+import { WIDGET_MAX_DAYS, widgetFeed } from "./shared/widget-feed.js";
 import { addDays, nowIn } from "./shared/time.js";
 
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O, 1/I
 const CODE_MINUTES = 10;
-const MAX_DAYS = 14;
 
 export const hashKey = (key) => createHash("sha256").update(key).digest("hex");
 
@@ -66,35 +65,14 @@ export async function widgetAgenda(fid, days = 7) {
   const family = await db.doc(`families/${fid}`).get();
   if (!family.exists) return null;
   const timezone = family.get("timezone") || "Europe/Stockholm";
-  const now = nowIn(timezone);
-  const from = now.slice(0, 10);
-  const to = addDays(from, Math.max(1, Math.min(MAX_DAYS, days)) - 1);
-  const base = db.collection(`families/${fid}/events`);
+  const from = nowIn(timezone).slice(0, 10);
+  const to = addDays(from, Math.max(1, Math.min(WIDGET_MAX_DAYS, days)) - 1);
   // Only the events that can matter (multi-day ones may have started up to two weeks ago).
   const [events, routine, people] = await Promise.all([
-    base.where("start", ">=", addDays(from, -14)).where("start", "<=", `${to}`).get(),
+    db.collection(`families/${fid}/events`).where("start", ">=", addDays(from, -14)).where("start", "<=", `${to}\uf8ff`).get(),
     db.collection(`families/${fid}/routine`).get(),
     db.collection(`families/${fid}/people`).get(),
   ]);
   const list = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-  const who = Object.fromEntries(list(people).map((p) => [p.id, p]));
-  const items = agenda({ events: list(events), routine: list(routine), from, to, now }).slice(0, 20);
-  return {
-    household: family.get("name") || "",
-    timezone,
-    now,
-    generatedAt: new Date().toISOString(),
-    items: items.map((i) => ({
-      key: i.key,
-      title: i.title,
-      who: i.kid === "both" ? "Family" : who[i.kid]?.name || "",
-      colour: who[i.kid]?.colour || "#475467",
-      start: i.start,
-      end: i.end,
-      timed: i.timed,
-      meet: i.meet,
-      place: i.place,
-      link: i.link,
-    })),
-  };
+  return widgetFeed({ family: family.data(), events: list(events), routine: list(routine), people: list(people), days });
 }

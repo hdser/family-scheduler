@@ -9,8 +9,6 @@ import org.json.JSONObject
 
 /** The widget's calls to the web app's /api (functions/src/api.js). */
 object AgendaApi {
-    class NotConnected : IOException("The widget is no longer connected.")
-
     /** Swaps the one-time code from the web page for the widget's own read-only key. */
     fun exchange(code: String): String {
         val body = JSONObject().put("code", code).put("device", "${Build.MANUFACTURER} ${Build.MODEL}").toString()

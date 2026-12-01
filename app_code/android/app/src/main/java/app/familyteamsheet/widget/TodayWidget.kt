@@ -2,7 +2,6 @@ package app.familyteamsheet.widget
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -38,8 +37,6 @@ import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
-import app.familyteamsheet.BuildConfig
-import com.google.androidbrowserhelper.trusted.LauncherActivity
 import java.text.DateFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -47,25 +44,24 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Date
 import java.util.Locale
-import kotlin.concurrent.thread
 
 /**
  * "Team Sheet · Today": the household's next commitment, when to be there, and what follows.
- * Reads the agenda the RefreshWorker saved, so it shows the last known plan when offline.
+ * Reads the last agenda saved on the phone (AgendaStore), so it shows the plan offline too.
  * Tapping an item opens it in the app; tapping the header opens the app.
+ * What differs between the connected and the demo app is in Flavor (connected/, demo/).
  */
 class TodayWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Exact
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val store = AgendaStore(context)
-        val connected = store.key != null
-        val agenda = store.read()
+        val ready = Flavor.ready(context)
+        val agenda = AgendaStore(context).read()
         provideContent {
             GlanceTheme {
                 when {
-                    !connected -> NotConnected()
-                    agenda == null -> Message("Getting your plans…")
+                    !ready -> NotConnected()
+                    agenda == null -> Message(Flavor.WAITING_TEXT)
                     else -> AgendaView(agenda)
                 }
             }
@@ -82,13 +78,11 @@ class TodayWidgetReceiver : GlanceAppWidgetReceiver() {
         RefreshWorker.now(context)
     }
 
-    /** The last widget was removed: stop refreshing and revoke the widget's key. */
+    /** The last widget was removed: stop refreshing (the connected app also revokes its key). */
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
         RefreshWorker.cancel(context)
-        val store = AgendaStore(context)
-        store.key?.let { key -> thread { AgendaApi.disconnect(key) } }
-        store.clear()
+        Flavor.widgetsRemoved(context)
     }
 }
 
@@ -98,11 +92,8 @@ class RefreshAction : ActionCallback {
     }
 }
 
-/** Opens the web app full screen, at a link inside it ("#event=…") or at the start. */
-fun openApp(context: Context, link: String = ""): Intent =
-    Intent(Intent.ACTION_VIEW, Uri.parse("${BuildConfig.ORIGIN}/$link"))
-        .setClass(context, LauncherActivity::class.java)
-        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+/** Opens the app, at a link inside it ("#event=…") or at the start. */
+fun openApp(context: Context, link: String = ""): Intent = Flavor.appIntent(context, link)
 
 private val pad = 14.dp
 
@@ -117,11 +108,11 @@ private fun Card(content: @Composable () -> Unit) {
 private fun NotConnected() {
     val context = LocalContext.current
     Card {
-        Column(modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity(Intent(context, ConnectActivity::class.java)))) {
+        Column(modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity(Flavor.connectIntent(context)))) {
             Text("Team Sheet", style = TextStyle(fontWeight = FontWeight.Bold, fontSize = 16.sp, color = GlanceTheme.colors.onSurface))
             Spacer(GlanceModifier.height(6.dp))
             Text(
-                "Tap to connect your household and see what's next here.",
+                Flavor.NOT_READY_TEXT,
                 style = TextStyle(fontSize = 13.sp, color = GlanceTheme.colors.onSurfaceVariant),
             )
         }
@@ -162,8 +153,8 @@ private fun AgendaView(agenda: Agenda) {
                 maxLines = 1,
             )
             Text(
-                "Updated $updated ↻",
-                modifier = GlanceModifier.clickable(actionRunCallback<RefreshAction>()),
+                if (Flavor.CAN_REFRESH) "Updated $updated ↻" else "Updated $updated",
+                modifier = if (Flavor.CAN_REFRESH) GlanceModifier.clickable(actionRunCallback<RefreshAction>()) else GlanceModifier,
                 style = TextStyle(fontSize = 11.sp, color = GlanceTheme.colors.onSurfaceVariant),
             )
         }

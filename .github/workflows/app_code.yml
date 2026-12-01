@@ -4,6 +4,10 @@ name: app_code
 on:
   push:
     paths: ["app_code/**", "board/**", "config/**", "scripts/build_board.py", "scripts/calendar_plan.py", ".github/workflows/app_code.yml"]
+    branches: ["**"]
+    # A tag like app-code-android-demo-v0.2.0 also publishes the demo APK as a pre-release.
+    # (Tag pushes run whatever the paths; branch pushes only when the paths above change.)
+    tags: ["app-code-android-demo-v*"]
   pull_request:
     paths: ["app_code/**", "board/**", "config/**", "scripts/build_board.py", "scripts/calendar_plan.py", ".github/workflows/app_code.yml"]
 
@@ -46,8 +50,18 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # only used to publish the demo pre-release on a demo tag
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app_code/package-lock.json
+      - name: Build the web app (bundled in the demo app)
+        working-directory: app_code
+        run: npm ci && npm run build
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -55,5 +69,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - name: Build the Android app (debug)
-        run: gradle -p app_code/android assembleDebug lintDebug
+      # The same debug key every run, so a newer demo installs over an older one.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: teamsheet-android-debug-keystore
+      - name: Build both Android apps (connected and demo, debug) and check them
+        run: gradle -p app_code/android assembleDebug lintConnectedDebug lintDemoDebug
+      - name: Name the demo APK
+        run: |
+          cp app_code/android/app/build/outputs/apk/demo/debug/app-demo-debug.apk team-sheet-demo.apk
+          sha256sum team-sheet-demo.apk | tee team-sheet-demo.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: team-sheet-demo-apk
+          path: |
+            team-sheet-demo.apk
+            team-sheet-demo.apk.sha256
+      - name: Publish the demo pre-release (demo tags only)
+        if: startsWith(github.ref, 'refs/tags/app-code-android-demo-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" team-sheet-demo.apk --prerelease \
+            --title "Team Sheet for Android (app_code) · demo ${GITHUB_REF_NAME#app-code-android-demo-v}" \
+            --notes-file app_code/android/DEMO_RELEASE.md

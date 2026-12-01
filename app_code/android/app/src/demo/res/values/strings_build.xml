@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Team Sheet Demo</string>
+    <string name="demo_missing">This build has no app inside. Build the web app first (cd app_code &amp;&amp; npm run build), then build the demo again.</string>
+</resources>

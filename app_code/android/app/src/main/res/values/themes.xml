@@ -9,4 +9,11 @@
     <style name="Theme.TeamSheet.Launcher" parent="android:Theme.Translucent.NoTitleBar">
         <item name="android:windowAnimationStyle">@null</item>
     </style>
+    <!-- The demo app: the bundled web app full screen. -->
+    <style name="Theme.TeamSheet.Demo" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/background</item>
+        <item name="android:statusBarColor">@color/background</item>
+        <item name="android:navigationBarColor">@color/background</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>

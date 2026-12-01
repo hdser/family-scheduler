@@ -49,7 +49,8 @@ function render() {
 
 /** Registers the service worker and offers "Reload" when a new version is waiting. */
 export function registerServiceWorker() {
-  if (!("serviceWorker" in navigator) || import.meta.env.DEV) return;
+  // Not in dev, and not in the demo Android app (its files are in the app already).
+  if (!("serviceWorker" in navigator) || import.meta.env.DEV || window.TeamSheetNative) return;
   navigator.serviceWorker.register("/sw.js").then((reg) => {
     const offer = (worker) => worker && navigator.serviceWorker.controller && set({ update: worker });
     offer(reg.waiting);

@@ -16,9 +16,13 @@ export const vapidKey = env.VITE_FIREBASE_VAPID_KEY || "";
 export const androidPackage = env.VITE_ANDROID_PACKAGE || "";
 export const functionsRegion = "europe-west1";
 
-/** "demo" runs the sample board in memory (no account, nothing saved); "firebase" is the real app. */
-export const mode = firebaseConfig && !new URLSearchParams(location.search).has("demo") ? "firebase" : "demo";
+/** The demo Android app (android/, "demo" build): the page is bundled in the app, which offers
+ *  `window.TeamSheetNative` (widget data, saved edits). */
+export const native = typeof window.TeamSheetNative === "object" && window.TeamSheetNative ? window.TeamSheetNative : null;
+
+/** "demo" runs the sample board (no account); "firebase" is the real app. */
+export const mode = firebaseConfig && !native && !new URLSearchParams(location.search).has("demo") ? "firebase" : "demo";
 
 /** True inside the installed app (home-screen web app or the Android wrapper). */
 export const installed =
-  matchMedia("(display-mode: standalone)").matches || document.referrer.startsWith("android-app://");
+  Boolean(native) || matchMedia("(display-mode: standalone)").matches || document.referrer.startsWith("android-app://");

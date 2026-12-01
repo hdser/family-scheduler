@@ -3,7 +3,7 @@
 // notifications, the account sheet).
 
 import "./app.css";
-import { mode } from "./config.js";
+import { mode, native } from "./config.js";
 import { registerServiceWorker, set as setBanner, startBanner } from "./banner.js";
 import { gateError, hideGate, showGate, showSignIn } from "./gate.js";
 import { makeClaude } from "./runtime/shim.js";
@@ -44,9 +44,11 @@ async function startDemo() {
   let house = demoHousehold;
   // Tests can try the sample board with another family (tests/e2e/families.spec.js).
   if (typeof window.__demoSetup === "function") ({ house, data } = window.__demoSetup({ house: structuredClone(house), data }));
-  const board = startBoard(makeClaude({ db: memoryDb(data), canWrite: true, sample: offlineSample(notify) }), house);
-  setBanner({ note: "Sample board · nothing is saved" });
-  afterBoard(board, { mode: "demo" });
+  // In the demo Android app, edits stay on the phone and the Today widget gets the agenda.
+  const db = memoryDb(data, native ? { persistKey: DEMO_KEY, onChange: (all) => feedWidget(house, all) } : {});
+  const board = startBoard(makeClaude({ db, canWrite: true, sample: offlineSample(notify) }), house);
+  setBanner({ note: native ? "Sample family · edits stay on this phone" : "Sample board · nothing is saved" });
+  afterBoard(board, { mode: "demo", native: Boolean(native), resetDemo: () => (localStorage.removeItem(DEMO_KEY), location.reload()) });
 }
 
 // An invitation link (/?invite=CODE) is kept through sign-in, which may leave the page.
@@ -66,6 +68,19 @@ function pendingInvite() {
   } catch {
     return code;
   }
+}
+
+const DEMO_KEY = "teamsheet-demo-v1";
+
+/** The demo app's widget reads what the page hands it (the connected app's widget asks the server). */
+async function feedWidget(house, all) {
+  if (!native?.saveAgenda) return;
+  const { widgetFeed } = await import("@teamsheet/shared/widget-feed");
+  const list = (col) => Object.entries(all[col] || {}).map(([id, v]) => ({ id, ...v }));
+  const feed = widgetFeed({ family: { name: house.name, timezone: house.timezone }, events: list("events"), routine: list("routine"), people: house.people || [] });
+  try {
+    native.saveAgenda(JSON.stringify(feed));
+  } catch {}
 }
 
 async function startFirebase() {

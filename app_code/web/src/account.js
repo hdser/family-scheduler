@@ -32,7 +32,9 @@ async function open(board, ctx) {
     parts.push(
       section(
         "Sample board",
-        "<p>This is a sample family's board. Try anything: changes stay until you reload, and nothing is sent anywhere.</p>" +
+        (ctx.native
+          ? "<p>This is a sample family's board. Try anything: your changes stay on this phone, and nothing is sent anywhere.</p><p><button type=\"button\" class=\"btn\" data-fts=\"reset-demo\">Start over with the sample family</button></p>"
+          : "<p>This is a sample family's board. Try anything: changes stay until you reload, and nothing is sent anywhere.</p>") +
           (firebaseConfig ? '<p><a class="btn primary" href="/">Sign in to start your own</a></p>' : ""),
       ),
     );
@@ -271,6 +273,8 @@ async function act(button, board, ctx) {
       board.closeDrawer();
     } else if (what === "sign-out") {
       await ctx.signOut();
+    } else if (what === "reset-demo") {
+      ctx.resetDemo();
     } else if (what === "rotate-inbox") {
       if (ctx.household.house.forwardAddress && button.dataset.confirm !== "1") {
         button.dataset.confirm = "1";

@@ -12,21 +12,19 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
-/** Fetches the agenda and redraws the widget. Runs every 30 minutes while a widget exists. */
+/**
+ * Every 30 minutes while a widget exists: gets the agenda (the connected app asks the server;
+ * the demo app's page hands it over itself) and redraws, so items that have ended drop off.
+ */
 class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        val store = AgendaStore(applicationContext)
-        val key = store.key ?: return Result.success()
         return try {
-            val json = withContext(Dispatchers.IO) { AgendaApi.agenda(key) }
-            store.save(json)
+            Flavor.fetch(applicationContext)
             TodayWidget().updateAll(applicationContext)
             Result.success()
-        } catch (e: AgendaApi.NotConnected) {
-            store.clear() // the key was revoked or the household removed: ask to connect again
+        } catch (e: NotConnected) {
+            AgendaStore(applicationContext).clear() // ask to connect again
             TodayWidget().updateAll(applicationContext)
             Result.success()
         } catch (e: Exception) {
@@ -35,15 +33,19 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
     }
 
     companion object {
-        private val online = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        private fun constraints() = if (Flavor.NEEDS_NETWORK) {
+            Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        } else {
+            Constraints.NONE
+        }
 
         fun schedule(context: Context) {
-            val request = PeriodicWorkRequestBuilder<RefreshWorker>(30, TimeUnit.MINUTES).setConstraints(online).build()
+            val request = PeriodicWorkRequestBuilder<RefreshWorker>(30, TimeUnit.MINUTES).setConstraints(constraints()).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork("agenda", ExistingPeriodicWorkPolicy.KEEP, request)
         }
 
         fun now(context: Context) {
-            val request = OneTimeWorkRequestBuilder<RefreshWorker>().setConstraints(online).build()
+            val request = OneTimeWorkRequestBuilder<RefreshWorker>().setConstraints(constraints()).build()
             WorkManager.getInstance(context).enqueueUniqueWork("agenda-now", ExistingWorkPolicy.REPLACE, request)
         }
 

@@ -11,7 +11,8 @@
     "./reminders": "./reminders.js",
     "./sample": "./sample.js",
     "./schemas": "./schemas.js",
-    "./time": "./time.js"
+    "./time": "./time.js",
+    "./widget-feed": "./widget-feed.js"
   },
   "scripts": {
     "test": "node --test \"test/*.test.js\""

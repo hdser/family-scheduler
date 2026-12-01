@@ -12,6 +12,18 @@ A thin package around the web app, plus a native widget:
   and keeps the last agenda for when the phone is offline. Tapping an item opens it in the
   app. Connecting it is described in `../docs/decisions.md`.
 
+## Two builds
+
+- **connected** (`app.familyteamsheet`): the real app described above, for Google Play.
+- **demo** (`app.familyteamsheet.demo`, "Team Sheet Demo"): the web app bundled inside the APK
+  with the fictional sample family; no account, no server, works in airplane mode, edits stay
+  on the phone. Sharing into the app and the Today widget work too (the page hands the widget
+  its agenda). Built from `../web/dist`, so build the web app first.
+
+GitHub Actions builds both on every push and keeps the demo APK as a download
+(**team-sheet-demo-apk** on the run's page). Pushing a tag like `app-code-android-demo-v0.2.0`
+also publishes it as a pre-release (`DEMO_RELEASE.md` is its description).
+
 ## Build
 
 Needs Android Studio (or JDK 17 with the Android SDK, platform 36).
@@ -20,7 +32,7 @@ Needs Android Studio (or JDK 17 with the Android SDK, platform 36).
    name if you want a different one (`teamsheet.applicationId`).
 2. Open this folder in Android Studio and let it sync. It creates the Gradle wrapper
    (`gradlew`); from a terminal with Gradle 8.14 installed, `gradle wrapper` does the same.
-3. Debug build: Run in Android Studio, or `./gradlew assembleDebug`.
+3. Debug builds: Run in Android Studio (pick the build variant), or `./gradlew assembleConnectedDebug` / `assembleDemoDebug`. The demo needs `npm run build` in `app_code/` first.
 4. Release bundle for Play: create an upload key (Build → Generate Signed Bundle), describe
    it in `keystore.properties` (not committed):
 
@@ -31,7 +43,7 @@ Needs Android Studio (or JDK 17 with the Android SDK, platform 36).
    keyPassword=…
    ```
 
-   then `./gradlew bundleRelease` and upload `app/build/outputs/bundle/release/app-release.aab`.
+   then `./gradlew bundleConnectedRelease` and upload `app/build/outputs/bundle/connectedRelease/app-connected-release.aab`.
 
 After the first upload, publish the Play app-signing key's fingerprint as
 `/.well-known/assetlinks.json` on the web app (`../docs/setup.md`, step 4). Until then the

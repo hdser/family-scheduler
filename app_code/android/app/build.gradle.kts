@@ -26,6 +26,18 @@ val assetStatements = """[{"relation":["delegate_permission/common.handle_all_ur
     """"target":{"namespace":"web","site":"$origin"}}]"""
 fun xmlString(s: String) = s.replace("\"", "\\\"")
 
+// The demo build bundles the web app; build it first (cd app_code && npm run build).
+val webDist = rootProject.file("../web/dist")
+val checkWebDist by tasks.registering {
+    val index = webDist.resolve("index.html")
+    doLast {
+        if (!index.exists()) throw GradleException("The demo app bundles the web app, but ${index.path} is missing. Run `npm run build` in app_code/ first.")
+    }
+}
+tasks.configureEach {
+    if (name.startsWith("mergeDemo") && name.endsWith("Assets")) dependsOn(checkWebDist)
+}
+
 android {
     namespace = "app.familyteamsheet"
     compileSdk = 36
@@ -55,6 +67,21 @@ android {
         }
     }
 
+    // Two builds of the same app:
+    //   connected  the real app: the hosted web app in Chrome, paired with a household
+    //   demo       the web app bundled inside (from ../web/dist), with the sample family;
+    //              works without an account or a connection. Package <applicationId>.demo.
+    flavorDimensions += "build"
+    productFlavors {
+        create("connected") { dimension = "build" }
+        create("demo") {
+            dimension = "build"
+            applicationIdSuffix = ".demo"
+            versionNameSuffix = "-demo"
+        }
+    }
+    sourceSets.getByName("demo").assets.srcDir(webDist)
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -80,8 +107,9 @@ kotlin {
 }
 
 dependencies {
-    implementation("com.google.androidbrowserhelper:androidbrowserhelper:2.8.0")
-    implementation("androidx.browser:browser:1.10.0")
+    "connectedImplementation"("com.google.androidbrowserhelper:androidbrowserhelper:2.8.0")
+    "connectedImplementation"("androidx.browser:browser:1.10.0")
+    "demoImplementation"("androidx.webkit:webkit:1.17.1")
     // 1.19 needs compileSdk 37 and Android Gradle plugin 9.1; stay on 1.18 with SDK 36.
     implementation("androidx.core:core-ktx:1.18.0")
     implementation("androidx.glance:glance-appwidget:1.1.1")
