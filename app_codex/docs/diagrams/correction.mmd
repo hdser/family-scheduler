@@ -1,0 +1,20 @@
+sequenceDiagram
+    participant Mail as Email Worker
+    participant In as Import Functions
+    participant AI as Anthropic
+    participant DB as Firestore
+    participant App as Family app
+    Mail->>In: Signed email and envelope recipient
+    In->>DB: Deduplicate and reserve monthly allowance
+    Note over In,DB: A new import job references temporary input in Cloud Storage
+    In->>AI: Extract facts from notice and household context
+    AI-->>In: Proposed meeting time and event details
+    alt Trusted newer correction with one safe match
+        In->>DB: Merge 08:15 into the existing event
+    else Ambiguous match or uncertain source date
+        In->>DB: Save proposal in review inbox
+        DB-->>App: Show current and proposed values
+        App->>In: Parent chooses the event and approves
+        In->>DB: Recheck fields and apply approved change
+    end
+    DB-->>App: Both parents see 08:15 and the existing Going choice

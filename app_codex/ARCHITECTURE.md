@@ -4,28 +4,9 @@ The **v0.3.0 Android demo is released**. It runs offline and saves the family sc
 
 ## How the pieces fit together
 
-```mermaid
-flowchart TB
-    subgraph Front["Frontend · same web screens and scheduling rules"]
-        Demo["Offline Android demo<br/>Bundled WebView"] -->|Reads and saves| Local[("Schedule on this phone")]
-        App["Connected frontend<br/>Browser, installed web app, or Android TWA"]
-    end
+![How the offline and connected apps store the schedule, process imports, and deliver updates](docs/diagrams/system.png)
 
-    Auth["Firebase Authentication"] -->|Signed-in identity| App
-    App -->|Edits with ID token| API["Cloud Functions API<br/>Membership, roles and field checks"]
-    API -->|Validated changes| DB[("Cloud Firestore<br/>Household schedule and review inbox")]
-    DB -->|Live updates| App
-
-    Mail["Forwarded email"] --> Relay["Cloudflare Email Worker"]
-    Relay -->|Signed delivery| Import["Import processor<br/>AI extraction and server matching"]
-    API -->|Shared text or images| Import
-    Import -->|Accepted edits or review items| DB
-
-    DB -->|Current schedule| Outputs["Cloud Functions<br/>Apply shared scheduling rules"]
-    Outputs -->|On widget refresh| Widget["Paired Android Today widget"]
-    Outputs -->|On calendar refresh| Feed["Private iCalendar feed"]
-    Outputs -->|When a reminder is due| Push["Firebase Cloud Messaging<br/>Web push to a registered device"]
-```
+[View full-size image](docs/diagrams/system.png) · [Mermaid source](docs/diagrams/system.mmd)
 
 **What parents see.** Today, Calendar and To-dos use one web interface. Sports, work, school and other activities are filters over the same household records. The browser and the connected Android package load that interface from Firebase Hosting. The Android package uses a Trusted Web Activity (TWA) and adds the native widget. The demo APK bundles its own copy of the interface and fictional data. [Web screens](web/screens.js) · [Android demo build](android/demo/bundle.mjs) · [Connected Android launcher](android/app/src/main/java/app/family/teamsheet/BoardActivity.kt)
 
@@ -37,28 +18,9 @@ flowchart TB
 
 ## A coach moves the cup meeting from 08:30 to 08:15
 
-```mermaid
-sequenceDiagram
-    participant Mail as Email Worker
-    participant In as Import Functions
-    participant AI as Anthropic
-    participant DB as Firestore
-    participant App as Family app
-    Mail->>In: Signed email and envelope recipient
-    In->>DB: Deduplicate and reserve monthly allowance
-    Note over In,DB: A new import job references temporary input in Cloud Storage
-    In->>AI: Extract facts from notice and household context
-    AI-->>In: Proposed meeting time and event details
-    alt Trusted newer correction with one safe match
-        In->>DB: Merge 08:15 into the existing event
-    else Ambiguous match or uncertain source date
-        In->>DB: Save proposal in review inbox
-        DB-->>App: Show current and proposed values
-        App->>In: Parent chooses the event and approves
-        In->>DB: Recheck fields and apply approved change
-    end
-    DB-->>App: Both parents see 08:15 and the existing Going choice
-```
+![How a coach’s corrected meeting time reaches the shared schedule through automatic matching or parent review](docs/diagrams/correction.png)
+
+[View full-size image](docs/diagrams/correction.png) · [Mermaid source](docs/diagrams/correction.mmd)
 
 The worker routes mail by its envelope recipient. The model proposes facts, and the server decides what can change. Automatic corrections require an authenticated, trusted sender, reliable source chronology, and a matching event that can safely be updated. A manually forwarded wrapper with an uncertain original date goes to review. Cancellations also require review. The import allowance is 40 unique inputs per household per month. Raw input is temporary. [Email relay](email-worker/index.js) · [Intake, extraction and review](functions/imports.js)
 

@@ -1,0 +1,20 @@
+flowchart TB
+    subgraph Front["Frontend · same web screens and scheduling rules"]
+        Demo["Offline Android demo<br/>Bundled WebView"] -->|Reads and saves| Local[("Schedule on this phone")]
+        App["Connected frontend<br/>Browser, installed web app, or Android TWA"]
+    end
+
+    Auth["Firebase Authentication"] -->|Signed-in identity| App
+    App -->|Edits with ID token| API["Cloud Functions API<br/>Membership, roles and field checks"]
+    API -->|Validated changes| DB[("Cloud Firestore<br/>Household schedule and review inbox")]
+    DB -->|Live updates| App
+
+    Mail["Forwarded email"] --> Relay["Cloudflare Email Worker"]
+    Relay -->|Signed delivery| Import["Import processor<br/>AI extraction and server matching"]
+    API -->|Shared text or images| Import
+    Import -->|Accepted edits or review items| DB
+
+    DB -->|Current schedule| Outputs["Cloud Functions<br/>Apply shared scheduling rules"]
+    Outputs -->|On widget refresh| Widget["Paired Android Today widget"]
+    Outputs -->|On calendar refresh| Feed["Private iCalendar feed"]
+    Outputs -->|When a reminder is due| Push["Firebase Cloud Messaging<br/>Web push to a registered device"]
