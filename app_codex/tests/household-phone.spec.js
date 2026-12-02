@@ -60,6 +60,41 @@ async function editVenue(page, venue) {
   await button(sheet, 'Save changes').click();
 }
 
+test('a connected household can keep a screenshot offline and review its import after reconnecting', async ({ page, context }) => {
+  test.skip(process.env.RUN_HOUSEHOLD_PHONE !== '1', 'Uses the local Firebase emulator suite.');
+  test.setTimeout(75_000);
+  expect(origin).toBe('http://127.0.0.1:15000');
+  const run = randomUUID();
+  await signUp(page, 'import-' + run + '@example.com');
+  await newHousehold(page, 'Screenshot family ' + run.slice(0, 6));
+  const sheet = dialog(page);
+  await page.locator('.bottom-nav [data-id="calendar"]').click();
+  await button(page, 'Calendar tools').click();
+  await button(sheet, 'Import an image').click();
+  await expect(sheet.getByLabel('Content', { exact: true })).toHaveCount(0);
+  const notice = 'Fixture: Winter Cup, 2026-12-17 at 09:00 at North Arena.';
+  await sheet.getByText('Paste a message', { exact: true }).click();
+  await sheet.getByLabel('Message', { exact: true }).fill(notice);
+  const image = await sheet.getByLabel('Message', { exact: true }).screenshot();
+  await sheet.getByLabel('Photos or screenshots').setInputFiles({
+    name: 'notice.png', mimeType: 'image/png', buffer: image,
+  });
+  await context.setOffline(true);
+  await button(sheet, 'Save draft on this device').click();
+  const draftURL = await sheet.getByRole('link', { name: 'Open saved draft' }).getAttribute('href');
+  await context.setOffline(false);
+  await page.goto(draftURL);
+  await expect(sheet.getByLabel('Message', { exact: true })).toHaveValue(notice);
+  const source = sheet.getByRole('img', { name: 'notice.png' });
+  await expect.poll(() => source.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  await button(sheet, 'Read and review').click();
+  await expect(sheet.locator('.review-item')).toContainText('Winter Cup', { timeout: 45_000 });
+  await button(sheet, 'Apply reviewed changes').click();
+  await expect(page.getByRole('status')).toContainText('Review saved');
+  await page.goto('/?calendar=day&date=2026-12-17');
+  await expect(page.locator('.planner-agenda')).toContainText('Winter Cup');
+});
+
 test('two phones share edits and keep an offline conflict until the caregiver resolves it before switching households', async ({ browser, page }) => {
   test.skip(process.env.RUN_HOUSEHOLD_PHONE !== '1', 'Uses the local Firebase emulator suite.');
   test.setTimeout(150_000);
@@ -119,11 +154,12 @@ test('two phones share edits and keep an offline conflict until the caregiver re
 
     await button(dialog(page), 'Close').click();
     await page.locator('#content button[data-action=add]').click();
-    await dialog(page).locator('[data-action=edit][data-value=events]').click();
+    await button(dialog(page), 'Enter details').click();
     const editor = dialog(page).locator('form[data-form=edit]');
     await editor.getByLabel('Event name').fill(title);
     await editor.getByLabel('Robin', { exact: true }).check();
     await editor.locator('[name=date]').fill(new Date().toISOString().slice(0, 10));
+    await editor.getByText('More details', { exact: true }).click();
     await editor.getByLabel('Place', { exact: true }).fill('South field');
     const write = page.waitForResponse((r) => /\/api\/households\/[^/]+\/records\/events\/[^/]+$/.test(r.url()) && r.request().method() === 'POST');
     await editor.locator('button[type=submit]').click();

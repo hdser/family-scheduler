@@ -1,6 +1,6 @@
 import { runtime } from './firebase-config.js';
 import { clearLocal, localGet, localSet, localDelete, saveDraft, listDrafts } from './local.js';
-import { readDemo, saveDemo, demoKey, demoImport, applyDemoReview } from './demo.js';
+import { readDemo, updateDemo, demoJSON, demoKey, demoImport, applyDemoReview } from './demo.js';
 import { editBase, reviewedEdit } from './edits.js';
 const collections = [
   'people',
@@ -113,20 +113,15 @@ async function setDemo() {
   await localSet('activeScope', scope);
   project();
 }
-async function mutateDemo(run) {
+async function mutateDemo(run, shareId) {
   const openedAt = epoch;
-  async function change() {
-    const data = await readDemo();
-    const result = await run(data);
-    await saveDemo(data);
-    if (openedAt !== epoch) return result;
-    remote = data;
-    state.household = data.household;
-    state.settings = data.settings;
-    project();
-    return result;
-  }
-  return navigator.locks ? navigator.locks.request('ts-demo-write', change) : change();
+  const { data, result } = await updateDemo(run, shareId);
+  if (openedAt !== epoch) return result;
+  remote = data;
+  state.household = data.household;
+  state.settings = data.settings;
+  project();
+  return result;
 }
 function errorNotice(e) {
   state.error = e.message || String(e);
@@ -432,8 +427,8 @@ async function action(name, p = {}) {
     );
   if (name === 'preferRoutine') return queue('routine', p.otherId, { yieldsTo: p.id });
   if (state.mode === 'demo')
-    return mutateDemo(async (data) => {
-      if (name === 'export') return data;
+    return mutateDemo((data) => {
+      if (name === 'export') return JSON.parse(demoJSON(data));
       if (name === 'submitImport') return demoImport(data, p);
       if (name === 'review') return applyDemoReview(data, p);
       if (name === 'preferences') {
@@ -596,7 +591,22 @@ export const store = {
   },
   action,
   patch: (c, id, fields, base) => queue(c, id, fields, false, base),
-  add: (c, f) => queue(c, idOf(), f, true),
+  async add(collection, fields, photos, shareId) {
+    const id = idOf();
+    if (!photos?.length) return queue(collection, id, fields, true);
+    writable();
+    if (state.mode !== 'demo' || !['events', 'timetable', 'routine', 'breaks', 'todos'].includes(collection))
+      throw Error('Photo attachments are available in the device demo.');
+    const openedAt = epoch;
+    // Detach picker-backed files from the temporary Android content permission.
+    const files = await Promise.all(photos.map(async (photo) =>
+      new File([await photo.arrayBuffer()], photo.name || 'Calendar photo', { type: photo.type })));
+    if (openedAt !== epoch) throw Error('The active household changed. Open the image again.');
+    return mutateDemo((data) => {
+      data[collection].push({ ...fields, id, localPhotos: files });
+      return { id };
+    }, shareId);
+  },
   async resolve(id, useMine) {
     const c = state.conflicts.find((x) => x.id === id);
     if (!c) return;

@@ -3,9 +3,10 @@ import { store } from './adapter.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
 import { calendarCategories, normalizeCalendarScopes } from './calendar.js';
-import { modalContent, submitFlow, editData, itemFor, feedTeamOptions } from './flows.js';
+import { modalContent, submitFlow, editData, changeEntryType, itemFor, feedTeamOptions } from './flows.js';
 import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
+import { clearImagePreviews, openImageEntry, selectImportImages, showImportImages, updateImportSubmit } from './image-import.js';
 import { H, icon, mark, btn, canEdit, personName, shortDate } from './ui.js';
 
 const app = document.querySelector('#app'),
@@ -99,12 +100,16 @@ function replaceRoute(m) {
   openedLink = url.search;
 }
 function open(m, replace = false, writeRoute = true) {
-  if (s.household && !canEdit(s) && ['edit', 'add', 'import'].includes(m.name)) {
+  if (s.household && !canEdit(s) && ['edit', 'add', 'calendar-entry', 'import'].includes(m.name)) {
     m = { name: 'unavailable', message: 'A caregiver with edit access can add or change household items.' };
   }
   if (!sheet.open) {
     focusReturn = document.activeElement;
     stack.length = 0;
+  }
+  if (!replace && stack.at(-1)?.name === 'calendar-entry') {
+    const form = sheet.querySelector('form[data-form="edit"]');
+    if (form) (stack.at(-1).entryDrafts ||= {})[form.dataset.collection] = editData(s, form, false);
   }
   if (replace) stack.pop();
   if (m.name === 'club-edit' && m.id) m.original = structuredClone(s.clubs.find((c) => c.id === m.id) || {});
@@ -121,6 +126,8 @@ function open(m, replace = false, writeRoute = true) {
   history[method]({ tsSession: sessionKey, depth }, '', destination);
   openedLink = destination.search;
   drawSheet(true);
+  if (m.name === 'import' && s.mode === 'demo' && m.draft?.files?.length)
+    openImageEntry(m, ui, sheet.querySelector('form'), open);
   if (m.name === 'inbox' && canEdit(s) && store.listDrafts) {
     const household = s.household.id;
     store
@@ -146,6 +153,7 @@ function back() {
   drawSheet(true);
 }
 function dismiss() {
+  clearImagePreviews(sheet);
   stack.length = 0;
   sheetVersion = '';
   if (sheet.open) sheet.close();
@@ -179,6 +187,7 @@ function drawSheet(force = false) {
       btn('Copy draft link', 'copy', { value: url.href }) +
       '</div>';
   } else [title, body] = modalContent(s, ui, m);
+  if (m.sourceImages?.length) body = '<div class="source-images" data-source-images></div>' + body;
   const markup =
     '<header class="sheet-head"><div class="title-line">' +
     (stack.length > 1 ? btn('', 'back', { cls: 'icon-button', glyph: 'left', title: 'Back' }) : '') +
@@ -190,6 +199,10 @@ function drawSheet(force = false) {
     body +
     '</div>';
   if (!force) {
+    if (m.name === 'import') {
+      const form = sheet.querySelector('form[data-form="import"]');
+      if (form && !busy) updateImportSubmit(form, m, s);
+    }
     if (sheetVersion === markup) return;
     if (
       sheet.querySelector('form') &&
@@ -199,7 +212,11 @@ function drawSheet(force = false) {
   }
   sheetVersion = markup;
   const pos = sheet.scrollTop;
+  clearImagePreviews(sheet);
   sheet.innerHTML = markup;
+  const saved = sheet.querySelector('[data-photo-record]');
+  const photoRecord = saved && s[saved.dataset.photoCollection].find((r) => r.id === saved.dataset.photoRecord);
+  showImportImages(sheet, photoRecord ? { sourceImages: photoRecord.localPhotos } : m, s);
   if (m.name === 'edit' && !m.formStart) {
     const form = sheet.querySelector('form[data-form="edit"]');
     if (form) m.formStart = editData(s, form, false);
@@ -753,9 +770,7 @@ async function handle(t) {
     return;
   }
   const shortcuts = {
-    'slot-add': 'timetable',
     'task-add': 'todos',
-    'break-add': 'breaks',
     'person-add': 'people',
   };
   if (shortcuts[a]) {
@@ -808,9 +823,30 @@ function currentSymbolSearch(target, page = 0) {
 }
 document.addEventListener('input', (e) => {
   if (e.target.name === 'symbolSearch') currentSymbolSearch(e.target);
+  if (e.target.name === 'text' && e.target.form?.dataset.form === 'import')
+    updateImportSubmit(e.target.form, stack.at(-1), s);
 });
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.name === 'files' && el.form?.dataset.form === 'import') {
+    const modal = stack.at(-1);
+    try {
+      selectImportImages(el, modal);
+      sheet.querySelector('.error-line').textContent = '';
+      if (s.mode === 'demo' && modal.pickedFiles.length) {
+        openImageEntry(modal, ui, el.form, open);
+        return;
+      }
+    } catch (error) { fail(error); }
+    showImportImages(sheet, modal, s);
+    return;
+  }
+  if (el.name === 'entryType' && stack.at(-1)?.name === 'calendar-entry') {
+    changeEntryType(s, ui, stack.at(-1), el.form);
+    drawSheet(true);
+    sheet.querySelector('[name="entryType"]')?.focus({ preventScroll: true });
+    return;
+  }
   if (el.form?.dataset.form === 'fixtures') {
     const modal = stack.at(-1);
     if (el.name === 'fixture') {

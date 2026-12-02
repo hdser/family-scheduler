@@ -1,5 +1,6 @@
 import { eventStates, stateChips } from './event-states.js';
 import { reviewedEdit } from './edits.js';
+import { imageImportView, submitImageImport } from './image-import.js';
 import {
   clubBadge,
   teamBadge,
@@ -21,7 +22,6 @@ import {
   field,
   textarea,
   selectField,
-  personOptions,
   options,
   submit,
   shortDate,
@@ -56,7 +56,9 @@ const linkTypes = {
   breaks: 'School holiday',
   todos: 'To-do',
 };
-const safeFormats = 'image/png,image/jpeg,image/webp';
+const calendarEntryActions =
+  rowButton('Enter details', '', 'calendar-entry', '', 'edit') +
+  rowButton('Import an image', '', 'import', '', 'upload');
 const nameOf = (r) => r?.title || r?.label || r?.name || '';
 export function itemFor(s, id, date) {
   const dated = id.match(/^[rsb]:.+:(\d{4}-\d{2}-\d{2})$/);
@@ -92,6 +94,11 @@ function personCheckboxes(s, assigned) {
     '<small>Leave empty for the whole household.</small></fieldset>'
   );
 }
+function savedPhotos(s, collection, row) {
+  if (s.mode !== 'demo' || !row.localPhotos?.length) return '';
+  return '<div class="source-images" data-source-images data-photo-collection="' + H(collection) +
+    '" data-photo-record="' + H(row.id) + '"></div>';
+}
 function eventDetail(s, id, date) {
   const r = itemFor(s, id, date);
   if (!r)
@@ -105,6 +112,7 @@ function eventDetail(s, id, date) {
     isEvent = r.collection === 'events';
   const time = r.allDay ? 'All day' : displayTime(r.start) + (r.end ? '–' + displayTime(r.end) : '');
   let b =
+    savedPhotos(s, r.collection, original) +
     '<div class="toolbar">' +
     clubBadge(s, r.club, 'large-crest') +
     chips(s, r) +
@@ -284,6 +292,8 @@ function eventDetail(s, id, date) {
         }) +
         '</div>',
     );
+  if (r.collection === 'breaks')
+    b += btn('View saved holidays', 'holidays', { cls: 'text-button' });
   return [r.title, b];
 }
 function taskDetail(s, id) {
@@ -291,7 +301,7 @@ function taskDetail(s, id) {
   if (!t) return ['To-do unavailable', empty('This to-do is unavailable')];
   return [
     t.title,
-    '<div class="toolbar">' +
+    savedPhotos(s, 'todos', t) + '<div class="toolbar">' +
       chips(s, t) +
       '</div>' +
       attrs([
@@ -322,9 +332,9 @@ function taskDetail(s, id) {
         : ''),
   ];
 }
-function editor(s, u, collection, id) {
+function editor(s, u, collection, id, entry = null) {
   const old = (s[collection] || []).find((x) => x.id === id),
-    r = old || {},
+    r = old || entry?.entryDrafts?.[collection] || {},
     date = u.date || todayOf(s),
     person = u.person === 'all' ? 'both' : u.person;
   const assigned =
@@ -339,26 +349,34 @@ function editor(s, u, collection, id) {
       breaks: 'school holiday',
       people: 'family member',
     }[collection];
+  const entryType = entry ? selectField('Entry type', 'entryType', options([
+    ['events', 'Event'],
+    ['timetable', 'Lesson or shift'],
+    ['routine', 'Weekly practice'],
+    ['breaks', 'School holiday'],
+    ['todos', 'To-do'],
+  ], collection)) : '';
   let b = '';
   if (collection === 'events') {
     b =
       field('Event name', 'title', { value: r.title, required: true }) +
-      personCheckboxes(s, assigned) +
-      clubField(s, r.club) +
       grid(
         field('Date', 'date', { type: 'date', value: r.start?.slice(0, 10) || date, required: true }),
-        field('Last date', 'endDate', { type: 'date', value: r.end?.slice(0, 10) || '' }),
-      ) +
-      grid(
         field('Start time', 'startTime', { type: 'time', value: hm(r.start) }),
+      ) +
+      personCheckboxes(s, assigned) +
+      entryType;
+    const details =
+      field('Place', 'place', { value: r.place }) +
+      grid(
+        field('Last date', 'endDate', { type: 'date', value: r.end?.slice(0, 10) || '' }),
         field('End time', 'endTime', { type: 'time', value: hm(r.end) }),
       ) +
       field('Meet time', 'meet', { type: 'time', value: r.meet }) +
-      field('Place', 'place', { value: r.place }) +
       textarea('What to bring or know', 'notes', r.notes) +
       grid(
         selectField(
-          'Type',
+          entry ? 'Category' : 'Type',
           'kind',
           options(
             [
@@ -374,7 +392,7 @@ function editor(s, u, collection, id) {
               'social',
               'change',
               'other',
-            ].map((x) => [x, x]),
+            ].map((x) => [x, x[0].toUpperCase() + x.slice(1)]),
             r.kind || 'other',
           ),
         ),
@@ -395,15 +413,20 @@ function editor(s, u, collection, id) {
         field('Reply by', 'rsvpBy', { type: 'date', value: r.rsvpBy?.slice(0, 10) }),
         field('Reply time', 'rsvpTime', { type: 'time', value: hm(r.rsvpBy) }),
       ) +
+      clubField(s, r.club) +
       field('Team', 'team', { value: r.team }) +
       field('Club reply link', 'rsvpUrl', { type: 'url', value: r.rsvpUrl }) +
       field('More information link', 'infoUrl', { type: 'url', value: r.infoUrl }) +
       '<label class="check-row"><input type="checkbox" name="optional" ' +
       (r.optional ? 'checked' : '') +
       '>Optional activity</label>';
+    b += entry
+      ? '<details class="entry-details"><summary>More details</summary><div class="entry-fields">' + details + '</div></details>'
+      : details;
   } else if (collection === 'todos') {
     b =
       field('To-do', 'title', { value: r.title, required: true }) +
+      entryType +
       personCheckboxes(s, assigned) +
       grid(
         field('Due date', 'date', { type: 'date', value: r.due?.slice(0, 10) }),
@@ -441,12 +464,15 @@ function editor(s, u, collection, id) {
   } else if (collection === 'breaks') {
     b =
       field('Holiday name', 'label', { value: r.label, required: true }) +
+      entryType +
       grid(
         field('From', 'from', { type: 'date', value: r.from || date, required: true }),
         field('Through', 'to', { type: 'date', value: r.to || date, required: true }),
       ) +
       personCheckboxes(s, r.who || assigned) +
       textarea('Notes', 'note', r.note);
+    if (entry && s.breaks?.length)
+      b += btn('View saved holidays', 'holidays', { cls: 'text-button' });
   } else {
     const routine = collection === 'routine';
     const onlyCategory = u.calendarScopes?.length === 1 ? u.calendarScopes[0] : '';
@@ -454,7 +480,7 @@ function editor(s, u, collection, id) {
     const defaultPerson = u.person !== 'all'
       ? u.person
       : s.people.find((p) => slotKind === 'work' ? ['adult', 'caregiver'].includes(p.kind) : ['kid', 'child'].includes(p.kind))?.id;
-    b = field(routine ? 'Practice name' : 'Slot name', 'label', { value: r.label, required: true });
+    b = field(routine ? 'Practice name' : 'Slot name', 'label', { value: r.label, required: true }) + entryType;
     b += routine
       ? personCheckboxes(s, assigned) + clubField(s, r.club)
       : selectField(
@@ -518,7 +544,7 @@ function editor(s, u, collection, id) {
       textarea('Notes', 'note', r.note);
   }
   return [
-    title,
+    entry ? 'Enter details' : title,
     '<form data-form="edit" data-id="' +
       H(id) +
       '" data-collection="' +
@@ -532,6 +558,59 @@ function editor(s, u, collection, id) {
       ) +
       '</form>',
   ];
+}
+export function changeEntryType(s, u, m, form) {
+  const next = form.elements.entryType.value;
+  const drafts = m.entryDrafts ||= {};
+  const current = editData(s, form, false);
+  drafts[form.dataset.collection] = current;
+  const values = new FormData(form);
+  const shared = m.entryValues ||= {};
+  // A holiday has dates but no clock times. Retain the last values for fields
+  // the current form cannot express when moving between entry types.
+  shared.start = values.get('startTime') ?? values.get('start') ?? values.get('dueTime') ?? shared.start ?? '';
+  shared.end = values.get('endTime') ?? values.get('end') ?? shared.end ?? '';
+  shared.until = values.get('endDate') ?? values.get('to') ?? shared.until ?? '';
+  shared.place = current.place ?? shared.place;
+  shared.club = current.club ?? shared.club;
+  const date = current.day ? shared.date : values.get('from') ?? values.get('date');
+  shared.date = date || shared.date || u.date || todayOf(s);
+  const weekday = new Date(shared.date + 'T12:00Z').getUTCDay() || 7;
+  if (current.day) shared.date = addDays(shared.date, (current.day - weekday + 7) % 7);
+  const person = form.elements.person;
+  if (!person) shared.people = current.personIds || current.who || [];
+  else if (!shared.people || person.value !== person.querySelector('option[selected]')?.value)
+    shared.people = [person.value];
+  const people = shared.people;
+  const title = current.title ?? current.label;
+  const note = current.notes ?? current.detail ?? current.note ?? '';
+  const at = (day, time) => time ? day + 'T' + time : day;
+  const { start, end, place, club } = shared;
+  const until = shared.until && shared.until >= shared.date ? shared.until : shared.date;
+  const target = drafts[next] ||= {};
+  switch (next) {
+    case 'events':
+      Object.assign(target, {
+        title, personIds: people, place, club, notes: note,
+        start: at(shared.date, start),
+        end: end || until !== shared.date ? at(until, end) : null,
+      });
+      break;
+    case 'todos':
+      Object.assign(target, { title, personIds: people, detail: note, due: at(shared.date, start) });
+      break;
+    case 'breaks':
+      Object.assign(target, { label: title, who: people, from: shared.date, to: until, note });
+      break;
+    case 'timetable':
+      Object.assign(target, { label: title, person: people[0] || target.person, date: shared.date, start, end, place, note });
+      if (target.day) target.day = current.day || weekday;
+      break;
+    case 'routine':
+      Object.assign(target, { label: title, personIds: people, club, place, note, start, end, day: current.day || weekday });
+      break;
+  }
+  m.value = next;
 }
 export function editData(s, form, validating = true) {
   const f = new FormData(form),
@@ -596,50 +675,6 @@ export function editData(s, form, validating = true) {
     date: repeating ? null : v('date'),
     day: repeating ? Number(v('day')) : null,
   };
-}
-function importView(s, u, m) {
-  const kind = m.value || m.draft?.kind || 'event';
-  const shared = m.draft;
-  const hint =
-    s.mode === 'demo'
-      ? 'In the demo, try “Autumn Cup meet 08:15”.'
-      : 'Paste a club notice, invitation or roster…';
-  return [
-    'Import into the schedule',
-    '<form data-form="import"><p class="hint">Paste a message or add up to four JPEG, PNG or WebP images, up to 6 MB combined. Review the proposed changes before saving.</p>' +
-      (s.mode === 'firebase'
-        ? '<p class="hint">The import service sends your submission and relevant household context to Anthropic to extract schedule details. ' +
-          privacyLink +
-          '</p>'
-        : '') +
-      selectField(
-        'Content',
-        'kind',
-        options(
-          [
-            ['event', 'Event or message'],
-            ['school', 'School timetable'],
-            ['work', 'Work roster'],
-          ],
-          kind,
-        ),
-      ) +
-      selectField(
-        'Person',
-        'personId',
-        personOptions(s, shared?.personId || (u.person === 'all' ? 'both' : u.person)),
-      ) +
-      textarea('Message', 'text', shared?.text || '', hint) +
-      field('Photos or screenshots', 'files', {
-        type: 'file',
-        attrs: 'multiple accept="' + safeFormats + '"',
-      }) +
-      (shared?.files?.length
-        ? '<p class="hint">' + shared.files.map((f) => H(f.name)).join(', ') + '</p>'
-        : '') +
-      save(s.online === false ? 'Save draft on this device' : 'Read and review') +
-      '</form>',
-  ];
 }
 function inbox(s, group = 'review', drafts = []) {
   const rows = s.inbox || [];
@@ -1313,20 +1348,12 @@ export function modalContent(s, u, m) {
       return taskDetail(s, m.id);
     case 'edit':
       return editor(s, u, m.value, m.id);
+    case 'calendar-entry':
+      return editor(s, u, m.value || 'events', '', m);
     case 'add':
-      return [
-        'Add to the schedule',
-        rowButton('Event', 'Match, party or appointment', 'edit', '', 'calendar', 'events') +
-          rowButton('To-do', 'Reply, sign-up or payment', 'edit', '', 'tasks', 'todos') +
-          rowButton('Weekly practice', 'Repeating sports session', 'edit', '', 'repeat', 'routine') +
-          rowButton('School or work slot', 'Lesson, bus or shift', 'edit', '', 'timetable', 'timetable') +
-          rowButton('Import a message', 'Paste text or choose a screenshot', 'import', '', 'upload') +
-          (isOwner(s)
-            ? rowButton('Family member', 'Add a child or adult to your schedule', 'people', '', 'users')
-            : ''),
-      ];
+      return ['Add to the schedule', calendarEntryActions];
     case 'import':
-      return importView(s, u, m);
+      return imageImportView(s, u, m);
     case 'inbox':
       return inbox(s, m.value, m.localDrafts);
     case 'review':
@@ -1420,16 +1447,7 @@ export function modalContent(s, u, m) {
             'Show on calendar',
             '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' + choices + '</div>',
           ) +
-          section(
-            'Timetables',
-            (canEdit(s)
-              ? rowButton('Add a timetable slot', 'A lesson, shift or other entry', 'slot-add', '', 'plus') +
-                rowButton('Import a school timetable', 'Review a photo or pasted schedule', 'import', '', 'upload', 'school') +
-                rowButton('Import a work roster', 'Review dated shifts or weekly hours', 'import', '', 'upload', 'work') +
-                rowButton('Add a school holiday', 'Choose dates and people', 'break-add', '', 'plus')
-              : '') +
-              rowButton('School holidays', 'View breaks and holiday dates', 'holidays', '', 'calendar'),
-          ),
+          (canEdit(s) ? section('Add to calendar', calendarEntryActions) : ''),
       ];
     }
     case 'holidays':
@@ -1505,14 +1523,6 @@ export function modalContent(s, u, m) {
       return ['Team Sheet', empty('Unavailable')];
   }
 }
-function fileData(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve({ mediaType: file.type, data: String(reader.result).split(',')[1] });
-    reader.onerror = () => reject(Error('Could not read the file.'));
-    reader.readAsDataURL(file);
-  });
-}
 export async function submitFlow({ store, s, u, m, open, back, close, notify }, form) {
   const type = form.dataset.form,
     f = new FormData(form),
@@ -1561,7 +1571,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
       }
       if (Object.keys(changed).length) await store.patch(collection, id, changed, base);
     } else {
-      const result = await store.add(collection, fields);
+      const result = await store.add(collection, fields, m.sourceImages, m.shareId);
       recordId = result.id;
     }
     if (['events', 'routine', 'timetable', 'breaks'].includes(collection)) {
@@ -1592,33 +1602,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     notify('Saved to the schedule.');
     return;
   }
-  if (type === 'import') {
-    const files = [...(m.draft?.files || []), ...Array.from(form.elements.files.files || [])],
-      text = v('text');
-    if (!text && !files.length) throw Error('Paste a message or choose at least one image.');
-    if (
-      files.length > 4 ||
-      files.some((file) => !safeFormats.split(',').includes(file.type)) ||
-      files.reduce((sum, file) => sum + file.size, 0) > 6 * 1024 * 1024
-    )
-      throw Error('Choose up to four JPEG, PNG or WebP images, up to 6 MB in total.');
-    if (s.online === false) {
-      const draftId = await store.enqueueDraft({ text, files, kind: v('kind'), personId: v('personId') });
-      if (m.shareId) await store.removeDraft(m.shareId);
-      open({ name: 'saved-draft', id: draftId });
-      return;
-    }
-    const result = await act('submitImport', {
-      text,
-      images: await Promise.all(files.map(fileData)),
-      kind: v('kind'),
-      personId: v('personId') === 'both' ? null : v('personId'),
-    });
-    if (m.shareId) await store.removeDraft(m.shareId);
-    open({ name: 'review', id: result.id || result.inboxId });
-    notify('Import sent for review.');
-    return;
-  }
+  if (type === 'import') return submitImageImport({ store, s, u, m, open, notify }, form);
   if (type === 'review') {
     const q = s.inbox.find((x) => x.id === form.dataset.id),
       rows = q.candidates || q.items || q.drafts || [];

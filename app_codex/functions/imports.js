@@ -54,13 +54,9 @@ export function importContent(body, forwarded = false) {
     return { mediaType, data: file.data };
   });
   requireThat(text || attachments.length, 400, 'Provide a message, screenshot or PDF.');
-  const hint =
-    body.kind || body.personId
-      ? {
-          kind: ['school', 'work', 'event'].includes(body.kind) ? body.kind : 'event',
-          personId: body.personId ? id(body.personId) : null,
-        }
-      : null;
+  const kind = ['school', 'work', 'event'].includes(body.kind) ? body.kind : null;
+  const personId = body.personId ? id(body.personId) : null;
+  const hint = kind || personId ? { ...(kind ? { kind } : {}), personId } : null;
   return { text, images: attachments, ...(hint ? { hint } : {}) };
 }
 export async function intake(

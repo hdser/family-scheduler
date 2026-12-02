@@ -97,7 +97,14 @@ test(
       (await api(prefix + 'board', second.token)).events.find((x) => x.id === 'cup').attendBy.kid,
       'going',
     );
-    const input = { text: 'Fixture: Autumn Cup, 2026-10-17 at 09:00, meet 08:30 at North Arena.' };
+    const input = {
+      text: 'Fixture: Autumn Cup, 2026-10-17 at 09:00, meet 08:30 at North Arena.',
+      images: [{ mediaType: 'image/png', data: fictionalSymbols.l[0][2].split(',')[1] }],
+      personId: 'kid',
+    };
+    const { importContent } = await import('../functions/imports.js');
+    assert.deepEqual(importContent(input).hint, { personId: 'kid' });
+    assert.equal(importContent({ ...input, kind: 'work' }).hint.kind, 'work');
     const created = await api(prefix + 'imports', second.token, input, 202);
     const duplicate = await api(prefix + 'imports', parent.token, input, 202);
     assert.equal(created.id, duplicate.id);

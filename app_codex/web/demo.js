@@ -1,5 +1,5 @@
 import fixture from '../tests/fixtures/autumn-cup.json' with { type: 'json' };
-import { localGet, localSet } from './local.js';
+import { localGet, updateLocal } from './local.js';
 const key = 'teamsheet-demo-v1';
 export function example() {
   const people = [
@@ -22,9 +22,7 @@ export function example() {
     settings: { sources: [], used: 0, limit: 40 },
   };
 }
-export async function readDemo() {
-  const saved = await localGet(key);
-  if (saved) return saved;
+function initialDemo() {
   // Earlier browser previews kept the entire schedule in localStorage.
   try {
     return JSON.parse(localStorage.getItem(key)) || example();
@@ -32,17 +30,27 @@ export async function readDemo() {
     return example();
   }
 }
-export async function saveDemo(data) {
-  // WebView can buffer localStorage writes beyond a force-stop. Commit before the UI confirms an edit.
-  await localSet(key, data);
+export async function readDemo() {
+  return (await localGet(key)) || initialDemo();
+}
+export function demoJSON(data) {
+  // The files belong only to the local record. Exports and the legacy JSON mirror carry schedule data.
+  return JSON.stringify(data, (name, value) => name === 'localPhotos' ? undefined : value);
+}
+export async function updateDemo(change, shareId) {
+  const outcome = await updateLocal(key, (saved) => {
+    const data = saved || initialDemo();
+    return { data, result: change(data) };
+  }, shareId ? 'draft:' + shareId : null);
   try {
-    localStorage.setItem(key, JSON.stringify(data));
+    localStorage.setItem(key, demoJSON(outcome.data));
   } catch {
     // The durable copy is available even when the cross-tab notification exceeds the storage quota.
   }
+  return outcome;
 }
 export const demoKey = key;
-export async function demoImport(data, p) {
+export function demoImport(data, p) {
   const text = (p.text || '').trim();
   if (p.images?.length || !text)
     throw Error(

@@ -4,16 +4,17 @@ A private shared household agenda with an Android home-screen widget. The same i
 
 ## Try the app
 
-On Android 8 or later, download the APK, tap **Install** or **Update**, then open **Family Team Sheet Demo**. The demo opens offline with the fictional Autumn Cup schedule and saves edits on that phone. Android may ask you to allow the browser or file manager to install the APK. To build the demo locally, run `npm run android:demo` and look in `build/artifacts/`. [Download the Android phone demo](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.2/family-team-sheet-demo.apk)
+On Android 8 or later, download the APK, tap **Install** or **Update**, then open **Family Team Sheet Demo**. The demo opens offline with the fictional Autumn Cup schedule and saves edits on that phone. Android may ask you to allow the browser or file manager to install the APK. To build the demo locally, run `npm run android:demo` and look in `build/artifacts/`. [Download the Android phone demo](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.3/family-team-sheet-demo.apk)
 
-- **Add a family member.** Open **Add → Family member → Add family member**. Choose Child or Adult and a color. To give someone access on a second phone, a connected household owner opens **Settings → Family members → Invite an adult** and shares the invitation link.
+- **Add to the calendar.** Tap **+** and choose **Enter details** or **Import an image**. Enter a name and date for an ordinary event. Change **Entry type** for a lesson, shift, weekly practice, holiday or to-do. In the offline demo, select a photo and tap **Add event** to save it on that date. You can change the suggested name or add a time. Open the saved entry to see the image again. A connected household can extract entries from an image and review them before saving.
+- **Add a family member.** Open **Settings → Family members → Add family member**. Choose Child or Adult and a color. To give someone access on a second phone, a connected household owner opens **Settings → Family members → Invite an adult** and shares the invitation link.
 - **Manage club symbols.** Open **Settings → Club directory**. Add a club or choose an existing one to upload a crest or pick one from the symbol library. Owners can import the original board’s `logos.json`. Search by name or sport, save a single image, or use **Export all icons (.zip)** for every image and its manifest. **Export logos.json** creates a pack that another phone can import. In a connected household, assigned crests sync with the club. The complete imported library stays on the importing device. The demo includes six fictional symbols.
-- **Review and export possible events.** Open the **Calendar tools** icon beside the Calendar heading and choose **Possible events**. Select the dates you want in one `.ics` file. Open **Details → Confirm in household schedule** when an event becomes a commitment. Its link and attendance choices carry over. To add a tentative school trip, family outing, or game, choose **Add → Event** and set its status to **Possible**.
+- **Review and export possible events.** Open the **Calendar tools** icon beside the Calendar heading and choose **Possible events**. Select the dates you want in one `.ics` file. Open **Details → Confirm in household schedule** when an event becomes a commitment. Its link and attendance choices carry over. To add a tentative school trip, family outing, or game, choose **+ → Enter details**, then set its status to **Possible** under **More details**.
 - **Subscribe to updates.** In a connected household, open **Settings → Calendar subscriptions** and choose **Possible events** to follow tentative dates through confirmation, time changes and cancellation. Choose **Club and team matches** for a sports fixture list. Add the private link to your calendar app to receive changes on its next refresh. A downloaded `.ics` file is a snapshot.
 
 On this Mac, double-click **Open Family Team Sheet.command** in Finder. It opens Today in your browser and starts the preview if needed. If it starts a server, keep its Terminal window open while you use the app. Double-click the launcher again after a restart.
 
-The **+** button sits in the lower-right corner on phones. In **Calendar tools**, **Sports** includes weekly practices. Select **Work** alongside it to see shifts on the same calendar, or choose **All** to show every category. Your selection carries across Day, Week and Month. Tap a time slot for details or return to **Calendar tools** to manage timetables. [Day preview](http://127.0.0.1:4173/?calendar=day) · [Week preview](http://127.0.0.1:4173/?calendar=week)
+The **+** button sits in the lower-right corner on phones. In **Calendar tools**, **Sports** includes weekly practices. Select **Work** alongside it to see shifts on the same calendar, or choose **All** to show every category. Your selection carries across Day, Week and Month. Tap a time slot to view or edit it. [Day preview](http://127.0.0.1:4173/?calendar=day) · [Week preview](http://127.0.0.1:4173/?calendar=week)
 
 From this directory, use Node 22 and npm.
 
@@ -35,7 +36,7 @@ Install from Chrome’s menu. Android treats device localhost as a secure contex
 
 ## Install the Android test APK
 
-For the updated offline demo, run `npm run android:demo` and install `build/artifacts/family-team-sheet-demo.apk`. This builds v0.3.2-demo.
+For the updated offline demo, run `npm run android:demo` and install `build/artifacts/family-team-sheet-demo.apk`. This builds v0.3.3-demo.
 
 The local Android test package opens the live Firebase emulator app and can pair the native widget. It uses USB forwarding to this computer. Build it again with `npm run android:local` when needed. For the standard Play build, use the HTTPS deployment instructions below.
 
