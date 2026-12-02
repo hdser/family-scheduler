@@ -19,7 +19,7 @@ scheduled tasks in `../tasks/`) is untouched and keeps running until the cut-ove
 | `android/` | The Android app: the web app full screen (Trusted Web Activity), "Share → Team Sheet", notifications, and the Today widget. See `android/README.md`. |
 | `firestore.rules` | Who can read and change what. Households are private to their members. |
 | `tests/` | Security-rules tests. |
-| `docs/` | Decisions and the household data model. |
+| `docs/` | How it works (`architecture.md`, diagrams), decisions, and the household data model. |
 
 ## Run it
 
