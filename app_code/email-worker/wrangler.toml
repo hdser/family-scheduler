@@ -1,0 +1,9 @@
+# Cloudflare Email Worker for Team Sheet (see README.md).
+name = "teamsheet-email"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+# Where the app's intake lives: your Firebase Hosting domain + /api/intake.
+INTAKE_URL = "https://your-project-id.web.app/api/intake"
+# INTAKE_SECRET is a secret:  npx wrangler secret put INTAKE_SECRET

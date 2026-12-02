@@ -1,0 +1,66 @@
+rules_version = '2';
+
+// Every household lives under families/{fid}. Only its members can read it;
+// owners and adults can change the board; viewers can only read.
+// Server-only collections (invites, widget codes and tokens, usage, reminders)
+// are written by Cloud Functions through the Admin SDK, which bypasses these rules.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+    function memberPath(fid) {
+      return /databases/$(database)/documents/families/$(fid)/members/$(request.auth.uid);
+    }
+    function isMember(fid) {
+      return signedIn() && exists(memberPath(fid));
+    }
+    function canWrite(fid) {
+      return isMember(fid) && get(memberPath(fid)).data.role in ['owner', 'adult'];
+    }
+
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+      match /devices/{deviceId} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
+    }
+
+    match /families/{fid} {
+      allow read: if isMember(fid);
+      // Anyone signed in can start a household they own.
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid;
+      allow update: if canWrite(fid)
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+      allow delete: if false; // household deletion runs server-side
+
+      match /members/{uid} {
+        allow read: if isMember(fid);
+        // The owner adds themself in the same batch that creates the household.
+        // Everyone else joins through an invitation, handled by a function.
+        allow create: if signedIn()
+          && uid == request.auth.uid
+          && request.resource.data.role == 'owner'
+          && getAfter(/databases/$(database)/documents/families/$(fid)).data.ownerUid == request.auth.uid;
+        allow update, delete: if false;
+      }
+
+      match /people/{pid} {
+        allow read: if isMember(fid);
+        allow write: if canWrite(fid);
+      }
+
+      // The board's own collections (shapes in ../docs/data-model.md).
+      match /{col}/{id} {
+        allow read: if isMember(fid)
+          && col in ['events', 'todos', 'routine', 'clubs', 'timetable', 'breaks', 'meta', 'review', 'feeds'];
+        allow write: if canWrite(fid)
+          && col in ['events', 'todos', 'routine', 'clubs', 'timetable', 'breaks'];
+      }
+    }
+
+    // Anything not matched above is closed.
+  }
+}

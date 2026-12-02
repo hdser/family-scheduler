@@ -1,0 +1,21 @@
+{
+  "name": "@teamsheet/functions",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "description": "Server side of Team Sheet: widget pairing and feed, notifications, reading messages with Claude.",
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "copy-shared": "node scripts/copy-shared.mjs",
+    "pretest": "npm run copy-shared",
+    "test": "node --test --test-concurrency=1 \"test/*.test.js\""
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "firebase-admin": "^14.5.1",
+    "firebase-functions": "^7.4.0",
+    "postal-mime": "^4.2.1"
+  }
+}

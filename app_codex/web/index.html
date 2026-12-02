@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f7f8fa" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e1117" media="(prefers-color-scheme: dark)" />
+    <meta
+      name="description"
+      content="Your household schedule, school and work timetables, and shared to-dos."
+    />
+    <title>Family Team Sheet</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to schedule</a>
+    <div id="app">
+      <main class="boot" id="content">
+        <span class="brand-mark" aria-hidden="true">F</span>
+        <h1>Family Team Sheet</h1>
+        <p>Opening your schedule…</p>
+      </main>
+    </div>
+    <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <noscript>Turn on JavaScript to open the family schedule.</noscript>
+  </body>
+</html>

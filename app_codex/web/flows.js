@@ -1,0 +1,1713 @@
+import { eventStates, stateChips } from './event-states.js';
+import {
+  clubBadge,
+  teamBadge,
+  clubField,
+  clubDirectory,
+  clubDetail,
+  clubEdit,
+  symbolLibrary,
+  symbolDetail,
+  symbolForm,
+  symbolSubmit,
+} from './club-symbols.js';
+import {
+  H,
+  icon,
+  btn,
+  external,
+  mapLink,
+  field,
+  textarea,
+  selectField,
+  personOptions,
+  options,
+  submit,
+  shortDate,
+  hm,
+  displayTime,
+  displayDateTime,
+  otherZone,
+  privacyLink,
+  personName,
+  who,
+  chips,
+  ids,
+  canEdit,
+  isOwner,
+  rowButton,
+  section,
+  empty,
+  itemKey,
+} from './ui.js';
+import { todayOf, entries, changeLabel, verificationControls } from './screens.js';
+import { calendarCategory } from './calendar.js';
+import { addDays, possibleMatch } from '../shared/schedule.js';
+import { exportFixtures, fixturePicker, personalCalendarActions } from './match-calendars.js';
+
+const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const grid = (a, b) => '<div class="form-grid">' + a + b + '</div>';
+const save = (label) => '<div class="form-footer">' + submit(label) + '</div>';
+const linkTypes = {
+  events: 'Event',
+  routine: 'Weekly practice',
+  timetable: 'Timetable slot',
+  breaks: 'School holiday',
+  todos: 'To-do',
+};
+const safeFormats = 'image/png,image/jpeg,image/webp';
+const nameOf = (r) => r?.title || r?.label || r?.name || '';
+export function itemFor(s, id, date) {
+  const dated = id.match(/^[rsb]:.+:(\d{4}-\d{2}-\d{2})$/);
+  const ev = s.events.find((e) => e.id === id);
+  const d = dated?.[1] || ev?.start?.slice(0, 10) || date || todayOf(s);
+  return entries(s, d, d).find((r) => itemKey(r) === id || r.id === id);
+}
+function attrs(values) {
+  return (
+    '<dl>' +
+    values
+      .filter(([, v]) => v)
+      .map(([k, v]) => '<dt>' + H(k) + '</dt><dd>' + H(v) + '</dd>')
+      .join('') +
+    '</dl>'
+  );
+}
+function personCheckboxes(s, assigned) {
+  return (
+    '<fieldset class="people-field"><legend>Who</legend>' +
+    (s.people || [])
+      .map(
+        (p) =>
+          '<label class="check-row"><input type="checkbox" name="personIds" value="' +
+          H(p.id) +
+          '"' +
+          (assigned.includes(p.id) ? ' checked' : '') +
+          '>' +
+          H(p.name) +
+          '</label>',
+      )
+      .join('') +
+    '<small>Leave empty for the whole household.</small></fieldset>'
+  );
+}
+function eventDetail(s, id, date) {
+  const r = itemFor(s, id, date);
+  if (!r)
+    return [
+      'Item unavailable',
+      empty('This item is unavailable', 'It may have been removed or belong to another household.'),
+    ];
+  const original = s[r.collection]?.find((x) => x.id === r.id) || r;
+  const can = canEdit(s),
+    isRoutine = r.collection === 'routine',
+    isEvent = r.collection === 'events';
+  const time = r.allDay ? 'All day' : displayTime(r.start) + (r.end ? '–' + displayTime(r.end) : '');
+  let b =
+    '<div class="toolbar">' +
+    clubBadge(s, r.club, 'large-crest') +
+    chips(s, r) +
+    '</div>' +
+    stateChips(eventStates(s, r), 'detail-states') +
+    attrs([
+      ['Date', shortDate(r.date)],
+      ['Meet', displayTime(r.meet)],
+      ['Time', time],
+      ['Time zone', otherZone(s.household.timezone)],
+      ['Place', r.place],
+      ['Notes', r.notes],
+      ['Changed', changeLabel(r)],
+      ['Reason', r.reason || r.cancelReason],
+      ['Reply by', displayDateTime(r.rsvpBy)],
+    ]);
+  b +=
+    '<div class="actions">' +
+    external('Directions', mapLink(r.place), 'location') +
+    external('Answer the club', r.rsvpUrl) +
+    external(r.infoLabel || 'More info', r.infoUrl) +
+    external('Open email', r.sourceUrl, 'mail') +
+    '</div>';
+  if (!['cancelled', 'skipped'].includes(r.status)) {
+    b += section('Add to your calendar', personalCalendarActions(r, s.household.timezone));
+    if (can && possibleMatch(r))
+      b += btn('Confirm in household schedule', 'confirm-match', { id: r.id, cls: 'button primary' });
+  }
+  if (r.clashes?.length)
+    b += section(
+      'Overlapping commitments',
+      r.clashes
+        .map((key) => {
+          const other = itemFor(s, key, r.date);
+          return other
+            ? rowButton(
+                other.title,
+                displayTime(other.practical) + ' · ' + who(s, other),
+                'event',
+                key,
+                'calendar',
+                r.date,
+              )
+            : '';
+        })
+        .join(''),
+    );
+  if (r.workOverlap?.length)
+    b += section(
+      'Work overlap',
+      '<p>' +
+        H(r.workOverlap.map((pid) => personName(s, pid)).join(' & ')) +
+        ' working near this activity. Allow 30 minutes either side for travel.</p>',
+    );
+  if (r.club && s.clubs?.some((x) => x.id === r.club))
+    b += rowButton('Club information', s.clubs.find((x) => x.id === r.club)?.name, 'club', r.club, 'flag');
+  if (r.games?.length)
+    b += section(
+      'Games',
+      r.games
+        .map((g) => {
+          const teams = [g.home, g.away]
+            .filter(Boolean)
+            .map((name) => teamBadge(s, name, r) + H(name))
+            .join(' – ');
+          return (
+            '<p class="match-logos">' +
+            [H(displayTime(g.time) || g.time), teams, H(g.place)].filter(Boolean).join(' · ') +
+            '</p>'
+          );
+        })
+        .join(''),
+    );
+  if (isEvent && r.status !== 'cancelled') {
+    const assignees = r.personIds?.length ? r.personIds : ['both'];
+    b += section(
+      'Family attendance',
+      '<p>Share your plan with the household.' +
+        (r.rsvpUrl ? ' Send the club’s reply using “Answer the club.”' : '') +
+        '</p>' +
+        assignees
+          .map((p) => {
+            const v = original.attendBy?.[p]?.v || original.attendBy?.[p] || original.attend;
+            return (
+              '<div class="attend-line"><strong>' +
+              H(personName(s, p)) +
+              '</strong><div class="switcher">' +
+              [
+                ['going', 'Going'],
+                ['maybe', 'Maybe'],
+                ['not', 'Not going'],
+              ]
+                .map(
+                  ([key, l]) =>
+                    '<button data-action="attend" data-attendance="' +
+                    H(key) +
+                    '" data-id="' +
+                    H(r.id) +
+                    '" data-person="' +
+                    H(p) +
+                    '" data-value="' +
+                    key +
+                    '" aria-pressed="' +
+                    (v === key) +
+                    '"' +
+                    (can ? '' : ' disabled') +
+                    '>' +
+                    l +
+                    '</button>',
+                )
+                .join('') +
+              '</div></div>'
+            );
+          })
+          .join(''),
+    );
+  }
+  if (isRoutine && can) {
+    const same = entries(s, r.date, r.date).filter(
+      (x) =>
+        x.collection === 'routine' &&
+        x.id !== r.id &&
+        ids(x).some((p) => ids(r).includes(p)) &&
+        x.start < r.end &&
+        x.end > r.start,
+    );
+    const ex = s.events.find(
+      (x) => x.start?.slice(0, 10) === r.date && (x.cancelsRoutine === r.id || x.overrideRoutine === r.id),
+    );
+    const actions = ex
+      ? ex.source === 'manual' || ex.cancelsRoutine === undefined
+        ? btn('Undo this exception', 'remove', { id: ex.id, value: 'events' })
+        : ''
+      : btn('Skip ' + shortDate(r.date), 'skip-routine', { id: r.id, value: r.date });
+    b += section(
+      'This occurrence',
+      '<div class="actions">' +
+        actions +
+        '</div>' +
+        same
+          .map(
+            (o) =>
+              '<div class="review-item"><strong>' +
+              H(o.title) +
+              ' overlaps this practice</strong><small>' +
+              H(time + ' · ' + shortDate(r.date)) +
+              '</small><div class="actions">' +
+              btn('Choose ' + r.title + ' this time', 'switch-routine', {
+                id: r.id,
+                value: o.id + '|' + r.date,
+              }) +
+              btn('Usually prefer ' + r.title, 'prefer-routine', { id: r.id, value: o.id }) +
+              '</div></div>',
+          )
+          .join(''),
+    );
+  }
+  if (can)
+    b += section(
+      'Manage',
+      '<div class="actions">' +
+        btn('Edit ' + (isRoutine ? 'weekly practice' : 'details'), 'edit', {
+          id: r.id,
+          value: r.collection,
+          glyph: 'edit',
+        }) +
+        (isEvent
+          ? btn(r.status === 'cancelled' ? 'Restore event' : 'Cancel event', 'cancel-event', {
+              id: r.id,
+              value: r.status === 'cancelled' ? 'confirmed' : 'cancelled',
+            })
+          : '') +
+        btn(isRoutine ? 'Remove weekly practice' : 'Remove', 'remove', {
+          id: r.id,
+          value: r.collection,
+          cls: 'button danger',
+        }) +
+        '</div>',
+    );
+  return [r.title, b];
+}
+function taskDetail(s, id) {
+  const t = s.todos.find((x) => x.id === id);
+  if (!t) return ['To-do unavailable', empty('This to-do is unavailable')];
+  return [
+    t.title,
+    '<div class="toolbar">' +
+      chips(s, t) +
+      '</div>' +
+      attrs([
+        ['Deadline', t.due ? displayDateTime(t.due) : t.dueLabel],
+        ['Time zone', hm(t.due) && otherZone(s.household.timezone)],
+        ['Details', t.detail],
+        ['Status', t.done ? 'Completed' : 'Open'],
+      ]) +
+      '<div class="actions">' +
+      external(t.linkLabel || 'Open link', t.url) +
+      external('Email', t.email ? 'mailto:' + t.email : '', 'mail') +
+      (t.eventId ? btn('See event', 'event', { id: t.eventId, glyph: 'calendar' }) : '') +
+      '</div>' +
+      (canEdit(s)
+        ? section(
+            'Shared to-do',
+            '<div class="actions">' +
+              btn(t.done ? 'Reopen to-do' : 'Mark done', 'task-done', {
+                id,
+                value: t.done ? 'false' : 'true',
+                cls: 'button primary',
+                glyph: 'check',
+              }) +
+              btn('Edit', 'edit', { id, value: 'todos', glyph: 'edit' }) +
+              btn('Remove', 'remove', { id, value: 'todos', cls: 'button danger' }) +
+              '</div>',
+          )
+        : ''),
+  ];
+}
+function editor(s, u, collection, id) {
+  const old = (s[collection] || []).find((x) => x.id === id),
+    r = old || {},
+    date = u.date || todayOf(s),
+    person = u.person === 'all' ? 'both' : u.person;
+  const assigned =
+    r.personIds || (r.kid && r.kid !== 'both' ? [r.kid] : person && person !== 'both' ? [person] : []);
+  const title =
+    (old ? 'Edit ' : 'Add ') +
+    {
+      events: 'event',
+      todos: 'to-do',
+      routine: 'weekly practice',
+      timetable: 'timetable slot',
+      breaks: 'school holiday',
+      people: 'family member',
+    }[collection];
+  let b = '';
+  if (collection === 'events') {
+    b =
+      field('Event name', 'title', { value: r.title, required: true }) +
+      personCheckboxes(s, assigned) +
+      clubField(s, r.club) +
+      grid(
+        field('Date', 'date', { type: 'date', value: r.start?.slice(0, 10) || date, required: true }),
+        field('Last date', 'endDate', { type: 'date', value: r.end?.slice(0, 10) || '' }),
+      ) +
+      grid(
+        field('Start time', 'startTime', { type: 'time', value: hm(r.start) }),
+        field('End time', 'endTime', { type: 'time', value: hm(r.end) }),
+      ) +
+      field('Meet time', 'meet', { type: 'time', value: r.meet }) +
+      field('Place', 'place', { value: r.place }) +
+      textarea('What to bring or know', 'notes', r.notes) +
+      grid(
+        selectField(
+          'Type',
+          'kind',
+          options(
+            [
+              'match',
+              'training',
+              'tournament',
+              'team',
+              'meet',
+              'camp',
+              'fan',
+              'social',
+              'change',
+              'other',
+            ].map((x) => [x, x]),
+            r.kind || 'other',
+          ),
+        ),
+        selectField(
+          'Status',
+          'status',
+          options(
+            [
+              ['confirmed', 'Confirmed'],
+              ['tentative', 'Possible'],
+              ['cancelled', 'Cancelled'],
+            ],
+            r.status || 'confirmed',
+          ),
+        ),
+      ) +
+      grid(
+        field('Reply by', 'rsvpBy', { type: 'date', value: r.rsvpBy?.slice(0, 10) }),
+        field('Reply time', 'rsvpTime', { type: 'time', value: hm(r.rsvpBy) }),
+      ) +
+      field('Team', 'team', { value: r.team }) +
+      field('Club reply link', 'rsvpUrl', { type: 'url', value: r.rsvpUrl }) +
+      field('More information link', 'infoUrl', { type: 'url', value: r.infoUrl }) +
+      '<label class="check-row"><input type="checkbox" name="optional" ' +
+      (r.optional ? 'checked' : '') +
+      '>Optional activity</label>';
+  } else if (collection === 'todos') {
+    b =
+      field('To-do', 'title', { value: r.title, required: true }) +
+      personCheckboxes(s, assigned) +
+      grid(
+        field('Due date', 'date', { type: 'date', value: r.due?.slice(0, 10) }),
+        field('Due time', 'dueTime', { type: 'time', value: hm(r.due) }),
+      ) +
+      textarea('Details', 'detail', r.detail) +
+      field('Action link', 'url', { type: 'url', value: r.url }) +
+      selectField(
+        'Priority',
+        'priority',
+        options(
+          [
+            ['normal', 'Normal'],
+            ['high', 'High'],
+          ],
+          r.priority || 'normal',
+        ),
+      );
+  } else if (collection === 'people') {
+    b =
+      '<p class="hint">A schedule profile lets you assign activities and filter the calendar by name.</p>' +
+      field('Name', 'name', { value: r.name, required: true, attrs: 'maxlength="160" autocomplete="off"' }) +
+      selectField(
+        'Profile',
+        'kind',
+        options(
+          [
+            ['child', 'Child'],
+            ['adult', 'Adult'],
+          ],
+          ['adult', 'caregiver'].includes(r.kind) ? 'adult' : 'child',
+        ),
+      ) +
+      field('Profile colour', 'color', { type: 'color', value: r.color || r.colour || '#1f4fd8' });
+  } else if (collection === 'breaks') {
+    b =
+      field('Holiday name', 'label', { value: r.label, required: true }) +
+      grid(
+        field('From', 'from', { type: 'date', value: r.from || date, required: true }),
+        field('Through', 'to', { type: 'date', value: r.to || date, required: true }),
+      ) +
+      personCheckboxes(s, r.who || assigned) +
+      textarea('Notes', 'note', r.note);
+  } else {
+    const routine = collection === 'routine';
+    const onlyCategory = u.calendarScopes?.length === 1 ? u.calendarScopes[0] : '';
+    const slotKind = r.kind || (['work', 'other'].includes(onlyCategory) ? onlyCategory : 'school');
+    const defaultPerson = u.person !== 'all'
+      ? u.person
+      : s.people.find((p) => slotKind === 'work' ? ['adult', 'caregiver'].includes(p.kind) : ['kid', 'child'].includes(p.kind))?.id;
+    b = field(routine ? 'Practice name' : 'Slot name', 'label', { value: r.label, required: true });
+    b += routine
+      ? personCheckboxes(s, assigned) + clubField(s, r.club)
+      : selectField(
+          'Person',
+          'person',
+          options(
+            s.people.map((p) => [p.id, p.name]),
+            r.person || r.personId || defaultPerson,
+          ),
+        ) +
+        selectField(
+          'Type',
+          'kind',
+          options(
+            [
+              ['school', 'School'],
+              ['work', 'Work'],
+              ['other', 'Other'],
+            ],
+            slotKind,
+          ),
+        );
+    if (!routine)
+      b += selectField(
+        'Schedule',
+        'frequency',
+        options(
+          [
+            ['dated', 'This date'],
+            ['weekly', 'Every week'],
+          ],
+          r.day ? 'weekly' : 'dated',
+        ),
+      );
+    b +=
+      '<div data-week-field' +
+      (!routine && !r.day ? ' hidden' : '') +
+      '>' +
+      selectField(
+        'Weekday',
+        'day',
+        options(
+          weekdays.map((n, i) => [String(i + 1), n]),
+          String(r.day || new Date(date + 'T12:00Z').getUTCDay() || 7),
+        ),
+      ) +
+      '</div>';
+    if (!routine)
+      b +=
+        '<div data-date-field' +
+        (r.day ? ' hidden' : '') +
+        '>' +
+        field('Date', 'date', { type: 'date', value: r.date || date }) +
+        '</div>';
+    b +=
+      grid(
+        field('Start', 'start', { type: 'time', value: r.start, required: true }),
+        field('End', 'end', { type: 'time', value: r.end, required: true }),
+      ) +
+      field('Place', 'place', { value: r.place }) +
+      textarea('Notes', 'note', r.note);
+  }
+  return [
+    title,
+    '<form data-form="edit" data-id="' +
+      H(id) +
+      '" data-collection="' +
+      H(collection) +
+      '">' +
+      b +
+      save(
+        old
+          ? 'Save changes'
+          : 'Add ' + (collection === 'people' ? 'family member' : linkTypes[collection]?.toLowerCase() || 'item'),
+      ) +
+      '</form>',
+  ];
+}
+export function editData(s, form, validating = true) {
+  const f = new FormData(form),
+    v = (k) => String(f.get(k) || '').trim(),
+    people = f.getAll('personIds'),
+    coll = form.dataset.collection;
+  const time = (d, t) => d + (t ? 'T' + t : '');
+  if (coll === 'events') {
+    if (validating && v('endTime') && !v('startTime'))
+      throw Error('Choose a start time or clear the end time.');
+    const end =
+      v('endDate') || v('endTime') ? time(v('endDate') || v('date'), v('endTime') || v('startTime')) : null;
+    if (validating && end && end < time(v('date'), v('startTime')))
+      throw Error('The end must follow the start.');
+    return {
+      title: v('title'),
+      club: v('club'),
+      personIds: people,
+      kid: people.length === 1 ? people[0] : 'both',
+      start: time(v('date'), v('startTime')),
+      end,
+      meet: v('meet'),
+      team: v('team'),
+      place: v('place'),
+      notes: v('notes'),
+      kind: v('kind'),
+      status: v('status'),
+      optional: f.has('optional'),
+      rsvpBy: v('rsvpBy') ? time(v('rsvpBy'), v('rsvpTime')) : null,
+      rsvpUrl: v('rsvpUrl'),
+      infoUrl: v('infoUrl'),
+    };
+  }
+  if (coll === 'todos')
+    return {
+      title: v('title'),
+      kid: people.length === 1 ? people[0] : 'both',
+      personIds: people,
+      due: v('date') ? time(v('date'), v('dueTime')) : null,
+      detail: v('detail'),
+      url: v('url'),
+      priority: v('priority'),
+    };
+  if (coll === 'people') return { name: v('name'), kind: v('kind'), color: v('color') };
+  if (coll === 'breaks')
+    return { label: v('label'), from: v('from'), to: v('to'), who: people, note: v('note') };
+  const common = { label: v('label'), start: v('start'), end: v('end'), place: v('place'), note: v('note') };
+  if (validating && v('end') <= v('start')) throw Error('The end time must follow the start time.');
+  if (coll === 'routine')
+    return {
+      ...common,
+      club: v('club'),
+      day: Number(v('day')),
+      kid: people.length === 1 ? people[0] : 'both',
+      personIds: people,
+    };
+  const repeating = v('frequency') === 'weekly';
+  return {
+    ...common,
+    person: v('person'),
+    kind: v('kind'),
+    date: repeating ? null : v('date'),
+    day: repeating ? Number(v('day')) : null,
+  };
+}
+function importView(s, u, m) {
+  const kind = m.value || m.draft?.kind || 'event';
+  const shared = m.draft;
+  const hint =
+    s.mode === 'demo'
+      ? 'In the demo, try “Autumn Cup meet 08:15”.'
+      : 'Paste a club notice, invitation or roster…';
+  return [
+    'Import into the schedule',
+    '<form data-form="import"><p class="hint">Paste a message or add up to four JPEG, PNG or WebP images, up to 6 MB combined. Review the proposed changes before saving.</p>' +
+      (s.mode === 'firebase'
+        ? '<p class="hint">The import service sends your submission and relevant household context to Anthropic to extract schedule details. ' +
+          privacyLink +
+          '</p>'
+        : '') +
+      selectField(
+        'Content',
+        'kind',
+        options(
+          [
+            ['event', 'Event or message'],
+            ['school', 'School timetable'],
+            ['work', 'Work roster'],
+          ],
+          kind,
+        ),
+      ) +
+      selectField(
+        'Person',
+        'personId',
+        personOptions(s, shared?.personId || (u.person === 'all' ? 'both' : u.person)),
+      ) +
+      textarea('Message', 'text', shared?.text || '', hint) +
+      field('Photos or screenshots', 'files', {
+        type: 'file',
+        attrs: 'multiple accept="' + safeFormats + '"',
+      }) +
+      (shared?.files?.length
+        ? '<p class="hint">' + shared.files.map((f) => H(f.name)).join(', ') + '</p>'
+        : '') +
+      save(s.online === false ? 'Save draft on this device' : 'Read and review') +
+      '</form>',
+  ];
+}
+function inbox(s, group = 'review', drafts = []) {
+  const rows = s.inbox || [];
+  const groups = [
+    ['review', 'Needs review', ['review', 'ready', 'draft', 'pending']],
+    ['waiting', 'Processing', ['processing', 'queued']],
+    [
+      'history',
+      'History',
+      ['applied', 'ignored', 'dismissed', 'rejected', 'archived', 'auto-applied', 'reviewed'],
+    ],
+    ['failed', 'Failed', ['failed']],
+  ];
+  const chosen = groups.find((g) => g[0] === group) || groups[0];
+  const byGroup = (g) => rows.filter((r) => g[2].includes(r.status || 'review'));
+  const buttons =
+    '<div class="filter-scroll inbox-filters">' +
+    groups
+      .map(
+        (g) =>
+          '<button class="filter" data-action="inbox-filter" data-id="' +
+          g[0] +
+          '" aria-pressed="' +
+          (g === chosen) +
+          '">' +
+          g[1] +
+          ' ' +
+          byGroup(g).length +
+          '</button>',
+      )
+      .join('') +
+    '</div>';
+  const labels = {
+    queued: 'Waiting to be read',
+    review: 'Ready for review',
+    applied: 'Applied to schedule',
+    ignored: 'No schedule items',
+    failed: 'Could not read message',
+  };
+  const body = byGroup(chosen)
+    .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))
+    .map((q) =>
+      rowButton(
+        q.subject || q.title || 'Imported message',
+        [labels[q.status] || q.status || 'Review', q.createdAt ? shortDate(q.createdAt) : '']
+          .filter(Boolean)
+          .join(' · '),
+        'review',
+        q.id,
+      ),
+    )
+    .join('');
+  const saved = drafts.length
+    ? section(
+        'Saved on this device',
+        drafts
+          .map((d) => {
+            const text = (d.text || '').split('\n').find((line) => line.trim()) || 'Image draft';
+            const summary = new Intl.DateTimeFormat(undefined, {
+              month: 'short',
+              day: 'numeric',
+              hour: 'numeric',
+              minute: '2-digit',
+            }).format(d.created);
+            return (
+              '<div class="review-item"><strong>' +
+              H(text.slice(0, 100)) +
+              '</strong><small>' +
+              H(summary) +
+              (d.fileCount ? ' · ' + d.fileCount + ' image' + (d.fileCount === 1 ? '' : 's') : '') +
+              '</small><div class="actions">' +
+              btn('Resume', 'draft-resume', { id: d.id }) +
+              btn('Discard', 'draft-discard', { id: d.id, cls: 'button danger' }) +
+              '</div></div>'
+            );
+          })
+          .join(''),
+      )
+    : '';
+  return [
+    'Household inbox',
+    (canEdit(s) ? btn('Import a message', 'import', { cls: 'button primary', glyph: 'upload' }) : '') +
+      saved +
+      buttons +
+      (body ||
+        empty(chosen[0] === 'review' ? 'Nothing waiting for review' : 'No items in this group', '', 'inbox')),
+  ];
+}
+function reviewFields(collection) {
+  if (collection === 'events')
+    return [
+      ['meet', 'Meet time', 'time'],
+      ['end', 'Ends', 'text'],
+      ['place', 'Venue', 'text'],
+      ['notes', 'Practical notes', 'text'],
+      ['rsvpBy', 'Reply deadline', 'text'],
+    ];
+  if (collection === 'todos')
+    return [
+      ['detail', 'Details', 'text'],
+      ['url', 'Action link', 'url'],
+    ];
+  if (collection === 'breaks')
+    return [
+      ['from', 'First date', 'date'],
+      ['to', 'Last date', 'date'],
+      ['note', 'Notes', 'text'],
+    ];
+  return [
+    ['start', 'Starts', 'time'],
+    ['end', 'Ends', 'time'],
+    ['place', 'Place', 'text'],
+    ['note', 'Notes', 'text'],
+    ...(collection === 'timetable' ? [['date', 'One-off date', 'date']] : []),
+  ];
+}
+function reviewEdits(s, r, i) {
+  const values = r.fields || r,
+    coll = r.collection || 'events';
+  const controls = reviewFields(coll)
+    .map(([key, title, type]) => field(title, 'review-' + i + '-' + key, { type, value: values[key] }))
+    .join('');
+  const profiles =
+    coll === 'timetable'
+      ? selectField(
+          'Person',
+          'review-' + i + '-person',
+          options(
+            s.people.map((p) => [p.id, p.name]),
+            values.person || values.personId,
+          ),
+        )
+      : '';
+  return (
+    '<details class="review-edits"><summary>Edit extracted details</summary>' +
+    profiles +
+    controls +
+    '</details>'
+  );
+}
+function displayField(key, value) {
+  if (value == null || value === '') return '—';
+  if (
+    ['start', 'end', 'meet', 'due', 'rsvpBy', 'from', 'to', 'date'].includes(key) &&
+    typeof value === 'string'
+  )
+    return displayDateTime(value);
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+function reviewView(s, id) {
+  const q = (s.inbox || []).find((x) => x.id === id);
+  if (!q)
+    return [
+      'Import review',
+      empty('Import is being prepared', 'Open the inbox to see its progress.', 'clock'),
+    ];
+  const rows = q.candidates || q.items || q.drafts || [];
+  const can = canEdit(s) && ['review', 'pending', 'ready', 'draft'].includes(q.status || 'review');
+  const rowsHtml = rows
+    .map((r, i) => {
+      const fields = r.fields || r,
+        coll = r.collection || 'events',
+        target = (s[coll] || []).find((x) => x.id === r.targetId);
+      const lines = Object.entries(fields)
+        .filter(([, v]) => v !== null && v !== '' && typeof v !== 'object')
+        .map(
+          ([k, v]) =>
+            '<dt>' +
+            H(k) +
+            '</dt><dd>' +
+            (target && target[k] != null && String(target[k]) !== String(v)
+              ? '<del>' + H(displayField(k, target[k])) + '</del> → '
+              : '') +
+            H(displayField(k, v)) +
+            '</dd>',
+        )
+        .join('');
+      const decisions = [
+        ['add', 'Add new'],
+        ...((s[coll] || []).length ? [['update', 'Update existing']] : []),
+        ['skip', 'Skip'],
+      ];
+      return (
+        '<div class="review-item"><small>' +
+        H(linkTypes[coll] || 'Item') +
+        (r.ambiguous ? ' · Check matching item' : '') +
+        '</small><strong>' +
+        H(nameOf(fields) || 'Untitled item') +
+        '</strong>' +
+        (r.warning ? '<p class="review-warning">' + icon('alert') + H(r.warning) + '</p>' : '') +
+        '<dl>' +
+        lines +
+        '</dl>' +
+        (can
+          ? selectField(
+              'Save as',
+              'decision-' + i,
+              options(decisions, r.suggestedAction || r.action || 'add'),
+            ) +
+            '<div data-target-for="' +
+            i +
+            '"' +
+            ((r.suggestedAction || r.action) === 'update' ? '' : ' hidden') +
+            '>' +
+            selectField(
+              'Existing item',
+              'target-' + i,
+              options(
+                [
+                  ['', 'Choose an item'],
+                  ...(s[coll] || []).map((x) => [
+                    x.id,
+                    nameOf(x) + (x.start ? ' · ' + displayDateTime(x.start) : ''),
+                  ]),
+                ],
+                r.targetId || '',
+              ),
+            ) +
+            '</div>' +
+            field('Name or title', 'label-' + i, { value: nameOf(fields) }) +
+            (['events', 'todos'].includes(coll)
+              ? field(coll === 'events' ? 'Starts' : 'Due', 'when-' + i, {
+                  value: fields.start || fields.due || '',
+                  attrs: 'placeholder="YYYY-MM-DD or YYYY-MM-DDTHH:MM"',
+                })
+              : '') +
+            reviewEdits(s, r, i)
+          : '') +
+        '</div>'
+      );
+    })
+    .join('');
+  const timetable = rows.length && rows.every((r) => r.collection === 'timetable');
+  const keys =
+    q.status === 'queued'
+      ? 'Waiting for the import service. You can close this sheet.'
+      : q.error ||
+        q.message ||
+        (q.status === 'failed'
+          ? 'The import could not be read. You can import the source again.'
+          : 'No entries were found.');
+  const rosterDates = [...new Set(rows.map((r) => r.fields?.date).filter(Boolean))].sort();
+  const datedWork = timetable && rows.every((r) => r.fields?.kind === 'work') && rosterDates.length > 0;
+  const replacement =
+    can && timetable
+      ? '<label class="check-row"><input type="checkbox" name="roster" ' +
+        (datedWork ? 'checked' : '') +
+        '>' +
+        H(
+          datedWork
+            ? 'Replace this person’s work shifts on ' + rosterDates.map(shortDate).join(', ')
+            : 'Import as this person’s timetable',
+        ) +
+        '</label>' +
+        (rows.some((x) => x.fields?.day && !x.fields?.date)
+          ? '<label class="check-row"><input type="checkbox" name="replaceWeekly">Also replace this person’s repeating weekly slots</label>'
+          : '')
+      : '';
+  return [
+    q.subject || 'Review import',
+    '<form data-form="review" data-id="' +
+      H(id) +
+      '">' +
+      (rowsHtml || '<p>' + H(keys) + '</p>') +
+      replacement +
+      (can && rows.length ? save('Apply reviewed changes') : '') +
+      '</form>',
+  ];
+}
+function settings(s) {
+  const cfg = s.settings || {},
+    a = cfg.address || cfg.forwardingAddress || cfg.alias?.address;
+  const usage = cfg.usage;
+  let body = section(
+    'Household',
+    verificationControls(s) +
+      attrs([
+        ['Name', s.household.name],
+        ['Time zone', s.household.timezone],
+        ['Your role', s.role],
+        ['Account', s.user?.email],
+      ]) +
+      rowButton(
+        'Family members',
+        s.mode === 'demo' ? 'Schedule profiles on this device' : 'Schedule profiles and household access',
+        'people',
+        '',
+        'users',
+      ),
+  );
+  if (s.mode === 'demo')
+    body = '<p class="demo-info">This is a fictional household. Demo edits stay in this browser.</p>' + body;
+  body += section(
+    'Clubs',
+    rowButton('Club directory', s.clubs.length + ' clubs and organisations', 'clubs', '', 'flag'),
+  );
+  body += section(
+    'Imports and calendars',
+    (canEdit(s)
+      ? rowButton('Forwarded email', a || 'Create your private forwarding address.', 'forwarding', '', 'mail')
+      : '') +
+      rowButton('Calendar subscriptions', 'Subscribe on another calendar app.', 'feeds', '', 'calendar') +
+      (usage
+        ? '<p>' + H(usage.count || 0) + ' of ' + H(usage.limit || 40) + ' monthly imports used.</p>'
+        : ''),
+  );
+  body += section(
+    'This phone',
+    rowButton(
+      'Reminders and offline access',
+      'Manage notifications and what stays on this device.',
+      'devices',
+      '',
+      'bell',
+    ) +
+      rowButton(
+        'Home screen widget',
+        'Approve an Android widget or revoke its access.',
+        'widgets',
+        '',
+        'layers',
+      ) +
+      selectField(
+        'Appearance',
+        'theme',
+        options(
+          [
+            ['auto', 'Match device'],
+            ['light', 'Light'],
+            ['dark', 'Dark'],
+          ],
+          localStorage.getItem('team-sheet-theme') || 'auto',
+        ),
+      ),
+  );
+  const conflicts = s.conflicts || [];
+  if (conflicts.length)
+    body += section(
+      'Conflicting changes',
+      rowButton(conflicts.length + ' to review', 'Choose which edit to keep.', 'conflicts', '', 'alert'),
+    );
+  body += section(
+    'Account',
+    (isOwner(s) ? rowButton('Export household data', 'Download a JSON copy.', 'export', '', 'upload') : '') +
+      (s.mode === 'demo' ? '' : rowButton('Sign out', s.user?.email, 'signout')) +
+      rowButton(
+        'Account and membership',
+        'Manage your membership or delete your account.',
+        'account',
+        '',
+        'settings',
+      ),
+  );
+  return ['Settings', body + '<p class="privacy-link">' + privacyLink + '</p>'];
+}
+function members(s) {
+  const owner = isOwner(s);
+  const profiles = (s.people || []).map((p) => {
+    const kind = ['adult', 'caregiver'].includes(p.kind) ? 'Adult' : 'Child';
+    if (owner) return rowButton(p.name, kind, 'edit', p.id, 'edit', 'people');
+    return '<div class="link-row"><span><strong>' + H(p.name) + '</strong><small>' + kind + '</small></span></div>';
+  });
+  const list = section(
+    'Schedule profiles',
+    '<p>Choose who an activity belongs to, from school lessons to work shifts.</p>' +
+      (owner ? btn('Add family member', 'person-add', { cls: 'button primary', glyph: 'plus' }) : '') +
+      (profiles.join('') || '<p class="hint">Your household has no profiles yet.</p>'),
+  );
+  if (s.mode === 'demo')
+    return [
+      'Family members',
+      list +
+        section(
+          'Household access',
+          '<p>This demo saves profiles on this device. A connected household can also invite adults to share the schedule.</p>' +
+            (s.canConnect ? btn('Leave demo to sign in', 'leave-demo') : ''),
+        ),
+    ];
+  const roleNames = { owner: 'Owner', adult: 'Can edit', viewer: 'Can view' };
+  const accounts = (s.members || []).map((p) => {
+    const uid = p.uid || p.id;
+    const description = [p.name && p.email, roleNames[p.role] || p.role, uid === s.user?.uid && 'You'];
+    const manage = owner && p.role !== 'owner' ? btn('Manage', 'member', { id: uid, cls: 'button small' }) : '';
+    return (
+      '<div class="link-row"><span><strong>' +
+      H(p.name || p.email || 'Household member') +
+      '</strong><small>' + H(description.filter(Boolean).join(' · ')) + '</small></span>' +
+      manage + '</div>'
+    );
+  });
+  const invite = owner
+    ? rowButton('Invite an adult', 'Share a link for editing or view-only access.', 'invite-adult', '', 'mail')
+    : '';
+  return [
+    'Family members',
+    list + section('Household access', invite + accounts.join('')),
+  ];
+}
+function inviteAdult(s) {
+  if (!isOwner(s) || s.mode === 'demo') return members(s);
+  return [
+    'Invite an adult',
+    '<p>Create a link for the email address the adult will use to sign in. You can send it by message or email.</p>' +
+      '<form data-form="invite">' +
+      field('Email address', 'email', { type: 'email', required: true, attrs: 'autocomplete="email"' }) +
+      selectField(
+        'Access', 'role',
+        options([['adult', 'Can edit the schedule'], ['viewer', 'Can view the schedule']], 'adult'),
+      ) +
+      submit('Create invitation') +
+      '</form>',
+  ];
+}
+function forwarding(s) {
+  const cfg = s.settings || {},
+    verify = cfg.verification,
+    addr = cfg.address || cfg.forwardingAddress || cfg.alias?.address;
+  let b = section(
+    'Private forwarding address',
+    addr
+      ? copyBox(addr)
+      : '<p>Forward club messages or school notices to a private household address. Review imported items in the inbox.</p>',
+  );
+  if (canEdit(s))
+    b += btn(addr ? 'Replace forwarding address' : 'Create forwarding address', 'alias', {
+      cls: 'button',
+      glyph: 'mail',
+      value: addr ? 'replace' : '',
+    });
+  if (verify && (!verify.expiresAt || verify.expiresAt > Date.now()))
+    b += section(
+      'Gmail forwarding verification',
+      attrs([['Code', verify.code]]) + external('Open verification', verify.url),
+    );
+  if (canEdit(s)) {
+    b += section(
+      'Gmail setup',
+      '<ol class="guide"><li>In Gmail on a computer, open Settings and add the private address under Forwarding and POP/IMAP.</li><li>Return here for the verification code, then confirm the address in Gmail.</li><li>Create a filter for the club or school sender and choose “Forward it to”.</li></ol>',
+    );
+    if (isOwner(s))
+      b += section(
+        'Trusted senders',
+        '<p>Schedule clear event notices automatically from verified, trusted senders. Other messages go to review.</p>' +
+          (cfg.sources || [])
+            .map(
+              (x) =>
+                '<div class="link-row"><span>' +
+                H(x.email) +
+                '</span>' +
+                btn(x.trusted ? 'Stop trusting' : 'Trust', 'trust-toggle', {
+                  id: x.email,
+                  value: x.trusted ? 'false' : 'true',
+                  cls: 'button small',
+                }) +
+                '</div>',
+            )
+            .join('') +
+          '<form data-form="trust">' +
+          field('Sender email', 'email', { type: 'email', required: true }) +
+          submit('Trust sender') +
+          '</form>',
+      );
+  }
+  return ['Forwarded email', b];
+}
+function copyBox(value) {
+  return (
+    '<div class="result"><input class="copy-input" aria-label="Link or address" value="' +
+    H(value) +
+    '" readonly>' +
+    btn('Copy', 'copy', { value, glyph: 'note' }) +
+    '</div>'
+  );
+}
+export function feedTeamOptions(s, club) {
+  const teams = new Set();
+  for (const profile of s.clubs)
+    if ((!club || profile.id === club) && profile.team) teams.add(profile.team);
+  for (const event of s.events)
+    if (!event.hidden && event.kind === 'match' && (!club || event.club === club) && event.team)
+      teams.add(event.team);
+  return options([['', 'All teams'], ...[...teams].sort().map((team) => [team, team])], '');
+}
+function feeds(s) {
+  if (s.mode === 'demo')
+    return [
+      'Calendar subscriptions',
+      '<p>A connected household can subscribe to live match, family and work calendars. In this demo you can save possible matches to a calendar file.</p>' +
+        rowButton('Export possible matches', 'Choose the match days for your calendar.', 'fixtures', '', 'calendar'),
+    ];
+  const cfg = s.settings || {};
+  const clubs = new Map(s.clubs.map((club) => [club.id, club.name || club.id]));
+  for (const event of s.events)
+    if (!event.hidden && event.kind === 'match' && event.club && !clubs.has(event.club))
+      clubs.set(event.club, event.club);
+  const subscriptions = (cfg.feeds || []).map((feed) => {
+    let title = 'Family activities', detail = 'Household';
+    if (feed.type === 'work') {
+      title = 'Work shifts';
+      detail = personName(s, feed.personId);
+    } else if (feed.type === 'matches') {
+      title = feed.name || 'Matches';
+      detail = 'Possible, confirmed and cancelled matches';
+    }
+    return (
+      '<div class="link-row"><span><strong>' + H(title) + '</strong><small>' + H(detail) + '</small></span>' +
+      btn('Revoke', 'revoke-feed', { id: feed.id, cls: 'button small danger' }) + '</div>'
+    );
+  });
+  let b =
+    '<p>Subscribe to a private read-only calendar. Calendar apps choose when to refresh it.</p>' +
+    section('Subscriptions', subscriptions.join('') || empty('No active subscriptions', '', 'calendar'));
+  b += section(
+    'Create a subscription',
+    '<form data-form="feed">' +
+      selectField(
+        'Calendar',
+        'type',
+        options(
+          [
+            ['family', 'Family activities'],
+            ['work', 'Work shifts'],
+            ['matches', 'Club and team matches'],
+          ],
+          'family',
+        ),
+      ) +
+      '<div data-work-person hidden>' +
+      selectField(
+        'Whose shifts',
+        'personId',
+        options(
+          s.people.map((p) => [p.id, p.name]),
+          '',
+        ),
+      ) +
+      '</div>' +
+      '<div data-match-scope hidden>' +
+      selectField('Club', 'club', options([['', 'All clubs'], ...clubs], '')) +
+      selectField('Team', 'team', feedTeamOptions(s, '')) +
+      '<p class="hint">Possible matches update in your calendar when they are confirmed, moved or cancelled.</p></div>' +
+      submit('Create private link') +
+      '</form>',
+  );
+  return ['Calendar subscriptions', b];
+}
+function devices(s) {
+  const cfg = s.settings || {},
+    p = cfg.preferences || cfg,
+    trust = s.trustedDevice ?? cfg.trustedDevice,
+    active = cfg.deviceEnabled ?? s.deviceEnabled ?? false;
+  let b = section(
+    'Notifications',
+    '<p>Receive reminders on this phone when the browser and device allow them.</p><div class="actions">' +
+      btn(active ? 'Disable on this device' : 'Enable on this device', 'device', {
+        value: active ? 'false' : 'true',
+        glyph: 'bell',
+      }) +
+      '</div>',
+  );
+  b += section(
+    'Reminder preferences',
+    '<form data-form="preferences"><label class="check-row"><input type="checkbox" name="enabled" ' +
+      (p.reminders !== false && p.enabled !== false ? 'checked' : '') +
+      '>Family reminders</label><label class="check-row"><input type="checkbox" name="workReminders" ' +
+      (p.workReminders ? 'checked' : '') +
+      '>Work reminders</label>' +
+      selectField(
+        'Work profile',
+        'workPersonId',
+        options(
+          [
+            ['', 'Any work shift'],
+            ...s.people.filter((x) => ['adult', 'caregiver'].includes(x.kind)).map((x) => [x.id, x.name]),
+          ],
+          p.workPersonId || '',
+        ),
+      ) +
+      grid(
+        field('Quiet hours start', 'quietStart', { type: 'time', value: p.quietStart }),
+        field('Quiet hours end', 'quietEnd', { type: 'time', value: p.quietEnd }),
+      ) +
+      submit('Save preferences') +
+      '</form>',
+  );
+  b += section(
+    'Offline access',
+    '<p>Keep this household’s schedule on this phone for offline use. Enable this only on a device you control.</p><div class="actions">' +
+      btn(trust ? 'Remove saved household data' : 'Trust this device', 'trusted-device', {
+        value: trust ? 'false' : 'true',
+      }) +
+      '</div>',
+  );
+  return ['Reminders and offline access', b];
+}
+function widgets(s, code = '') {
+  return [
+    'Android widget',
+    section(
+      'Pair a widget',
+      '<p>Add the Family Team Sheet widget on your Android home screen. Enter the code it shows to give that widget read-only schedule access.</p><form data-form="widget">' +
+        field('Pairing code', 'code', {
+          value: code,
+          required: true,
+          attrs: 'autocomplete="off" maxlength="24"',
+        }) +
+        submit('Approve pairing') +
+        '</form>',
+    ) +
+      section(
+        'Paired widgets',
+        (s.settings?.widgets || [])
+          .map(
+            (x) =>
+              '<div class="link-row"><span><strong>' +
+              H(x.name || x.label || 'Android widget') +
+              '</strong><small>' +
+              H(x.createdAt?.slice(0, 10) || '') +
+              '</small></span>' +
+              btn('Revoke', 'revoke-widget', { id: x.id, cls: 'button small danger' }) +
+              '</div>',
+          )
+          .join('') || empty('No paired widgets', '', 'layers'),
+      ),
+  ];
+}
+function conflictView(s) {
+  const items = (s.conflicts || []).map((x) => {
+    const changes = x.changes || x.fields || x.mine || {},
+      latest = x.current || x.latest || x.theirs || {};
+    const values = Object.entries(changes)
+      .map(([field, mine]) => {
+        const theirs = field.split('.').reduce((value, part) => value?.[part], latest);
+        return (
+          '<div><dt>' +
+          H(field) +
+          '</dt><dd><del>' +
+          H(displayField(field, theirs)) +
+          '</del> → ' +
+          H(displayField(field, mine)) +
+          '</dd></div>'
+        );
+      })
+      .join('');
+    return (
+      '<div class="review-item"><strong>' +
+      H(latest.title || latest.label || x.title || 'Shared edit') +
+      '</strong><p class="hint">Latest saved value → your edit</p><dl class="conflict-fields">' +
+      values +
+      '</dl><div class="actions">' +
+      btn('Keep latest', 'resolve', { id: x.id, value: 'false' }) +
+      btn('Apply my edit', 'resolve', { id: x.id, value: 'true' }) +
+      '</div></div>'
+    );
+  });
+  return [
+    'Review conflicting changes',
+    items.join('') || empty('No conflicts', 'Your saved edits are up to date.', 'check'),
+  ];
+}
+export function modalContent(s, u, m) {
+  switch (m.name) {
+    case 'fixtures':
+      return fixturePicker(s, m);
+    case 'event':
+      return eventDetail(s, m.id, m.value);
+    case 'task':
+      return taskDetail(s, m.id);
+    case 'edit':
+      return editor(s, u, m.value, m.id);
+    case 'add':
+      return [
+        'Add to the schedule',
+        rowButton('Event', 'Match, party or appointment', 'edit', '', 'calendar', 'events') +
+          rowButton('To-do', 'Reply, sign-up or payment', 'edit', '', 'tasks', 'todos') +
+          rowButton('Weekly practice', 'Repeating sports session', 'edit', '', 'repeat', 'routine') +
+          rowButton('School or work slot', 'Lesson, bus or shift', 'edit', '', 'timetable', 'timetable') +
+          rowButton('Import a message', 'Paste text or choose a screenshot', 'import', '', 'upload') +
+          (isOwner(s)
+            ? rowButton('Family member', 'Add a child or adult to your schedule', 'people', '', 'users')
+            : ''),
+      ];
+    case 'import':
+      return importView(s, u, m);
+    case 'inbox':
+      return inbox(s, m.value, m.localDrafts);
+    case 'review':
+      return reviewView(s, m.id);
+    case 'settings':
+      return settings(s);
+    case 'clubs':
+      return clubDirectory(s);
+    case 'club-edit':
+      return clubEdit(s, m.id);
+    case 'symbol-library':
+      return symbolLibrary(s, m);
+    case 'symbol-detail':
+      return symbolDetail(s, m);
+    case 'symbol-import':
+    case 'symbol-upload':
+      return symbolForm(s, m);
+    case 'club': {
+      const c = s.clubs.find((x) => x.id === m.id);
+      if (!c) return ['Club', empty('Club unavailable')];
+      return clubDetail(
+        s,
+        c,
+        attrs([
+          ['Reply via', c.system],
+          ['Contact', c.contact],
+          ['Fees', c.fees],
+          ['Notes', c.notes],
+        ]),
+      );
+    }
+    case 'people':
+      return members(s);
+    case 'invite-adult':
+      return inviteAdult(s);
+    case 'member': {
+      const member = (s.members || []).find((x) => (x.uid || x.id) === m.id);
+      if (!isOwner(s) || !member || member.role === 'owner') return members(s);
+      return [
+        member.name || member.email || 'Caregiver',
+        attrs([
+          ['Email', member.email],
+          ['Current access', member.role],
+        ]) +
+          '<div class="actions">' +
+          btn(member.role === 'viewer' ? 'Allow edits' : 'Set read-only access', 'member-role', {
+            id: m.id,
+            value: member.role === 'viewer' ? 'adult' : 'viewer',
+          }) +
+          btn('Transfer ownership', 'member-role', { id: m.id, value: 'owner' }) +
+          btn('Remove access', 'remove-member', { id: m.id, cls: 'button danger' }) +
+          '</div>',
+      ];
+    }
+    case 'devices':
+      return devices(s);
+    case 'forwarding':
+      return forwarding(s);
+    case 'widgets':
+      return widgets(s, m.id);
+    case 'feeds':
+      return feeds(s);
+    case 'conflicts':
+      return conflictView(s);
+    case 'account':
+      return [
+        'Account and membership',
+        attrs([
+          ['Account', s.user?.email],
+          ['Household', s.household?.name],
+          ['Role', s.role],
+        ]) +
+          section(
+            'Membership',
+            '<div class="actions">' +
+              btn('Leave household', 'leave-household', { cls: 'button danger' }) +
+              btn('Delete my account', 'delete-account', { cls: 'button danger' }) +
+              '</div>',
+          ),
+      ];
+    case 'calendar-tools':
+      return [
+        'Calendar tools',
+        section(
+          'Display',
+          '<label class="check-row"><input type="checkbox" data-action="includeSchool"' +
+            (u.includeSchool !== false ? ' checked' : '') + '>Include school in All</label>' +
+            '<label class="check-row"><input type="checkbox" data-action="routines"' +
+            (u.routines !== false ? ' checked' : '') + '>Show weekly practices</label>',
+        ) +
+          section(
+            'Timetables',
+            (canEdit(s)
+              ? rowButton('Add a timetable slot', 'A lesson, shift or other entry', 'slot-add', '', 'plus') +
+                rowButton('Import a school timetable', 'Review a photo or pasted schedule', 'import', '', 'upload', 'school') +
+                rowButton('Import a work roster', 'Review dated shifts or weekly hours', 'import', '', 'upload', 'work') +
+                rowButton('Add a school holiday', 'Choose dates and people', 'break-add', '', 'plus')
+              : '') +
+              rowButton('School holidays', 'View breaks and holiday dates', 'holidays', '', 'calendar'),
+          ),
+      ];
+    case 'holidays':
+      return [
+        'School holidays',
+        (s.breaks || [])
+          .map((r) =>
+            rowButton(
+              r.label,
+              shortDate(r.from) + ' – ' + shortDate(r.to || r.from),
+              canEdit(s) ? 'edit' : 'event',
+              canEdit(s) ? r.id : 'b:' + r.id + ':' + r.from,
+              'calendar',
+              canEdit(s) ? 'breaks' : r.from,
+            ),
+          )
+          .join('') || empty('No school holidays recorded'),
+      ];
+    case 'result':
+      return [
+        m.title,
+        (m.message ? '<p>' + H(m.message) + '</p>' : '') +
+          (m.shareInvite && navigator.share
+            ? btn('Share invitation', 'share-invite', { value: m.result, cls: 'button primary' })
+            : '') +
+          (m.result ? copyBox(m.result) : ''),
+      ];
+    case 'confirm':
+      return [
+        m.title,
+        '<p>' +
+          H(m.message) +
+          '</p><div class="actions">' +
+          btn('Go back', 'back') +
+          btn(m.label, 'confirm-now', { cls: 'button danger' }) +
+          '</div>',
+      ];
+    case 'invite':
+      return [
+        'Household invitation',
+        '<p>Accept this invitation using the account it was sent to.</p>' + verificationControls(s, m.id),
+      ];
+    case 'unavailable':
+      return [
+        'Link unavailable',
+        empty('This link cannot be opened', m.message || 'Sign in to the household that shared it.', 'alert'),
+      ];
+    case 'auth':
+      return [
+        'Sign in',
+        '<form data-form="email-auth">' +
+          field('Email', 'email', { type: 'email', required: true }) +
+          field('Password', 'password', {
+            type: 'password',
+            required: true,
+            attrs: 'minlength="6" autocomplete="current-password"',
+          }) +
+          selectField(
+            'Account',
+            'mode',
+            options(
+              [
+                ['signin', 'Sign in'],
+                ['create', 'Create account'],
+              ],
+              'signin',
+            ),
+          ) +
+          submit('Continue') +
+          '</form>',
+      ];
+    default:
+      return ['Team Sheet', empty('Unavailable')];
+  }
+}
+function fileData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ mediaType: file.type, data: String(reader.result).split(',')[1] });
+    reader.onerror = () => reject(Error('Could not read the file.'));
+    reader.readAsDataURL(file);
+  });
+}
+export async function submitFlow({ store, s, u, m, open, back, close, notify }, form) {
+  const type = form.dataset.form,
+    f = new FormData(form),
+    v = (k) => String(f.get(k) || '').trim(),
+    act = (n, p) => store.action(n, p);
+  if (type === 'fixtures') {
+    if (await exportFixtures(s, m, form)) notify('Possible matches calendar ready.');
+    return;
+  }
+  if (type.startsWith('symbol-') || type === 'club-edit')
+    return symbolSubmit({ s, store, m, open, notify }, form);
+  if (type === 'household') {
+    const people = ['children', 'adults'].flatMap((k) =>
+      v(k)
+        .split(',')
+        .map((n) => n.trim())
+        .filter(Boolean)
+        .map((name) => ({ name, kind: k === 'children' ? 'child' : 'adult' })),
+    );
+    await store.createHousehold(v('name'), v('timezone'), people);
+    return;
+  }
+  if (type === 'email-auth') {
+    await store.signIn(v('email'), v('password'), v('mode') === 'create');
+    close();
+    return;
+  }
+  if (type === 'edit') {
+    const collection = form.dataset.collection,
+      id = form.dataset.id,
+      fields = editData(s, form);
+    let recordId = id;
+    if (id) {
+      const changed = {},
+        base = {};
+      for (const [key, value] of Object.entries(fields)) {
+        const initial = m.formStart?.[key];
+        const normalize = (x) => (x == null || x === '' ? null : Array.isArray(x) ? [...x].sort() : x);
+        if (JSON.stringify(normalize(value)) === JSON.stringify(normalize(initial))) continue;
+        changed[key] = value;
+        base[key] = m.original?.[key] ?? null;
+      }
+      if (collection === 'events' && Object.hasOwn(changed, 'status')) {
+        changed.statusByHand = true;
+        base.statusByHand = m.original?.statusByHand ?? null;
+      }
+      if (Object.keys(changed).length) await store.patch(collection, id, changed, base);
+    } else {
+      const result = await store.add(collection, fields);
+      recordId = result.id;
+    }
+    if (['events', 'routine', 'timetable', 'breaks'].includes(collection)) {
+      const category = calendarCategory({ ...fields, collection }, new Map(s.clubs.map((club) => [club.id, club])));
+      if (u.calendarScopes?.length && !u.calendarScopes.includes(category))
+        u.calendarScopes = [...u.calendarScopes, category];
+      if (!u.calendarScopes?.length && category === 'school') u.includeSchool = true;
+      if (collection === 'routine') u.routines = true;
+      const targets = fields.who || fields.personIds || (fields.person ? [fields.person] : []);
+      if (u.person !== 'all' && targets.length && !targets.includes(u.person)) u.person = targets[0];
+      u.view = 'calendar';
+      if (fields.date || fields.from) u.date = fields.date || fields.from;
+      else if (fields.day) {
+        const anchor = u.date || todayOf(s);
+        const weekday = new Date(anchor + 'T12:00Z').getUTCDay() || 7;
+        u.date = addDays(anchor, (fields.day - weekday + 7) % 7);
+      }
+    }
+    if (collection === 'events') {
+      u.date = fields.start.slice(0, 10);
+      u.view = 'calendar';
+      u.period = 'day';
+      open({ name: 'event', id: recordId, value: u.date }, true);
+    } else if (collection === 'people') {
+      back();
+      notify(id ? 'Profile updated.' : fields.name + ' added to the family schedule.');
+      return;
+    } else if (collection === 'todos') open({ name: 'task', id: recordId }, true);
+    else close();
+    notify('Saved to the schedule.');
+    return;
+  }
+  if (type === 'import') {
+    const files = [...(m.draft?.files || []), ...Array.from(form.elements.files.files || [])],
+      text = v('text');
+    if (!text && !files.length) throw Error('Paste a message or choose at least one image.');
+    if (
+      files.length > 4 ||
+      files.some((file) => !safeFormats.split(',').includes(file.type)) ||
+      files.reduce((sum, file) => sum + file.size, 0) > 6 * 1024 * 1024
+    )
+      throw Error('Choose up to four JPEG, PNG or WebP images, up to 6 MB in total.');
+    if (s.online === false) {
+      const draftId = await store.enqueueDraft({ text, files, kind: v('kind'), personId: v('personId') });
+      if (m.shareId) await store.removeDraft(m.shareId);
+      open({ name: 'saved-draft', id: draftId });
+      return;
+    }
+    const result = await act('submitImport', {
+      text,
+      images: await Promise.all(files.map(fileData)),
+      kind: v('kind'),
+      personId: v('personId') === 'both' ? null : v('personId'),
+    });
+    if (m.shareId) await store.removeDraft(m.shareId);
+    open({ name: 'review', id: result.id || result.inboxId });
+    notify('Import sent for review.');
+    return;
+  }
+  if (type === 'review') {
+    const q = s.inbox.find((x) => x.id === form.dataset.id),
+      rows = q.candidates || q.items || q.drafts || [];
+    const decisions = rows.map((r, i) => {
+      const action = v('decision-' + i),
+        targetId = v('target-' + i),
+        fields = { ...r.fields };
+      const label = v('label-' + i);
+      if (label)
+        fields['title' in fields || ['events', 'todos'].includes(r.collection) ? 'title' : 'label'] = label;
+      const whenKey = r.collection === 'events' ? 'start' : r.collection === 'todos' ? 'due' : null;
+      if (whenKey && f.has('when-' + i) && v('when-' + i)) fields[whenKey] = v('when-' + i);
+      for (const [key] of reviewFields(r.collection || 'events')) {
+        const keyName = 'review-' + i + '-' + key;
+        if (f.has(keyName) && v(keyName) !== String(fields[key] ?? '')) fields[key] = v(keyName);
+      }
+      if (r.collection === 'timetable' && v('review-' + i + '-person'))
+        fields.person = v('review-' + i + '-person');
+      if (action === 'update' && !targetId) throw Error('Choose an existing item for each update.');
+      return {
+        index: i,
+        action,
+        ...(action === 'update' ? { targetId } : {}),
+        ...(action !== 'skip' ? { fields } : {}),
+      };
+    });
+    let timetableReplacement;
+    if (f.has('replaceWeekly') && !f.has('roster'))
+      throw Error('Select the timetable replacement option to replace repeating slots.');
+    if (f.has('roster')) {
+      const selected = decisions.filter((x) => x.action !== 'skip').map((x) => x.fields);
+      const personId = selected[0]?.person || selected[0]?.personIds?.[0],
+        kind = selected[0]?.kind;
+      if (
+        !personId ||
+        !kind ||
+        selected.some((x) => (x.person || x.personIds?.[0]) !== personId || x.kind !== kind)
+      )
+        throw Error('Select slots for one person and timetable type.');
+      if (f.has('replaceWeekly') && !selected.some((x) => x.day && !x.date))
+        throw Error('Select at least one repeating slot to replace weekly entries.');
+      timetableReplacement = { personId, kind, replaceWeekly: f.has('replaceWeekly') };
+    }
+    await act('review', { id: q.id, decisions, ...(timetableReplacement ? { timetableReplacement } : {}) });
+    open({ name: 'inbox' });
+    notify('Review saved.');
+    return;
+  }
+  if (type === 'invite') {
+    const r = await act('invite', { email: v('email'), role: v('role') });
+    open({
+      name: 'result',
+      title: 'Invitation ready',
+      message: 'Send this link to ' + v('email') + '. They have seven days to sign in with that address and accept.',
+      result: r.url,
+      shareInvite: true,
+    });
+    return;
+  }
+  if (type === 'trust') {
+    await act('trustSource', { email: v('email'), trusted: true });
+    open({ name: 'forwarding' });
+    notify('Sender preference saved.');
+    return;
+  }
+  if (type === 'widget') {
+    await act('approveWidget', { code: v('code') });
+    close();
+    notify('Widget paired.');
+    return;
+  }
+  if (type === 'preferences') {
+    if (Boolean(v('quietStart')) !== Boolean(v('quietEnd')))
+      throw Error('Choose both a start and end for quiet hours.');
+    await act('preferences', {
+      enabled: f.has('enabled'),
+      reminders: f.has('enabled'),
+      workReminders: f.has('workReminders'),
+      workPersonId: v('workPersonId') || null,
+      quietStart: v('quietStart'),
+      quietEnd: v('quietEnd'),
+    });
+    notify('Preferences saved.');
+    return;
+  }
+  if (type === 'feed') {
+    const r = await act('feed', {
+      type: v('type'),
+      ...(v('type') === 'work' ? { personId: v('personId') } : {}),
+      ...(v('type') === 'matches' ? { club: v('club'), team: v('team') } : {}),
+    });
+    open({
+      name: 'result',
+      title: 'Calendar link',
+      message: 'Add this private link as a subscription in your calendar app.',
+      result: r.url,
+    });
+    return;
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "name": "Lindqvist Team Sheet",
+  "timezone": "Europe/Stockholm",
+  "forwardAddress": "you+board@example.com",
+  "area": "Uppsala, Sweden",
+  "fillContext": "The kids: Alva (handball at Northside HK F2016, swimming at Seals SK) and Theo (basketball at River Hoops U10). Messages may be in Swedish or English.",
+  "examples": {
+    "party": "Maja's birthday party"
+  },
+  "league": {
+    "teamPrefix": "Northside ",
+    "teamMatch": "northside"
+  },
+  "clubs": [
+    {
+      "id": "northside",
+      "logoName": "Northside HK",
+      "sport": "handball",
+      "match": "\\bnorthside\\b"
+    },
+    {
+      "id": "hoops",
+      "logoName": "River Hoops",
+      "sport": "basketball",
+      "match": "\\briver hoops\\b"
+    },
+    {
+      "id": "seals",
+      "logoName": "Seals SK",
+      "sport": "swimming"
+    }
+  ],
+  "people": [
+    {
+      "id": "alva",
+      "kind": "kid",
+      "name": "Alva",
+      "initial": "A",
+      "colour": "#8A1C3F",
+      "order": 1
+    },
+    {
+      "id": "theo",
+      "kind": "kid",
+      "name": "Theo",
+      "initial": "T",
+      "colour": "#23803F",
+      "order": 2
+    },
+    {
+      "id": "sam",
+      "kind": "adult",
+      "name": "Sam",
+      "initial": "S",
+      "colour": "#475467",
+      "order": 10
+    },
+    {
+      "id": "robin",
+      "kind": "adult",
+      "name": "Robin",
+      "initial": "R",
+      "colour": "#475467",
+      "order": 11
+    }
+  ]
+}

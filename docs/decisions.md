@@ -2,6 +2,9 @@
 
 Newest first. Each entry says what was decided and why.
 
+## 2026-12-01: A phone app is being built in `app_code/`
+An installable web app on Firebase with a thin Android package and widget, open to any family. It replaces the 2026-10-10 "no PWA" entry below for the phone app; this board keeps running unchanged until the cut-over. The app's decisions are in `app_code/docs/decisions.md`.
+
 ## 2026-10-20: No data: URLs in the page, and no `assets`
 The other parent (invited by email) got "Forbidden", and the Share panel said "This version can't be shared by invitation". claude.ai refuses to share a page that contains encoded `data:` URLs, and the board had 616 of them (every inlined club logo plus one CSS arrow). Removing the `assets` capability alone (version 37) did not help; version 39, with no `data:` URLs, could be shared at once.
 - Logos are inlined as `[sport, names, mime, base64]` and turned into `blob:` URLs at runtime; the select arrow is a `blob:` URL set from script. Screenshots of all views were pixel-identical before and after.

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The board's colour tokens (board/index.src.html :root). -->
+<resources>
+    <color name="background">#F7F8FA</color>
+    <color name="background_dark">#0E1117</color>
+    <color name="accent">#1F4FD8</color>
+    <color name="kid1_soft">#F6E1E8</color>
+    <color name="kid2_soft">#DFF1E3</color>
+</resources>

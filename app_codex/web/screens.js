@@ -1,0 +1,662 @@
+import { eventStates, stateChips } from './event-states.js';
+import { clubBadge, opponents } from './club-symbols.js';
+import { timePlanner, calendarCategories, calendarCategory, personColor } from './calendar.js';
+import { agenda, dayKey, addDays, nextCommitment } from '../shared/schedule.js';
+import {
+  H,
+  icon,
+  mark,
+  btn,
+  navs,
+  dateLabel,
+  shortDate,
+  hm,
+  displayTime,
+  displayDateTime,
+  heroClock,
+  otherZone,
+  privacyLink,
+  colorStyle,
+  atLocal,
+  who,
+  chips,
+  ids,
+  itemKey,
+  personName,
+  external,
+  mapLink,
+  empty,
+  rowButton,
+  canEdit,
+} from './ui.js';
+
+export const todayOf = (s) => dayKey(s.now || new Date(), s.household?.timezone || 'Europe/Stockholm');
+export function entries(s, from, to, person = 'all') {
+  // Read the preceding weekday for shifts/practices that run past midnight.
+  // Keep the source occurrence intact while clipping its display to each visible date.
+  const result = [];
+  for (const row of agenda(s, addDays(from, -1), to, person)) {
+    const first = row.date > from ? row.date : from;
+    for (let d = first; d <= to; d = addDays(d, 1)) {
+      if (row.end <= (row.allDay ? d : d + 'T00:00') && d !== row.date) break;
+      result.push(d === row.date ? row : { ...row, date: d, occurrenceDate: row.date, continuation: true });
+    }
+  }
+  return result.sort((a, b) => a.date.localeCompare(b.date) || a.practical.localeCompare(b.practical));
+}
+export function changeLabel(r) {
+  if (r.changeNote) return r.changeNote.replace(/\b(?:[01]\d|2[0-3]):[0-5]\d\b/g, displayTime);
+  const change = r.lastChange || r.changes?.at?.(-1);
+  if (!change?.before) return '';
+  for (const [key, label] of [
+    ['meet', 'Meeting'],
+    ['start', 'Start'],
+    ['place', 'Venue'],
+  ]) {
+    const prev = change.before[key],
+      next = change.after?.[key];
+    if (prev && next && prev !== next)
+      return label + ' moved from ' + (key === 'place' ? prev : displayDateTime(prev));
+  }
+  return '';
+}
+const dateOf = (t) => String(t || '').slice(0, 10);
+export function weekStart(d) {
+  const w = new Date(d + 'T12:00:00Z').getUTCDay();
+  return addDays(d, -((w + 6) % 7));
+}
+export function monthStart(d) {
+  return d.slice(0, 8) + '01';
+}
+export function monthMove(d, delta) {
+  const t = new Date(monthStart(d) + 'T12:00:00Z');
+  t.setUTCMonth(t.getUTCMonth() + delta);
+  return t.toISOString().slice(0, 10);
+}
+function dayHeading(d, t) {
+  return d === t ? 'Today' : d === addDays(t, 1) ? 'Tomorrow' : dateLabel(d, { weekday: 'long' });
+}
+function taskDay(t) {
+  return dateOf(t.due);
+}
+export function taskGroup(t, local, today) {
+  if (t.done) return 'Completed';
+  if (!t.due) return 'No deadline';
+  const d = taskDay(t);
+  if (d < today || (d === today && hm(t.due) && t.due < local)) return 'Overdue';
+  if (d === today) return 'Due today';
+  if (d < addDays(weekStart(today), 7)) return 'This week';
+  return 'Later';
+}
+function tasksSorted(s, u) {
+  const now = atLocal(s.now, s.household.timezone),
+    t = todayOf(s);
+  const rank = { Overdue: 0, 'Due today': 1, 'This week': 2, Later: 3, 'No deadline': 4, Completed: 5 };
+  return (s.todos || [])
+    .filter((x) => u.person === 'all' || ids(x).some((id) => id === u.person || id === 'both'))
+    .sort(
+      (a, b) =>
+        rank[taskGroup(a, now, t)] - rank[taskGroup(b, now, t)] ||
+        String(a.due || '9999').localeCompare(b.due || '9999') ||
+        Number(b.priority === 'high') - Number(a.priority === 'high'),
+    );
+}
+function filters(s, u) {
+  return (
+    '<div class="filter-scroll" aria-label="People">' +
+    [['all', 'Everyone'], ...(s.people || []).map((p) => [p.id, p.name])]
+      .map(
+        ([id, name]) =>
+          '<button class="filter" type="button" aria-pressed="' +
+          (id === u.person) +
+          '" data-action="person" data-id="' +
+          H(id) +
+          '">' +
+          (id === 'all'
+            ? icon('users')
+            : '<span class="filter-dot" aria-hidden="true"' + colorStyle(s, id) + '></span>') +
+          H(name) +
+          '</button>',
+      )
+      .join('') +
+    '</div>'
+  );
+}
+export function eventRow(s, r, person = 'all') {
+  const key = itemKey(r),
+    states = eventStates(s, r, person),
+    time = displayTime(r.practical) || displayTime(r.start) || 'All day';
+  const meet = hm(r.practical) && hm(r.practical) !== hm(r.start);
+  const meta = [who(s, r), r.place, meet ? 'Starts ' + displayTime(r.start) : ''].filter(Boolean).join(' · ');
+  return (
+    '<button type="button" class="event-row ' +
+    (r.eligible === false ? 'muted-row' : '') +
+    '" data-action="event" data-id="' +
+    H(key) +
+    '" data-value="' +
+    H(r.date) +
+    '"><span class="time">' +
+    H(time) +
+    (meet ? '<small>Meet</small>' : '') +
+    '</span><span class="event-title"><strong>' +
+    clubBadge(s, r.club, 'small-crest') +
+    H(r.title || 'Untitled') +
+    '</strong><small>' +
+    H(meta) +
+    '</small>' +
+    opponents(s, r) +
+    stateChips(states, 'row-states') +
+    '</span>' +
+    icon('chevron') +
+    '</button>'
+  );
+}
+function taskRow(t, s) {
+  const group = taskGroup(t, atLocal(s.now, s.household.timezone), todayOf(s)),
+    urgent = ['Overdue', 'Due today'].includes(group);
+  return (
+    '<button type="button" class="task-row" data-action="task" data-id="' +
+    H(t.id) +
+    '"><span class="task-symbol ' +
+    (urgent ? 'urgent' : '') +
+    '">' +
+    icon(t.done ? 'check' : urgent ? 'clock' : 'tasks') +
+    '</span><span><strong>' +
+    H(t.title) +
+    '</strong><small>' +
+    H([who(s, t), t.due ? (urgent ? group : shortDate(t.due)) : t.dueLabel].filter(Boolean).join(' · ')) +
+    '</small></span>' +
+    icon('chevron') +
+    '</button>'
+  );
+}
+function header(title, desc, action = 'add') {
+  return (
+    '<header class="page-head"><div class="title-stack"><h1>' +
+    H(title) +
+    '</h1><p>' +
+    H(desc) +
+    '</p></div>' +
+    (action
+      ? btn('Add', action, {
+          cls: 'button primary add-main',
+          glyph: 'plus',
+          title: action === 'task-add' ? 'Add a to-do' : 'Add to the schedule',
+        })
+      : '') +
+    '</header>'
+  );
+}
+function sectionHead(title, extra = '') {
+  return '<div class="section-head"><h2>' + H(title) + '</h2>' + extra + '</div>';
+}
+function calendarArt() {
+  return '<div class="pitch-art" aria-hidden="true"><i></i><b></b><em></em><span></span></div>';
+}
+function hero(s, r, t, selectedPerson) {
+  if (!r)
+    return (
+      '<section class="hero quiet-hero">' +
+      calendarArt() +
+      '<div class="hero-copy"><span class="eyebrow">' +
+      icon('flag') +
+      'Up next</span><h2>A little breathing room.</h2><p>No upcoming timed commitments in the next two weeks.</p></div></section>'
+    );
+  const meet = hm(r.practical) && hm(r.practical) !== hm(r.start),
+    timing = heroClock(r.practical || r.start),
+    change = changeLabel(r);
+  const people = ids(r);
+  const person = people.length === 1 ? s.people.find((p) => p.id === people[0]) : null;
+  const color = person?.color || person?.colour;
+  const edge = /^#[\da-f]{6}$/i.test(color || '') ? ' style="--person-color:' + color + '"' : '';
+  return (
+    '<section class="hero"' +
+    edge +
+    '>' +
+    calendarArt() +
+    '<div class="hero-copy"><div class="hero-top"><span class="eyebrow">' +
+    icon('flag') +
+    'Up next</span><span class="hero-when">' +
+    H(r.date === t ? 'Today' : r.date === addDays(t, 1) ? 'Tomorrow' : shortDate(r.date)) +
+    '</span></div><div class="hero-time">' +
+    timing +
+    (meet ? ' <small>Meet</small>' : '') +
+    '</div><h2><button data-action="event" data-id="' +
+    H(itemKey(r)) +
+    '" data-value="' +
+    H(r.date) +
+    '">' +
+    clubBadge(s, r.club, 'hero-crest') +
+    H(r.title) +
+    '</button></h2><div class="hero-meta">' +
+    H(
+      [
+        who(s, r),
+        meet ? 'Starts ' + displayTime(r.start) : '',
+        !r.allDay && r.end ? 'Finishes ' + displayTime(r.end) : '',
+        r.place,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    ) +
+    '</div>' +
+    opponents(s, r) +
+    stateChips(eventStates(s, r, selectedPerson), 'hero-states') +
+    (r.notes ? '<p class="hero-note">' + H(r.notes) + '</p>' : '') +
+    (change ? '<p class="hero-change">' + icon('clock') + H(change) + '</p>' : '') +
+    '<div class="hero-actions">' +
+    btn('Details', 'event', { cls: 'button on-hero', id: itemKey(r), value: r.date, glyph: 'arrow' }) +
+    external('Directions', mapLink(r.place), 'location', 'button ghost-hero') +
+    '</div></div></section>'
+  );
+}
+function openDrafts(s) {
+  return (s.inbox || []).filter((x) => ['review', 'pending', 'ready', 'draft'].includes(x.status || x.state));
+}
+function inboxButton(s) {
+  const n = openDrafts(s).length;
+  return (
+    '<button class="icon-button" data-action="inbox" aria-label="Inbox' +
+    (n ? ', ' + n + ' to review' : '') +
+    '">' +
+    icon('inbox') +
+    (n ? '<i class="unread-dot"></i>' : '') +
+    '</button>'
+  );
+}
+function today(s, u) {
+  const t = todayOf(s),
+    all = entries(s, t, addDays(t, 14), u.person),
+    tasks = tasksSorted(s, u).filter((x) => !x.done);
+  const next = nextCommitment(all, s.now || Date.now(), s.household.timezone);
+  const dayRows = all.filter((r) => r.date === t);
+  const dayList = dayRows.length
+    ? dayRows.map((r) => eventRow(s, r, u.person)).join('')
+    : empty('A clear day', 'There are no items for this selection.');
+  const alerts = openDrafts(s);
+  const tmr = addDays(t, 1),
+    tomorrow = all.filter((r) => r.date === tmr);
+  return (
+    header('Today', dateLabel(t), canEdit(s) ? 'add' : '') +
+    filters(s, u) +
+    '<div class="dashboard"><div class="main-col">' +
+    hero(s, next, t, u.person) +
+    '<section class="schedule-list">' +
+    sectionHead(
+      'Today’s schedule',
+      '<span class="count">' + dayRows.length + ' ' + (dayRows.length === 1 ? 'item' : 'items') + '</span>',
+    ) +
+    dayList +
+    '</section>' +
+    (tomorrow.length
+      ? '<section class="schedule-list">' +
+        sectionHead(
+          'Tomorrow',
+          btn('Calendar', 'nav', { cls: 'text-button', id: 'calendar', glyph: 'arrow' }),
+        ) +
+        tomorrow
+          .slice(0, 4)
+          .map((r) => eventRow(s, r, u.person))
+          .join('') +
+        '</section>'
+      : '') +
+    '</div><aside class="right-col"><section class="panel">' +
+    sectionHead('To-dos', btn('View all', 'nav', { cls: 'text-button', id: 'tasks' })) +
+    (tasks.length
+      ? tasks
+          .slice(0, 2)
+          .map((x) => taskRow(x, s))
+          .join('')
+      : empty('All caught up', 'Open tasks will appear here.', 'check')) +
+    '</section><section class="panel inbox-panel">' +
+    sectionHead('Household inbox') +
+    rowButton(
+      alerts.length
+        ? alerts.length + ' ' + (alerts.length === 1 ? 'item needs' : 'items need') + ' review'
+        : 'Inbox is up to date',
+      alerts.length
+        ? 'Check details before adding them to the schedule.'
+        : 'Open imported messages and their review history.',
+      'inbox',
+      '',
+      'inbox',
+    ) +
+    '</section></aside></div>'
+  );
+}
+function controls(u, scope) {
+  const periods = scope === 'tasks' ? ['Open', 'Completed'] : ['Day', 'Week', 'Month'];
+  return (
+    '<div class="date-tools"><div class="switcher" aria-label="View">' +
+    periods
+      .map(
+        (x) =>
+          '<button type="button" data-action="period" data-id="' +
+          H(x.toLowerCase()) +
+          '" aria-pressed="' +
+          (u.period === x.toLowerCase()) +
+          '">' +
+          H(x) +
+          '</button>',
+      )
+      .join('') +
+    '</div><div class="date-nav">' +
+    btn('', 'move', { cls: 'icon-button', value: '-1', glyph: 'left', title: 'Previous ' + u.period }) +
+    btn('Today', 'date-today', { cls: 'button small' }) +
+    btn('', 'move', { cls: 'icon-button', value: '1', glyph: 'chevron', title: 'Next ' + u.period }) +
+    '</div></div>'
+  );
+}
+function selectDay(d, u, t, rows) {
+  return (
+    '<button type="button" class="day-pick ' +
+    (d === t ? 'is-today' : '') +
+    '" data-action="date" data-id="' +
+    d +
+    '" aria-pressed="' +
+    (d === u.date) +
+    '" aria-label="' +
+    H(shortDate(d) + ', ' + rows.length + ' items') +
+    '"><small>' +
+    H(dateLabel(d, { weekday: 'short' })) +
+    '</small><b>' +
+    Number(d.slice(8)) +
+    '</b><i class="' +
+    (rows.length ? 'has-items' : '') +
+    '"></i></button>'
+  );
+}
+function planner(s, u) {
+  const t = todayOf(s),
+    d = u.date || t,
+    ws = weekStart(d),
+    start = monthStart(d);
+  const from = u.period === 'month' ? weekStart(start) : ws,
+    to = u.period === 'month' ? addDays(weekStart(monthMove(start, 1)), 6) : addDays(ws, 6);
+  const scopes = u.calendarScopes || [];
+  const clubs = new Map((s.clubs || []).map((club) => [club.id, club]));
+  const all = entries(s, from, to, u.person).filter((r) => {
+    if (r.collection === 'routine' && u.routines === false) return false;
+    const category = calendarCategory(r, clubs);
+    return scopes.length ? scopes.includes(category) : category !== 'school' || u.includeSchool !== false;
+  });
+  const rows = (x) => all.filter((r) => r.date === x);
+  const rangeLabel =
+    u.period === 'month'
+      ? dateLabel(d, { month: 'long', year: 'numeric' })
+      : u.period === 'week'
+        ? shortDate(ws) + ' – ' + shortDate(addDays(ws, 6))
+        : dateLabel(d);
+  let picker = '';
+  if (u.period === 'month') {
+    let cells = '';
+    for (let i = 0; i < 42; i++) {
+      const date = addDays(from, i);
+      if (i >= 28 && date >= monthMove(start, 1) && i % 7 === 0) break;
+      const rd = rows(date);
+      cells +=
+        '<button type="button" class="month-cell ' +
+        (date.slice(0, 7) !== start.slice(0, 7) ? 'outside ' : '') +
+        (date === t ? 'is-today' : '') +
+        '" data-action="date" data-id="' +
+        date +
+        '" aria-pressed="' +
+        (date === d) +
+        '" aria-label="' +
+        H(shortDate(date) + ', ' + rd.length + ' items') +
+        '"><b>' +
+        Number(date.slice(8)) +
+        '</b><span>' +
+        rd
+          .slice(0, 3)
+          .map((r) => '<i style="background-color:' + personColor(s, r.personIds.length === 1 ? r.personIds[0] : '') + '"></i>')
+          .join('') +
+        '</span></button>';
+    }
+    picker =
+      '<div class="month-grid">' +
+      ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w) => '<small>' + w + '</small>').join('') +
+      cells +
+      '</div>';
+  } else if (u.period === 'day') {
+    picker =
+      '<div class="week-strip">' +
+      Array.from({ length: 7 }, (_, i) => {
+        const a = addDays(ws, i);
+        return selectDay(a, u, t, rows(a));
+      }).join('') +
+      '</div>';
+  }
+  const drawDay = (date, rd) =>
+    '<section class="schedule-list">' +
+    sectionHead(
+      u.period === 'day'
+        ? 'Day agenda'
+        : dayHeading(date, t) + ' · ' + dateLabel(date, { day: 'numeric', month: 'short' }),
+    ) +
+    (rd.length
+      ? rd.map((r) => eventRow(s, r, u.person)).join('')
+      : empty('Nothing scheduled', 'Choose another day or adjust the calendar filters.')) +
+    '</section>';
+  const dates = u.period === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(ws, i)) : [d];
+  // A child's calendar still needs the caregivers' work overlay for transport planning.
+  const childFilter = s.people.some((p) => p.id === u.person && ['child', 'kid'].includes(p.kind));
+  const workContext =
+    !scopes.length && childFilter && u.period !== 'month'
+      ? entries(s, from, to, 'all').filter(
+          (r) =>
+            r.collection === 'timetable' &&
+            r.kind === 'work' &&
+            !all.some((item) => item.date === r.date && itemKey(item) === itemKey(r)),
+        )
+      : [];
+  const board =
+    u.period === 'month'
+      ? ''
+      : timePlanner({
+          s,
+          u,
+          dates,
+          rows: all,
+          workContext,
+          status: (r) => eventStates(s, r, u.person),
+        });
+  const switches = '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' +
+    Object.entries({ all: 'All', ...calendarCategories }).map(([id, name]) =>
+      '<button type="button" data-action="calendar-scope" data-id="' + id + '" aria-pressed="' +
+      (id === 'all' ? scopes.length === 0 : scopes.includes(id)) + '">' + name + '</button>'
+    ).join('') + '</div>';
+  const tools = '<div class="planner-switches">' +
+    btn('Possible matches', 'fixtures', { cls: 'text-button', glyph: 'calendar' }) +
+    btn('Calendar tools', 'calendar-tools', { cls: 'text-button', glyph: 'layers' }) +
+    (!scopes.length && u.includeSchool === false
+      ? btn('School hidden in All', 'calendar-tools', { cls: 'text-button' }) : '') + '</div>';
+  return (
+    header('Calendar', rangeLabel, canEdit(s) ? 'add' : '') +
+    filters(s, u) +
+    switches +
+    controls(u, 'calendar') +
+    tools +
+    '<div class="visual-planner">' +
+    picker +
+    board +
+    '<div class="planner-agenda">' +
+    drawDay(d, rows(d)) +
+    '</div></div>'
+  );
+}
+function tasksView(s, u) {
+  const all = tasksSorted(s, u),
+    done = u.todoView === 'done',
+    items = all.filter((x) => Boolean(x.done) === done);
+  const now = atLocal(s.now, s.household.timezone),
+    t = todayOf(s);
+  let body = '';
+  for (const name of ['Overdue', 'Due today', 'This week', 'Later', 'No deadline', 'Completed']) {
+    const group = items.filter((x) => taskGroup(x, now, t) === name);
+    if (group.length)
+      body +=
+        '<section class="schedule-list">' +
+        sectionHead(name, '<span class="count">' + group.length + '</span>') +
+        group.map((task) => taskRow(task, s)).join('') +
+        '</section>';
+  }
+  return (
+    header('To-dos', 'Shared replies, sign-ups and deadlines.', canEdit(s) ? 'task-add' : '') +
+    filters(s, u) +
+    '<div class="switcher">' +
+    [
+      ['open', 'Open'],
+      ['done', 'Completed'],
+    ]
+      .map(
+        ([v, n]) =>
+          '<button data-action="task-filter" data-id="' +
+          v +
+          '" aria-pressed="' +
+          (u.todoView === v) +
+          '">' +
+          n +
+          ' · ' +
+          all.filter((x) => Boolean(x.done) === (v === 'done')).length +
+          '</button>',
+      )
+      .join('') +
+    '</div><div class="reading-width">' +
+    (body ||
+      empty(
+        done ? 'No completed to-dos' : 'All caught up',
+        done ? 'Completed items will appear here.' : 'There are no open items for this selection.',
+        'tasks',
+      )) +
+    '</div>'
+  );
+}
+function nav(s, u, mobile = false) {
+  return (
+    '<nav class="' +
+    (mobile ? 'bottom-nav' : 'side-nav') +
+    '" aria-label="' +
+    (mobile ? 'Mobile' : 'Primary') +
+    '">' +
+    navs
+      .map(
+        ([v, n]) =>
+          '<button data-action="nav" data-id="' +
+          v +
+          '"' +
+          (v === u.view ? ' aria-current="page"' : '') +
+          '>' +
+          icon(v) +
+          '<span>' +
+          n +
+          '</span></button>',
+      )
+      .join('') +
+    '</nav>'
+  );
+}
+export function shell(s, u) {
+  const contents =
+    u.view === 'calendar'
+      ? planner(s, u)
+      : u.view === 'tasks'
+        ? tasksView(s, u)
+        : today(s, u);
+  const sync =
+    s.online === false
+      ? 'Offline · saved schedule'
+      : (s.pending || []).length
+        ? 'Changes waiting to sync'
+        : '';
+  const c = (s.conflicts || []).length;
+  const zone = otherZone(s.household.timezone);
+  return (
+    '<div class="app-shell"><aside class="sidebar"><div class="wordmark">' +
+    mark() +
+    'Team Sheet</div>' +
+    nav(s, u) +
+    '<div class="sidebar-bottom">' +
+    btn('Settings', 'settings', { cls: 'utility', glyph: 'settings' }) +
+    '</div></aside><div class="workspace"><header class="topbar"><div class="mobile-brand">' +
+    mark() +
+    'Team Sheet</div><button class="household-name" data-action="settings">' +
+    icon('users') +
+    '<span>' +
+    H(s.household.name || 'Household') +
+    '</span></button><div class="top-tools">' +
+    (s.mode === 'demo'
+      ? s.canConnect
+        ? btn('Leave demo', 'leave-demo', { cls: 'button small' })
+        : '<span class="demo-badge">Demo</span>'
+      : '') +
+    inboxButton(s) +
+    btn('', 'settings', {
+      cls: 'icon-button settings-mobile',
+      glyph: 'settings',
+      title: 'Household settings',
+    }) +
+    '</div></header><main id="content">' +
+    (c
+      ? rowButton(
+          c + ' ' + (c === 1 ? 'edit needs' : 'edits need') + ' review',
+          'Choose which change to keep.',
+          'conflicts',
+          '',
+          'alert',
+        )
+      : '') +
+    (sync ? '<div class="sync-banner">' + icon('clock') + H(sync) + '</div>' : '') +
+    (zone ? '<div class="zone-note">' + icon('clock') + 'Household time · ' + H(zone) + '</div>' : '') +
+    contents +
+    '</main></div>' +
+    nav(s, u, true) +
+    '</div>'
+  );
+}
+export function onboarding(s, link) {
+  let card = '';
+  if (!s.user) {
+    card =
+      (link?.invite
+        ? '<h1>Join a household.</h1><p>Sign in or create an account with the email address from your invitation.</p>'
+        : '<h1>Your family’s team sheet.</h1><p>Keep practices, school days, work shifts and replies together in one shared schedule.</p>') +
+      '<div class="intro-buttons">' +
+      btn('Sign in with Google', 'signin', { cls: 'button primary', glyph: 'arrow' }) +
+      btn('Continue with email', 'auth', { cls: 'button' }) +
+      btn('Explore the demo', 'demo', { cls: 'button' }) +
+      '</div>';
+  } else if (link?.invite)
+    card =
+      '<h1>Join a household.</h1><p>Accept this invitation to see your shared family schedule.</p>' +
+      verificationControls(s, link.invite);
+  else
+    card =
+      '<h1>Set up your household.</h1><form data-form="household"><label class="field">Household name<input name="name" required maxlength="70" placeholder="Family name"></label><label class="field">Children’s names<input name="children" placeholder="Names, separated by commas"></label><label class="field">Adults’ names<input name="adults" placeholder="Names, separated by commas"></label><label class="field">Time zone<input name="timezone" required value="' +
+      H(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC') +
+      '"></label><button class="button primary">Create household</button></form>';
+  return (
+    '<main id="content" class="welcome"><div class="welcome-brand">' +
+    mark() +
+    'Family Team Sheet</div><div class="welcome-card"><div class="welcome-art" aria-hidden="true">' +
+    calendarArt() +
+    '</div><div>' +
+    card +
+    '<p class="privacy-link">' +
+    privacyLink +
+    '</p></div></div></main>'
+  );
+}
+
+export function verificationControls(s, token = '') {
+  if (s.user?.emailVerified === false && s.mode === 'firebase')
+    return (
+      '<p>Verify ' +
+      H(s.user.email) +
+      ' using the link in your inbox. After verification, return here and check again.</p><div class="actions">' +
+      btn('Resend verification email', 'verify-email', { glyph: 'mail' }) +
+      btn('I verified my email', 'refresh-user', { cls: 'button primary' }) +
+      '</div>'
+    );
+  return token ? btn('Accept invitation', 'accept-invite', { id: token, cls: 'button primary' }) : '';
+}

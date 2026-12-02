@@ -1,0 +1,20 @@
+{
+  "name": "@teamsheet/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "prepare-board": "node scripts/prepare.mjs",
+    "dev": "npm run prepare-board && vite",
+    "build": "npm run prepare-board && vite build",
+    "preview": "vite preview --port 4317 --strictPort",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@teamsheet/shared": "*",
+    "firebase": "^13.4.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "vite": "^8.4.0"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "name": "@teamsheet/email-worker",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Email Worker that hands forwarded email to Team Sheet's intake.",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\"",
+    "deploy": "npx wrangler@4 deploy"
+  }
+}

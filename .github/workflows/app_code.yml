@@ -1,0 +1,111 @@
+# Checks the Android app work in app_code/ (the board in board/ is not affected).
+name: app_code
+
+on:
+  push:
+    paths: ["app_code/**", "board/**", "config/**", "scripts/build_board.py", "scripts/calendar_plan.py", ".github/workflows/app_code.yml"]
+    branches: ["**"]
+    # A tag like app-code-android-demo-v0.2.0 also publishes the demo APK as a pre-release.
+    # (Tag pushes run whatever the paths; branch pushes only when the paths above change.)
+    tags: ["app-code-android-demo-v*"]
+  pull_request:
+    paths: ["app_code/**", "board/**", "config/**", "scripts/build_board.py", "scripts/calendar_plan.py", ".github/workflows/app_code.yml"]
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app_code
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app_code/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4 # the Firebase emulators run on Java
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - name: Unit tests (scheduling rules, functions)
+        run: npm test
+      - name: Security rules and widget feed (Firestore emulator)
+        run: npm run test:emulator
+      - name: Build
+        run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Phone tests (sample board, share into the app, offline)
+        run: npm run test:e2e
+        env:
+          PW_CHANNEL: ""
+      - name: Signed-in tests (auth and Firestore emulators)
+        run: npm run test:e2e:emulator
+        env:
+          PW_CHANNEL: ""
+
+  android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # only used to publish the demo pre-release on a demo tag
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app_code/package-lock.json
+      - name: Build the web app (bundled in the demo app)
+        working-directory: app_code
+        run: npm ci && npm run build
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      # The same debug key every run, so a newer demo installs over an older one.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: teamsheet-android-debug-keystore
+      - name: Build both Android apps (connected and demo, debug) and check them
+        # Maven Central sometimes refuses downloads ("429 Too Many Requests"); only that is retried.
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if gradle -p app_code/android --continue assembleDebug lintConnectedDebug lintDemoDebug 2>&1 | tee gradle.log; then exit 0; fi
+            grep -qE "status code 429|Could not GET|Could not resolve|Connection reset" gradle.log || exit 1
+            echo "::warning::Downloads refused (attempt $attempt); retrying in 60 seconds"
+            sleep 60
+          done
+          exit 1
+      - name: Name the demo APK
+        run: |
+          cp app_code/android/app/build/outputs/apk/demo/debug/app-demo-debug.apk team-sheet-demo.apk
+          sha256sum team-sheet-demo.apk | tee team-sheet-demo.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: team-sheet-demo-apk
+          path: |
+            team-sheet-demo.apk
+            team-sheet-demo.apk.sha256
+      - name: Publish the demo pre-release (demo tags only)
+        if: startsWith(github.ref, 'refs/tags/app-code-android-demo-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Creates the pre-release, or (if it already exists) replaces its APK with this build.
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            gh release upload "${GITHUB_REF_NAME}" team-sheet-demo.apk --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" team-sheet-demo.apk --prerelease \
+              --title "Team Sheet for Android (app_code) · demo ${GITHUB_REF_NAME#app-code-android-demo-v}" \
+              --notes-file app_code/android/DEMO_RELEASE.md
+          fi

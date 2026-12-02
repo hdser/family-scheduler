@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- app_name is in connected/ and demo/ -->
+    <string name="widget_name">Team Sheet · Today</string>
+    <string name="widget_description">What\'s next for your family, and when to be there</string>
+    <string name="connect_title">Connect the widget</string>
+    <!-- launch_url, share_target and asset_statements come from app/build.gradle.kts (teamsheet.host). -->
+</resources>
