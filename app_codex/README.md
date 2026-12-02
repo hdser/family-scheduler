@@ -96,6 +96,8 @@ The Android project produces an APK and a Play App Bundle. The widget and app li
 
 ## Architecture and data
 
+The architecture guide traces a calendar edit from one phone to another, follows a coach’s correction through the import service, and records the remaining public-release checks. [Implementation diagrams and release status](ARCHITECTURE.md)
+
 - **web/** contains Today, the shared calendar for sports, work, school and other activities, To-dos, import review, sign-in and household settings. The service worker caches versioned public assets. On a trusted device, the web adapter stores a household-scoped agenda and pending edits in IndexedDB. A rejected edit remains available for resolution. The browser never receives an AI key or the mail relay secret.
 - **shared/** expands dated events, routine preferences and one-date exceptions in household wall time, derives practical meeting times, and generates reminder instants and stable calendar entries. Daylight-saving transitions and exclusive all-day end dates have regression fixtures.
 - **functions/** implements the authenticated HTTP API, Firestore import processing and reminder planning and dispatch. All public client writes pass through role and field checks. Original model input is temporary. The database holds proposed and accepted changes, per-household monthly usage, and event-source metadata.
