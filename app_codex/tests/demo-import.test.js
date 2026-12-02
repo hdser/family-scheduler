@@ -30,3 +30,11 @@ test('a pasted description and a correction produce distinct suggestions on the 
   assert.equal(original.meet, '08:30');
   assert.equal(correction.fields.start, original.start);
 });
+test('a recurring notice cannot be applied as a one-off by the example inbox', () => {
+  for (const text of ['Every Monday at 16:00, floorball', 'Floorball every other Monday at 16:00']) {
+    const data = example();
+    assert.throws(() => demoImport(data, { text }, '2026-10-17T05:30:00Z'));
+    assert.equal(data.inbox.length, 0);
+    assert.equal(data.settings.used, 0);
+  }
+});

@@ -1,74 +1,11 @@
 import { addDays } from './schedule.js';
-
-// Separators keep a location or title from swallowing the words on the other side
-// of a date, time or person's name once that field has been read.
-const boundary = '\u0000';
-const weekdays = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
-const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
-const dateWords = words => words.flatMap(word => [word, word.slice(0, 3)]).join('|');
-const month = dateWords(months) + '|sept';
-const monthDay = '(\\d{1,2})(?:st|nd|rd|th)?';
-const year = '(?:,?\\s+(\\d{4}))?';
-
-function calendarDate(year, month, day) {
-  const date = new Date(Date.UTC(year, month - 1, day, 12));
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
-  return date.toISOString().slice(0, 10);
-}
-
-function readDate(input, today, selectedDate, needsReview) {
-  const dates = [], days = [], phrases = [];
-  let text = input.replace(/(\d{4}-\d{2}-\d{2})T(?=\d{2}:\d{2})/g, '$1 ');
-  function take(expression, resolve, values = dates) {
-    text = text.replace(expression, (...match) => {
-      phrases.push(match[0].trim());
-      values.push(resolve(...match));
-      return boundary;
-    });
-  }
-  function monthDate(name, day, explicitYear) {
-    if (!name) return null;
-    const number = months.findIndex(m => m.startsWith(name.toLowerCase().slice(0, 3))) + 1;
-    const thisYear = Number(today.slice(0, 4));
-    const date = calendarDate(Number(explicitYear) || thisYear, number, Number(day));
-    return date && !explicitYear && date < today ? calendarDate(thisYear + 1, number, Number(day)) : date;
-  }
-  take(/\b(?:on\s+)?(\d{4})-(\d{2})-(\d{2})\b/gi, (_, y, m, d) => calendarDate(+y, +m, +d));
-  take(new RegExp('\\b(?:on\\s+)?(' + month + ')\\.?\\s+' + monthDay + year + '\\b', 'gi'),
-    (_, m, d, y) => monthDate(m, d, y));
-  take(new RegExp('\\b(?:on\\s+)?' + monthDay + '\\s+(?:of\\s+)?(' + month + ')\\.?' + year + '\\b', 'gi'),
-    (_, d, m, y) => monthDate(m, d, y));
-  take(/\b(?:on\s+)?(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/g, (_, first, second, y) => {
-    const a = Number(first), b = Number(second);
-    if ((a <= 12 && b <= 12 && a !== b) || (y && y.length !== 4)) return null;
-    const d = a > 12 ? a : b, m = a > 12 ? b : a;
-    return monthDate(months[m - 1] || '', d, y);
-  });
-  take(/\b(the day after tomorrow|tomorrow|today|tonight|yesterday)\b/gi, word =>
-    addDays(today, { 'the day after tomorrow': 2, tomorrow: 1, today: 0, tonight: 0, yesterday: -1 }[word.toLowerCase()]));
-  take(/\bin (\d{1,3}) days?\b/gi, (_, n) => addDays(today, Number(n)));
-  take(new RegExp('\\b(?:on\\s+)?(?:(next|this)\\s+)?(' + dateWords(weekdays) + ')\\b', 'gi'),
-    (_, which, name) => ({ index: weekdays.findIndex(d => d.startsWith(name.toLowerCase())), next: which?.toLowerCase() === 'next' }), days);
-  const weekdayOf = date => new Date(date + 'T12:00Z').getUTCDay();
-  // A weekday accompanying an explicit date is usually a qualifier, e.g. "Sun 18 Oct".
-  const date = dates[0] || selectedDate || today;
-  if (dates.length) {
-    if (dates.some(d => !d || d !== date) || days.some(d => d.index !== weekdayOf(date)))
-      needsReview.push('Check the event date for “' + phrases.join(' / ') + '”.');
-    return { text, date };
-  }
-  if (days.length === 1) {
-    const offset = (days[0].index - weekdayOf(today) + 7) % 7;
-    return { text, date: addDays(today, offset || (days[0].next ? 7 : 0)) };
-  }
-  needsReview.push(days.length ? 'Choose the event date.' : 'Check the date. The selected calendar day is filled in.');
-  return { text, date };
-}
+import { boundary, readDate, readWeeklyDates, remainingRepeatIssue } from './description-dates.js';
+export { hasRepeatPattern } from './description-dates.js';
 
 const spokenHours = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
 const spokenHour = new RegExp('^(?:' + spokenHours.join('|') + ')', 'i');
 const clock = '(?:noon|midnight|(?:\\d{1,2}|' + spokenHours.join('|') + ')(?::\\d{2})?(?:\\s*[ap]\\.?m\\.?)?)';
-const range = new RegExp('\\b(?:from\\s+|between\\s+)?(' + clock + ')\\s*(?:[-–—]|to\\b|until\\b|till\\b|and\\b)\\s*(' + clock + ')(?![\\p{L}\\d]|:\\d)', 'giu');
+const range = new RegExp('\\b(?:(?:from|between|at)\\s+)?(' + clock + ')\\s*(?:[-–—]|to\\b|until\\b|till\\b|and\\b)\\s*(' + clock + ')(?![\\p{L}\\d]|:\\d)', 'giu');
 const single = new RegExp('\\b(at\\s+)?(' + clock + ')(?![\\p{L}\\d]|:\\d)', 'giu');
 
 function readClock(value) {
@@ -87,9 +24,14 @@ function readClock(value) {
 
 function readTimes(input, date, needsReview) {
   const times = [];
-  let text = input.replace(range, (raw, a, b) => {
+  let text = input.replace(range, (raw, a, b, offset, source) => {
+    if (/\band\b/i.test(raw) && !/^(?:between|from)\b/i.test(raw)) {
+      needsReview.push('Choose which time belongs to this event.');
+      return boundary;
+    }
     // Leave bare numbers used for non-time ranges in the event title ("ages 5–8").
-    if (/^\d{1,2}\s*(?:[-–—]|and)\s*\d{1,2}$/i.test(raw)) {
+    if (/^\d{1,2}\s*(?:[-–—]|and)\s*\d{1,2}$/i.test(raw) &&
+      ((Number(a) <= 12 && Number(b) <= 12) || /\b(?:age[s]?|years?|groups?|sizes?)\s*$/i.test(source.slice(0, offset)))) {
       needsReview.push('Check whether “' + raw.trim() + '” is a time range.');
       return raw;
     }
@@ -157,13 +99,37 @@ function readPeople(input, people, needsReview) {
   return { text, personIds };
 }
 
+function eventKind(title) {
+  if (/\b(?:party|birthday|picnic|playdate)\b/i.test(title)) return 'social';
+  if (/\b(?:work|shift)\b/i.test(title)) return 'work';
+  if (/\b(?:tournament|championship)\b|\bcup$/i.test(title)) return 'tournament';
+  const sport = /\b(?:handball|football|soccer|basketball|volleyball|hockey|floorball|baseball|softball|tennis|badminton|rugby|swimming|gymnastics|athletics)\b/i.test(title);
+  const otherActivity = /\b(?:board games?|chess|music|choir|piano|guitar|violin|band|orchestra|theater|theatre|spelling|language)\b/i.test(title);
+  if ((sport || !otherActivity) && /\b(?:match|game)\b/i.test(title)) return 'match';
+  if (sport || (!otherActivity && /\b(?:practice|training)\b/i.test(title))) return 'training';
+  return /\bschool\b/i.test(title) ? 'school' : 'other';
+}
+
 export function parseEventDescription(description, { today, selectedDate = today, people = [] }) {
   const input = description.trim().normalize('NFC').replace(/\s+/gu, ' ');
   const needsReview = [];
-  const day = readDate(input, today, selectedDate, needsReview);
+  const day = readWeeklyDates(input, today) || readDate(input, today, selectedDate, needsReview);
   const times = readTimes(day.text, day.date, needsReview);
+  const recurrenceIssue = day.recurrenceIssue || (day.recurrence && (
+    needsReview.includes('Choose which time belongs to this event.')
+      ? 'Describe one repeating time slot per series.' : remainingRepeatIssue(times.text)));
+  if (recurrenceIssue) needsReview.push(recurrenceIssue);
+  if (day.recurrence && !times.start.includes('T') && !needsReview.length)
+    needsReview.push('Choose a start time for this weekly activity.');
+  // A labelled club is independent of the venue. Requiring a label keeps
+  // activity names such as "book club" and "chess club" intact.
+  let clubName = '';
+  let text = times.text.replace(/(?:,\s*club\s*:?\s+|\b(?:with|for)\s+(?:the\s+)?club\s+|\bclub\s*[:=]\s*)([^,;!?\u0000]+?)(?=\s+\b(?:for|at|in|with)\b|[,;!?\u0000]|$)/iu, (_, name) => {
+    clubName = name.trim().replace(/\.$/, '');
+    return boundary;
+  });
   let place = '';
-  let text = times.text.replace(/\b(?:at|in)\s+([^\u0000!?;]+?)(?=\s+\b(?:for|with)\b|[\u0000!?;]|$)/iu, (_, venue) => {
+  text = text.replace(/\b(?:at|in)\s+([^\u0000!?;]+?)(?=\s+\b(?:for|with)\b|[\u0000!?;]|$)/iu, (_, venue) => {
     place = venue.trim().replace(/[,.]+$/, '').trim();
     return boundary;
   });
@@ -182,10 +148,9 @@ export function parseEventDescription(description, { today, selectedDate = today
     .replace(/^(?:(?:please\s+)?(?:add|schedule)\s+|(?:there|it)(?: is|['’]s| will be)\s+|(?:has|have|is going to|is attending|will attend)\s+|(?:a|an)\s+)+/iu, '')
     .replace(/\ball[- ]day\b/i, '').trim();
   if (!title) needsReview.push('Give this event a name.');
-  const kind = /\b(?:party|birthday|picnic|playdate)\b/i.test(title) ? 'social'
-    : /\b(?:match|game)\b/i.test(title) ? 'match' : /\b(?:practice|training)\b/i.test(title) ? 'training'
-    : /\b(?:school|lesson)\b/i.test(title) ? 'school' : /\b(?:work|shift)\b/i.test(title) ? 'work' : 'other';
   return { title: title.charAt(0).toUpperCase() + title.slice(1), start: times.start, end: times.end,
-    place, personIds: participants.personIds, kind, needsReview: [...new Set(needsReview)],
-    ...(needsReview.length && input.toLowerCase() !== title.toLowerCase() ? { notes: input } : {}) };
+    place, personIds: participants.personIds, kind: eventKind(title), needsReview: [...new Set(needsReview)],
+    ...(clubName ? { clubName } : {}), ...(day.recurrence && !recurrenceIssue ? { recurrence: day.recurrence } : {}),
+    ...(recurrenceIssue ? { recurrenceIssue } : {}),
+    ...(recurrenceIssue || (needsReview.length && input.toLowerCase() !== title.toLowerCase()) ? { notes: input } : {}) };
 }

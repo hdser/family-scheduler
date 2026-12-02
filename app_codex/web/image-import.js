@@ -1,5 +1,6 @@
 import { field, personOptions, privacyLink, selectField, submit, textarea } from './ui.js';
 import { correctionTargets } from '../shared/event-notice.js';
+import { hasRepeatPattern } from '../shared/event-description.js';
 
 const formats = ['image/jpeg', 'image/png', 'image/webp'];
 const imageLimit = 'Choose up to four JPEG, PNG or WebP images, up to 6 MB in total.';
@@ -21,8 +22,9 @@ export function canFillImport(state, modal, text) {
   if (state.mode === 'firebase' && modal.shareId) return false;
   if (correctionTargets(text, state.events).length) return false;
   // Leave notices with several entries, roster rows or changes in the full import flow.
-  if (/[\n;]|\b(?:cancel(?:led|ed|lation)?|reschedul\w*|postpon\w*|mov(?:ed|ing)|roster|timetable|weekly|every|instead|also|and then)\b/i.test(text))
+  if (/[\n;]|\b(?:cancel(?:led|ed|lation)?|reschedul\w*|postpon\w*|mov(?:ed|ing)|roster|timetable|instead|also|and then)\b/i.test(text))
     return false;
+  if (hasRepeatPattern(text)) return true;
   const dates = text.match(/\b(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{4}-\d{2}-\d{2})\b/gi) || [];
   const clauses = text.replace(/\bbetween\s+(\d[\d:. ]*(?:am|pm)?)\s+and\s+(?=\d)/gi, 'from $1 to ')
     .split(/\band\b|,/i);

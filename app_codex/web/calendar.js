@@ -53,7 +53,10 @@ export function normalizeCalendarScopes(scopes) {
 const sportsKinds = new Set(['match', 'training', 'tournament', 'team', 'meet', 'camp', 'fan', 'game', 'practice']);
 
 export function calendarCategory(row, clubs) {
-  if (row.collection === 'routine') return 'sports';
+  if (row.collection === 'routine') {
+    if (!row.kind) return 'sports'; // Original board routines were all weekly practices.
+    if (row.kind === 'other' || row.kind === 'social') return 'other';
+  }
   const sport = String(clubs.get(row.club)?.sport || '').trim().toLowerCase();
   if (row.kind === 'work') return 'work';
   if (row.collection === 'breaks' || row.kind === 'school' || sport === 'school' || row.club === 'school')

@@ -11,6 +11,21 @@ const base = Object.fromEntries(
 const zone = 'Europe/Stockholm',
   date = '2026-10-17';
 const cupId = 'ev-20261017-northside-cup';
+test('a bounded weekly activity keeps the same local time, occurrence links and last Monday across winter', () => {
+  const routine = [{ id: 'winter-training', label: 'Handball training', kind: 'training', personIds: ['alva'],
+    club: 'Fjord HC', start: '16:00', end: '18:30', day: 1, from: '2026-10-19', to: '2027-02-28' }];
+  const rows = agenda({ routine }, '2026-10-12', '2027-03-08', 'alva');
+  assert.equal(rows.length, 19);
+  assert.equal(rows[0].start, '2026-10-19T16:00');
+  assert.equal(rows.at(-1).end, '2027-02-22T18:30');
+  assert.equal(new Set(rows.map(r => r.occurrenceId)).size, rows.length);
+  assert.deepEqual(rows.slice(0, 2).map(row => remindersFor(row, zone)[0].toISOString()),
+    ['2026-10-19T13:00:00.000Z', '2026-10-26T14:00:00.000Z']);
+  const file = calendarFeed(rows, { timezone: zone, origin: 'https://example.test', householdId: 'home' });
+  assert.equal(file.match(/BEGIN:VEVENT/g).length, 19);
+  assert.match(file, /DTSTART:20270222T150000Z/);
+  assert.doesNotMatch(file, /DTSTART:202703/);
+});
 test('the first event, feed and reminder agree after a coach corrects the meeting and then cancels', () => {
   const data = structuredClone(base),
     event = data.events.find((r) => r.id === cupId);

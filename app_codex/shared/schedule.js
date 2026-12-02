@@ -26,6 +26,10 @@ export function dayKey(now, zone) {
 export function addDays(date, n) {
   return new Date(Date.parse(date + 'T12:00:00Z') + n * DAY).toISOString().slice(0, 10);
 }
+export function firstWeeklyDate(from, day) {
+  const weekday = new Date(from + 'T12:00:00Z').getUTCDay() || 7;
+  return addDays(from, (day - weekday + 7) % 7);
+}
 export function instant(wall, zone) {
   const local = wall.length === 10 ? wall + 'T00:00' : wall.slice(0, 16);
   const target = Date.parse(local + ':00Z');

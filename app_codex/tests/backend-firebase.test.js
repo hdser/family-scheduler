@@ -85,6 +85,13 @@ test(
       403,
     );
     await api(prefix + 'members', parent.token, { uid: second.uid, role: 'adult' });
+    const training = { label: 'Winter training', kind: 'training', club: 'Fjord HC', personIds: ['kid'],
+      day: 1, start: '16:00', end: '18:30', from: '2026-10-19', to: '2027-02-28' };
+    const seriesPath = prefix + 'records/routine/winter-training';
+    await api(seriesPath, parent.token, { fields: training });
+    await api(seriesPath, second.token, { fields: { to: '2026-10-18' } }, 400);
+    const persisted = (await api(prefix + 'board', second.token)).routine.find(r => r.id === 'winter-training');
+    for (const key of Object.keys(training)) assert.deepEqual(persisted[key], training[key]);
     await api('delete-account', parent.token, {}, 409);
     const patch = (user, fields, base, expected) =>
       api(prefix + 'records/events/cup', user.token, { fields, base }, expected);

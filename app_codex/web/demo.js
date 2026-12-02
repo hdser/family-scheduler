@@ -69,8 +69,11 @@ export function demoImport(data, p, now) {
     fields = { title: match.title, start: match.start };
   } else {
     const today = dayKey(now, data.household.timezone);
-    const { needsReview, ...draft } = parseEventDescription(text, { today, selectedDate: today, people: data.people });
-    fields = draft;
+    const { needsReview, recurrence, recurrenceIssue, clubName, ...draft } =
+      parseEventDescription(text, { today, selectedDate: today, people: data.people });
+    if (recurrence || recurrenceIssue)
+      throw Error(recurrenceIssue || 'Open Describe an event to review the weekly schedule before saving.');
+    fields = clubName ? { ...draft, club: clubName } : draft;
     if (needsReview.length) reason = needsReview.join(' ');
     if (mentioned.length > 1) reason = 'Several calendar entries match this message. Choose which entry to update.';
   }

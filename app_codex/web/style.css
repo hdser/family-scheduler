@@ -1008,6 +1008,30 @@ body:has(dialog[open]) {
   margin: 0;
   color: var(--muted);
 }
+.series-when, .series-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+}
+.series-recap h3 {
+  font-size: 1.35rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.series-when {
+  color: var(--accent-ink);
+}
+.series-summary {
+  color: var(--muted);
+  font-size: .88rem;
+}
+.series-summary .icon, .series-when .icon {
+  flex: none;
+}
+.series-recap:has(+ details[open]) {
+  display: none;
+}
 .field {
   display: grid;
   gap: 5px;

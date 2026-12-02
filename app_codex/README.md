@@ -4,9 +4,10 @@ A private shared household agenda with an Android home-screen widget. The same i
 
 ## Try the app
 
-On Android 8 or later, download the APK, tap **Install** or **Update**, then open **Family Team Sheet Demo**. The demo opens offline with the fictional Autumn Cup schedule and saves edits on that phone. Android may ask you to allow the browser or file manager to install the APK. To build the demo locally, run `npm run android:demo` and look in `build/artifacts/`. [Download the Android phone demo](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.4/family-team-sheet-demo.apk)
+On Android 8 or later, download the APK, tap **Install** or **Update**, then open **Family Team Sheet Demo**. The demo opens offline with the fictional Autumn Cup schedule and saves edits on that phone. Android may ask you to allow the browser or file manager to install the APK. To build the demo locally, run `npm run android:demo` and look in `build/artifacts/`. [Download the Android phone demo](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.5/family-team-sheet-demo.apk)
 
 - **Add to the calendar.** Tap **+**, describe the event, and choose **Fill in details**. Try “Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik.” Review the date, person, times, and place, then tap **Add event**. The description works offline. The demo clock starts on Saturday 17 October 2026, so tomorrow is Sunday 18 October. You can also choose **Enter details** or **Import an image**. In the offline demo, select a photo and tap **Add event** to save it on that date. You can change the suggested name or add a time. Open the saved entry to see the image again. A connected household can extract entries from an image and review them before saving.
+- **Add a weekly series.** Try “Handball training for Alva every Monday starting next week until the end of February, 16:00–18:30, club Northside HF.” Review the weekday, people, times, club and final session, then tap **Save series**. On the demo clock this adds 19 Mondays from 19 October 2026 through 22 February 2027.
 - **Add a family member.** Open **Settings → Family members → Add family member**. Choose Child or Adult and a color. To give someone access on a second phone, a connected household owner opens **Settings → Family members → Invite an adult** and shares the invitation link.
 - **Manage club symbols.** Open **Settings → Club directory**. Add a club or choose an existing one to upload a crest or pick one from the symbol library. Owners can import the original board’s `logos.json`. Search by name or sport, save a single image, or use **Export all icons (.zip)** for every image and its manifest. **Export logos.json** creates a pack that another phone can import. In a connected household, assigned crests sync with the club. The complete imported library stays on the importing device. The demo includes six fictional symbols.
 - **Review and export possible events.** Open the **Calendar tools** icon beside the Calendar heading and choose **Possible events**. Select the dates you want in one `.ics` file. Open **Details → Confirm in household schedule** when an event becomes a commitment. Its link and attendance choices carry over. To add a tentative school trip, family outing, or game, choose **+ → Enter details**, then set its status to **Possible** under **More details**.
@@ -36,7 +37,9 @@ Install from Chrome’s menu. Android treats device localhost as a secure contex
 
 ## Install the Android test APK
 
-For the updated offline demo, run `npm run android:demo` and install `build/artifacts/family-team-sheet-demo.apk`. This builds v0.3.4-demo.
+Before building, run `npm run test:descriptions` from this directory. It exercises typed and pasted descriptions against the source in a phone-sized browser, including saves and calendar dates. Run `npx playwright install chromium` once if Playwright asks for a browser.
+
+For the updated offline demo, run `npm run android:demo` and install `build/artifacts/family-team-sheet-demo.apk`. This builds v0.3.5-demo.
 
 The local Android test package opens the live Firebase emulator app and can pair the native widget. It uses USB forwarding to this computer. Build it again with `npm run android:local` when needed. For the standard Play build, use the HTTPS deployment instructions below.
 

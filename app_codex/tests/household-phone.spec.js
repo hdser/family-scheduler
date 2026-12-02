@@ -60,6 +60,36 @@ async function editVenue(page, venue) {
   await button(sheet, 'Save changes').click();
 }
 
+test('a described weekly series survives a connected save and opens its last occurrence', async ({ page }) => {
+  test.skip(process.env.RUN_HOUSEHOLD_PHONE !== '1', 'Uses the local Firebase emulator suite.');
+  expect(origin).toBe('http://127.0.0.1:15000');
+  await signUp(page, 'weekly-' + randomUUID() + '@example.com');
+  await newHousehold(page, 'Fictional practice household');
+  await page.locator('#content button[data-action=add]').click();
+  const sheet = dialog(page);
+  await sheet.getByLabel('What’s happening?').fill(
+    'Handball training for Robin every Monday from 2031-02-03 until 2031-02-28, 16:00–18:30, club Fjord HC',
+  );
+  await button(sheet, 'Fill in details').click();
+  await expect(sheet.getByRole('heading', { name: 'Review weekly event' })).toBeVisible();
+  const write = page.waitForResponse(r => r.url().includes('/records/routine/') && r.request().method() === 'POST');
+  await button(sheet, 'Save series').click();
+  const reply = await write;
+  expect(reply.ok(), await reply.text()).toBeTruthy();
+  const recordId = (await reply.json()).id;
+  await expect(sheet.getByRole('heading', { name: 'Handball training' })).toBeVisible();
+  for (const [date, count] of [['2031-02-24', 1], ['2031-03-03', 0]]) {
+    await page.goto('/?calendar=day&date=' + date);
+    await expect(page.locator('.planner-day-column[data-date="' + date + '"]')).toBeVisible();
+    const occurrence = page.locator('.planner-block[data-id="r:' + recordId + ':' + date + '"]');
+    await expect(occurrence).toHaveCount(count);
+    if (count) {
+      await occurrence.click();
+      await expect(sheet).toContainText('Fjord HC');
+    }
+  }
+});
+
 test('a connected household can keep a screenshot offline and review its import after reconnecting', async ({ page, context }) => {
   test.skip(process.env.RUN_HOUSEHOLD_PHONE !== '1', 'Uses the local Firebase emulator suite.');
   test.setTimeout(75_000);

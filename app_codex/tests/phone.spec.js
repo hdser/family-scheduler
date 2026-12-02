@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
+import { verifyWeeklyTraining } from './weekly-journey.js';
 const cup = 'ev-20261017-northside-cup';
 const partyDescription = 'Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik';
 async function openCalendarTools(page) {
@@ -68,7 +69,7 @@ test('Add stays above the phone tab bar after scrolling and opens the current ac
   await page.locator('.bottom-nav [data-id="today"]').click();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
 });
-test('describing Alva’s party offline fills editable fields before it is added to the calendar', async ({ page, context }) => {
+test('describing Alva’s party offline fills editable fields before it is added to the calendar', { tag: '@description' }, async ({ page, context }) => {
   // The household demo clock says Saturday Oct 17 even when a different date is open.
   await page.goto('/?calendar=day&date=2026-10-25');
   await waitForOfflineShell(page);
@@ -112,7 +113,7 @@ test('describing Alva’s party offline fills editable fields before it is added
   await expect(page.locator('.planner-agenda .event-row').filter({ hasText: 'Party' })).toHaveCount(1);
 });
 
-test('pasting the party description from the image screen can be reviewed and dismissed without saving', async ({ page }) => {
+test('pasting the party description from the image screen can be reviewed and dismissed without saving', { tag: '@description' }, async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-18');
   const tools = await openCalendarTools(page);
   await tools.getByRole('button', { name: 'Import an image' }).click();
@@ -129,7 +130,7 @@ test('pasting the party description from the image screen can be reviewed and di
   await expect(page.locator('.planner-agenda .event-row').filter({ hasText: 'Party' })).toHaveCount(0);
 });
 
-test('a short description uses the selected day and invites the parent to check it', async ({ page }) => {
+test('a short description uses the selected day and invites the parent to check it', { tag: '@description' }, async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-25');
   const tools = await openCalendarTools(page);
   await tools.getByRole('button', { name: 'Describe an event' }).click();
@@ -141,6 +142,116 @@ test('a short description uses the selected day and invites the parent to check 
   await expect(sheet.getByLabel('Start time')).toHaveValue('');
   await expect(sheet.getByLabel('End time', { exact: true })).toHaveValue('');
   await expect(sheet.getByText(/check the date/i)).toBeVisible();
+});
+
+test('a bounded weekly training series can be reviewed and revisited offline', { tag: '@description' }, async ({ page, context }, testInfo) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.goto('/');
+  await waitForOfflineShell(page);
+  await context.setOffline(true);
+  await verifyWeeklyTraining(page, () => page.screenshot({ path: testInfo.outputPath('review-series.png') }));
+});
+
+test('pasting a Friday night shift saves a weekly roster across New Year', { tag: '@description' }, async ({ page }) => {
+  await page.goto('/?calendar=day&date=2026-10-17');
+  const tools = await openCalendarTools(page);
+  await tools.getByRole('button', { name: 'Import an image' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByText('Paste a message', { exact: true }).click();
+  await sheet.getByLabel('Message', { exact: true }).fill(
+    'Night shift for Sam every Friday from 22:00 to 06:00, starting 2026-12-18 through 2027-01-08 at Cedar Hall'
+  );
+  await sheet.locator('form[data-form=import] button[type=submit]').click();
+  await expect(sheet.getByRole('heading', { name: 'Review weekly event' })).toBeVisible();
+  await expect(sheet.getByLabel('Event name')).toHaveValue('Night shift');
+  await expect(sheet.getByLabel('Repeats every')).toHaveValue('5');
+  await expect(sheet.getByLabel('Starts on')).toHaveValue('2026-12-18');
+  await expect(sheet.getByLabel('Through')).toHaveValue('2027-01-08');
+  await expect(sheet.getByLabel('Sam', { exact: true })).toBeChecked();
+  await expect(sheet.getByLabel('Place', { exact: true })).toHaveValue('Cedar Hall');
+  await sheet.getByRole('button', { name: 'Save series' }).click();
+  await expect(page).toHaveURL(url => /^s:.+:2026-12-18$/.test(url.searchParams.get('event') || ''));
+  await expect(sheet.getByRole('heading', { name: 'Night shift' })).toBeVisible();
+  const occurrence = new URL(page.url()).searchParams.get('event');
+  expect(occurrence).toMatch(/^s:.+:2026-12-18$/);
+  const data = await page.evaluate(() => JSON.parse(localStorage.getItem('teamsheet-demo-v1')));
+  const shifts = data.timetable.filter(row => row.id === occurrence.split(':')[1]);
+  expect(shifts).toHaveLength(1);
+  expect(shifts[0]).toMatchObject({ kind: 'work', person: 'sam', day: 5, from: '2026-12-18', to: '2027-01-08',
+    start: '22:00', end: '06:00' });
+  await page.goto('/?calendar=day&date=2027-01-01');
+  await expect(page.locator('.planner-block.kind-work').filter({ hasText: 'Night shift' })).toBeVisible();
+});
+
+test('complex repeats ask for clarification and the parent can rephrase in place', { tag: '@description' }, async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add to the schedule' }).click();
+  const sheet = page.getByRole('dialog');
+  const description = sheet.getByLabel('What’s happening?');
+  for (const text of ['Every other Friday, board games for Sam at 7pm',
+    'Every Monday and Thursday, practice for Theo at 16:00']) {
+    await description.fill(text);
+    await sheet.getByRole('button', { name: 'Fill in details' }).click();
+    await expect(sheet.getByRole('alert')).toBeVisible();
+    await expect(description).toHaveValue(text);
+    await expect(sheet.getByRole('button', { name: /save series|add event/i })).toHaveCount(0);
+  }
+  await description.fill('Reading circle every Wednesday at 18:00 for Alva');
+  await sheet.getByRole('button', { name: 'Fill in details' }).click();
+  await expect(sheet.getByLabel('Event name')).toHaveValue('Reading circle');
+  await expect(sheet.getByLabel('Repeats every')).toHaveValue('3');
+  await expect(sheet.getByLabel('Through')).toHaveValue('');
+  await expect(sheet.getByLabel('Starts on')).toHaveValue('2026-10-21');
+  const end = sheet.getByLabel('End time', { exact: true });
+  await expect(end).toBeVisible();
+  await expect(end).toHaveValue('');
+  await end.fill('19:00');
+  await sheet.getByRole('button', { name: 'Save series' }).click();
+  await expect(page).toHaveURL(url => /^r:.+:2026-10-21$/.test(url.searchParams.get('event') || ''));
+  await expect(sheet.getByRole('heading', { name: 'Reading circle', exact: true })).toBeVisible();
+});
+
+test('a revised weekly description reuses the known club and the revised weekday', { tag: '@description' }, async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add to the schedule' }).click();
+  const sheet = page.getByRole('dialog');
+  const describe = sheet.getByLabel('What’s happening?');
+  const fill = sheet.getByRole('button', { name: 'Fill in details' });
+  await describe.fill('Court practice for Theo every Tuesday from 17:00 to 18:00, club northside hk');
+  await fill.click();
+  await expect(sheet.getByLabel('Repeats every')).toHaveValue('2');
+  await sheet.getByRole('button', { name: 'Back' }).click();
+  await describe.fill('Court practice for Theo every Thursday from 17:00 to 18:00, club northside hk');
+  await fill.click();
+  await expect(sheet.getByLabel('Repeats every')).toHaveValue('4');
+  await expect(sheet.getByLabel('Starts on')).toHaveValue('2026-10-22');
+  await sheet.getByRole('button', { name: 'Save series' }).click();
+  await expect(page).toHaveURL(url => /^r:.+:2026-10-22$/.test(url.searchParams.get('event') || ''));
+  await expect(sheet.getByRole('heading', { name: 'Court practice' })).toBeVisible();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('teamsheet-demo-v1')));
+  const rows = saved.routine.filter(row => row.label === 'Court practice');
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ day: 4, from: '2026-10-22', start: '17:00', personIds: ['theo'], club: 'northside' });
+});
+
+test('a school description previews just the lessons that appear around autumn break', { tag: '@description' }, async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add to the schedule' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('What’s happening?').fill(
+    'Every Monday starting next week through November 2, school tutoring for Alva from 14:00 to 15:00 at Maple Hall'
+  );
+  await sheet.getByRole('button', { name: 'Fill in details' }).click();
+  const recap = sheet.getByRole('region', { name: 'Weekly event summary' });
+  await expect(recap).toContainText('2 occurrences');
+  await expect(recap).toContainText('Maple Hall');
+  await sheet.getByRole('button', { name: 'Save series' }).click();
+  await expect(page).toHaveURL(url => /^s:.+:2026-10-19$/.test(url.searchParams.get('event') || ''));
+  for (const [date, count] of [['2026-10-26', 0], ['2026-11-02', 1], ['2026-11-09', 0]]) {
+    await page.goto('/?calendar=day&date=' + date);
+    await expect(page.locator('.planner-day-column[data-date="' + date + '"]')).toBeAttached();
+    await expect(page.locator('.planner-block.kind-school').filter({ hasText: 'School tutoring' })).toHaveCount(count);
+  }
 });
 test('select a possible match, export it and confirm the same household event', async ({ page }) => {
   const match = 'ev-20261024-northside-t1';
@@ -875,4 +986,25 @@ test('today distinguishes cancellation, clash and possible with readable text in
     expect(new Set(critical.map((chip) => chip.color)).size).toBe(3);
     expect(chips.every((chip) => chip.ratio >= 4.5 && chip.fits)).toBe(true);
   }
+});
+
+test('editing a weekly category puts library duty in the selected person’s work timetable', { tag: '@description' }, async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Add to the schedule' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('What’s happening?').fill('Library duty for Sam every Friday from 15:00 to 18:00');
+  await sheet.getByRole('button', { name: 'Fill in details' }).click();
+  await sheet.getByText('Edit details', { exact: true }).click();
+  await sheet.getByLabel('Category', { exact: true }).selectOption({ label: 'Work' });
+  await sheet.getByRole('button', { name: 'Back', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Fill in details' }).click();
+  await expect(sheet.locator('[data-series-recap]')).toContainText('Every Friday');
+  await sheet.getByRole('button', { name: 'Save series' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Library duty', level: 2 })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('event')).toMatch(/^s:.+:2026-10-23$/);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('teamsheet-demo-v1')));
+  expect(saved.timetable.filter(row => row.label === 'Library duty')).toMatchObject([
+    { person: 'sam', kind: 'work', from: '2026-10-23', day: 5, start: '15:00', end: '18:00' },
+  ]);
+  expect(saved.routine.filter(row => row.label === 'Library duty')).toHaveLength(0);
 });

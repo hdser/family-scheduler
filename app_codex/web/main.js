@@ -4,6 +4,7 @@ import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
 import { calendarCategories, normalizeCalendarScopes } from './calendar.js';
 import { modalContent, submitFlow, editData, changeEntryType, itemFor, feedTeamOptions } from './flows.js';
+import { updateSeriesPreview } from './weekly-event.js';
 import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
 import { clearImagePreviews, openImageEntry, selectImportImages, showImportImages, updateImportSubmit } from './image-import.js';
@@ -827,6 +828,7 @@ function currentSymbolSearch(target, page = 0) {
   results.innerHTML = symbolResults(s, m);
 }
 document.addEventListener('input', (e) => {
+  if (e.target.form?.hasAttribute('data-weekly-review')) updateSeriesPreview(e.target.form, s);
   if (e.target.name === 'symbolSearch') currentSymbolSearch(e.target);
   if (e.target.form?.dataset.form === 'description') {
     stack.at(-1).text = e.target.value;
@@ -837,8 +839,19 @@ document.addEventListener('input', (e) => {
     updateImportSubmit(e.target.form, stack.at(-1), s);
   }
 });
+document.addEventListener('invalid', (e) => {
+  const fields = e.target.closest('details[data-series-fields]');
+  if (fields) fields.open = true;
+}, true);
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (el.name === 'kind' && el.form?.hasAttribute('data-weekly-review') && !el.form.dataset.id) {
+    const timetable = ['school', 'work'].includes(el.value);
+    el.form.dataset.collection = timetable ? 'timetable' : 'routine';
+    stack.at(-1).value = el.form.dataset.collection;
+    el.form.querySelector('.people-field small').textContent = timetable
+      ? 'Choose the person whose timetable this belongs to.' : 'Leave empty for the whole household.';
+  }
   if (el.name === 'files' && el.form?.dataset.form === 'import') {
     const modal = stack.at(-1);
     try {

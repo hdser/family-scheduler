@@ -2,6 +2,7 @@ import { _android as android, expect } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { verifyWeeklyTraining } from '../../tests/weekly-journey.js';
 
 const pkg = 'app.family.teamsheet.demo';
 const apk = fileURLToPath(new URL('../../build/artifacts/family-team-sheet-demo.apk', import.meta.url));
@@ -181,13 +182,14 @@ try {
   await expect(sheet.getByRole('heading', { name: 'Party', exact: true })).toBeVisible();
   await expect(sheet).toContainText('Lönnvik');
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await verifyWeeklyTraining(page, imageDir && (() => capture(page, join(imageDir, 'review-series.png'))));
   if (priorNightMode) {
     await forceStop();
     await shell('cmd uimode night yes');
     page = await start();
     await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(14, 17, 23)');
   }
-  console.log('Offline event description, saved party, durable RSVP, Day/Week slots, calendar categories and system themes passed on ' + serial + '.');
+  console.log('Offline party and weekly training entry, February cutoff, durable RSVP, Day/Week slots, calendar categories and system themes passed on ' + serial + '.');
 } finally {
   if (priorNightMode) await shell('cmd uimode night ' + priorNightMode);
   if (airplane !== '1') await shell('cmd connectivity airplane-mode disable');

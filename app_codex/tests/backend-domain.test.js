@@ -25,6 +25,17 @@ test('attendance conflicts apply per child, preserve siblings and accept a retri
     patchAttendance(current, { 'attendBy.first': 'going' }, { 'attendBy.first': 'maybe' }),
   );
 });
+test('weekly records accept bounded series, unlisted clubs and overnight shifts', () => {
+  const practice = { label: 'Handball training', kind: 'training', day: 1, start: '16:00', end: '18:30',
+    club: 'Fjord HC', personIds: ['kid'], from: '2026-10-19', to: '2027-02-28' };
+  assert.deepEqual(complete('routine', cleanFields('routine', practice)), practice);
+  for (const to of ['2026-10-18', '2026-10-21'])
+    assert.throws(() => complete('routine', { ...practice, from: '2026-10-20', to }), /weekday/);
+  const night = { label: 'Night shift', kind: 'work', person: 'adult', club: 'Community centre',
+    day: 5, start: '22:00', end: '06:00', from: '2026-10-23' };
+  assert.deepEqual(complete('timetable', cleanFields('timetable', night)), night);
+  assert.throws(() => complete('timetable', { ...night, end: night.start }));
+});
 test('import field allowlist protects parent decisions and unsafe links are rejected', () => {
   assert.deepEqual(
     cleanFields(

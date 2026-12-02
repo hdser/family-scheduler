@@ -11,6 +11,7 @@
     "build": "node tools/build.mjs",
     "test": "node --test tests/*.test.js",
     "test:phone": "playwright test --config tests/playwright.config.js",
+    "test:descriptions": "node --test tests/*-description.test.js && TS_DESCRIPTION_SOURCE=1 playwright test --config tests/playwright.config.js",
     "emulators": "node tools/emulators.mjs",
     "migrate": "node tools/migrate/import.mjs",
     "android": "cd android && ./gradlew :app:assembleDebug",

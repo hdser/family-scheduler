@@ -5,6 +5,8 @@ import {
   clubBadge,
   teamBadge,
   clubField,
+  describedClub,
+  editableClubField,
   clubDirectory,
   clubDetail,
   clubEdit,
@@ -25,6 +27,7 @@ import {
   options,
   submit,
   shortDate,
+  dateLabel,
   hm,
   displayTime,
   displayDateTime,
@@ -45,9 +48,9 @@ import { todayOf, entries, changeLabel, verificationControls } from './screens.j
 import { calendarCategories, calendarCategory, normalizeCalendarScopes } from './calendar.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription } from '../shared/event-description.js';
+import { seriesSummary, weekdays, weeklyRecap, weeklySpan } from './weekly-event.js';
 import { exportPossibleEvents, possibleEventPicker, personalCalendarActions } from './match-calendars.js';
 
-const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const grid = (a, b) => '<div class="form-grid">' + a + b + '</div>';
 const save = (label) => '<div class="form-footer">' + submit(label) + '</div>';
 const linkTypes = {
@@ -76,14 +79,22 @@ function reviewDescription(s, u, m, text, open, person) {
   m.text = text;
   if (m.review?.description !== text || m.review.selectedPerson !== person) {
     const today = todayOf(s);
-    const { needsReview, ...fields } = parseEventDescription(text, {
+    const { needsReview, recurrence, recurrenceIssue, clubName, ...fields } = parseEventDescription(text, {
       today, selectedDate: u.view === 'calendar' ? (u.date || today) : today, people: s.people,
     });
+    if (recurrenceIssue) throw Error(recurrenceIssue);
     if (!fields.personIds.length && person && !['both', 'all'].includes(person) && !needsReview.length)
       fields.personIds = [person];
+    if (clubName) fields.club = describedClub(s, clubName);
+    const collection = recurrence ? (['work', 'school'].includes(fields.kind) ? 'timetable' : 'routine') : 'events';
+    const draft = recurrence ? {
+      label: fields.title, day: recurrence.day, from: recurrence.from, to: recurrence.to,
+      start: hm(fields.start), end: hm(fields.end), personIds: fields.personIds, kind: fields.kind,
+      club: fields.club || '', place: fields.place, note: fields.notes || '',
+    } : fields;
     m.review = {
-      name: 'calendar-entry', value: 'events', description: text, selectedPerson: person, needsReview,
-      shareId: m.shareId, entryDrafts: { events: fields },
+      name: 'calendar-entry', value: collection, description: text, selectedPerson: person, needsReview,
+      series: Boolean(recurrence), shareId: m.shareId, entryDrafts: { [collection]: draft },
     };
   }
   open(m.review.savedEvent || m.review);
@@ -105,7 +116,7 @@ function attrs(values) {
     '</dl>'
   );
 }
-function personCheckboxes(s, assigned) {
+function personCheckboxes(s, assigned, hint = 'Leave empty for the whole household.') {
   return (
     '<fieldset class="people-field"><legend>Who</legend>' +
     (s.people || [])
@@ -120,7 +131,7 @@ function personCheckboxes(s, assigned) {
           '</label>',
       )
       .join('') +
-    '<small>Leave empty for the whole household.</small></fieldset>'
+    '<small>' + H(hint) + '</small></fieldset>'
   );
 }
 function savedPhotos(s, collection, row) {
@@ -139,7 +150,11 @@ function eventDetail(s, id, date) {
   const can = canEdit(s),
     isRoutine = r.collection === 'routine',
     isEvent = r.collection === 'events';
-  const time = r.allDay ? 'All day' : displayTime(r.start) + (r.end ? '–' + displayTime(r.end) : '');
+  const weekly = Boolean(original.day && !original.date && (isRoutine || r.collection === 'timetable'));
+  const weeklyName = isRoutine && !original.kind ? 'weekly practice' : 'weekly event';
+  const rangeDate = value => dateLabel(value, { day: 'numeric', month: 'short', year: 'numeric' });
+  const time = r.allDay ? 'All day' : displayTime(r.start) + (r.end ? '–' + displayTime(r.end) : '') +
+    (weekly && r.end?.slice(0, 10) > r.date ? ' (next day)' : '');
   let b =
     savedPhotos(s, r.collection, original) +
     '<div class="toolbar">' +
@@ -151,7 +166,11 @@ function eventDetail(s, id, date) {
       ['Date', shortDate(r.date)],
       ['Meet', displayTime(r.meet)],
       ['Time', time],
+      ...(weekly ? [['Repeats', 'Every ' + weekdays[original.day - 1] +
+        (original.from ? ' from ' + rangeDate(original.from) : '') +
+        (original.to ? ' through ' + rangeDate(original.to) : '')]] : []),
       ['Time zone', otherZone(s.household.timezone)],
+      ['Club', r.club && !s.clubs?.some(c => c.id === r.club) ? r.club : ''],
       ['Place', r.place],
       ['Notes', r.notes],
       ['Changed', changeLabel(r)],
@@ -286,7 +305,7 @@ function eventDetail(s, id, date) {
             (o) =>
               '<div class="review-item"><strong>' +
               H(o.title) +
-              ' overlaps this practice</strong><small>' +
+              ' overlaps this event</strong><small>' +
               H(time + ' · ' + shortDate(r.date)) +
               '</small><div class="actions">' +
               btn('Choose ' + r.title + ' this time', 'switch-routine', {
@@ -303,7 +322,7 @@ function eventDetail(s, id, date) {
     b += section(
       'Manage',
       '<div class="actions">' +
-        btn('Edit ' + (isRoutine ? 'weekly practice' : 'details'), 'edit', {
+        btn('Edit ' + (weekly ? weeklyName : 'details'), 'edit', {
           id: r.id,
           value: r.collection,
           glyph: 'edit',
@@ -314,7 +333,7 @@ function eventDetail(s, id, date) {
               value: r.status === 'cancelled' ? 'confirmed' : 'cancelled',
             })
           : '') +
-        btn(isRoutine ? 'Remove weekly practice' : 'Remove', 'remove', {
+        btn(weekly ? 'Remove ' + weeklyName : 'Remove', 'remove', {
           id: r.id,
           value: r.collection,
           cls: 'button danger',
@@ -368,6 +387,42 @@ function editor(s, u, collection, id, entry = null) {
     person = u.person === 'all' ? 'both' : u.person;
   const assigned =
     r.personIds || (r.kid && r.kid !== 'both' ? [r.kid] : person && person !== 'both' ? [person] : []);
+  const series = entry?.series || (old?.from && old.day && old.kind && ['routine', 'timetable'].includes(collection));
+  if (series) {
+    const timetable = collection === 'timetable';
+    const people = r.personIds || (r.person ? [r.person] : assigned);
+    const row = { ...r, person: people[0], personIds: people };
+    const summary = seriesSummary(row, s.breaks);
+    const checks = (entry?.needsReview || []).map(hint => '<p>' + H(hint) + '</p>').join('');
+    const incomplete = checks || !r.label || !r.start || !r.end || !r.from || (timetable && people.length !== 1);
+    const sports = calendarCategory({ ...r, collection: 'events' }, new Map()) === 'sports';
+    const categories = [
+      ...(!old || !timetable ? [[sports ? r.kind : 'training', 'Sports'],
+        [!sports && !timetable ? r.kind || 'other' : 'other', 'Other']] : []),
+      ...(!old || timetable ? [['school', 'School'], ['work', 'Work']] : []),
+    ];
+    return [
+      old ? 'Edit weekly event' : 'Review weekly event',
+      '<form data-form="edit" data-weekly-review data-id="' + H(id) + '" data-collection="' + H(collection) + '">' +
+        (old ? '' : '<section class="series-recap" data-series-recap aria-label="Weekly event summary">' + weeklyRecap(s, row) +
+          '</section><details class="entry-details" data-series-fields' + (incomplete ? ' open' : '') +
+          '><summary>Edit details</summary><div class="entry-fields">') +
+        (checks ? '<div class="description-check">' + checks + '</div>' : '') +
+        field('Event name', 'label', { value: r.label, required: true }) +
+        selectField('Repeats every', 'day', options(weekdays.map((n, i) => [String(i + 1), n]), String(r.day))) +
+        grid(field('Starts on', 'from', { type: 'date', value: r.from, required: true }),
+          field('Through', 'to', { type: 'date', value: r.to })) +
+        '<p class="series-summary">' + icon('repeat') +
+          '<span data-series-summary aria-live="polite">' + H(summary) + '</span></p>' +
+        grid(field('Start time', 'start', { type: 'time', value: r.start, required: true }),
+          field('End time', 'end', { type: 'time', value: r.end, required: true })) +
+        personCheckboxes(s, people, timetable ? 'Choose the person whose timetable this belongs to.' : undefined) +
+        editableClubField(s, r.club) + field('Place', 'place', { value: r.place }) +
+        selectField('Category', 'kind', options(categories, r.kind)) +
+        textarea('Notes', 'note', r.note) + (old ? '' : '</div></details>') +
+        save(old ? 'Save changes' : 'Save series') + '</form>',
+    ];
+  }
   const title =
     (old ? 'Edit ' : 'Add ') +
     {
@@ -404,7 +459,8 @@ function editor(s, u, collection, id, entry = null) {
       (reviewing
         ? (showLastDate ? grid(dateField, lastDateField) : dateField) + grid(startField, endField) + placeField
         : grid(dateField, startField)) +
-      personCheckboxes(s, assigned) + (reviewing ? '' : entryType);
+      personCheckboxes(s, assigned) + (reviewing && r.club ? editableClubField(s, r.club) : '') +
+      (reviewing ? '' : entryType);
     const details =
       (reviewing ? entryType + (showLastDate ? '' : lastDateField) : placeField + grid(lastDateField, endField)) +
       field('Meet time', 'meet', { type: 'time', value: r.meet }) +
@@ -448,7 +504,7 @@ function editor(s, u, collection, id, entry = null) {
         field('Reply by', 'rsvpBy', { type: 'date', value: r.rsvpBy?.slice(0, 10) }),
         field('Reply time', 'rsvpTime', { type: 'time', value: hm(r.rsvpBy) }),
       ) +
-      clubField(s, r.club) +
+      (reviewing && r.club ? '' : clubField(s, r.club)) +
       field('Team', 'team', { value: r.team }) +
       field('Club reply link', 'rsvpUrl', { type: 'url', value: r.rsvpUrl }) +
       field('More information link', 'infoUrl', { type: 'url', value: r.infoUrl }) +
@@ -562,6 +618,8 @@ function editor(s, u, collection, id, entry = null) {
           String(r.day || new Date(date + 'T12:00Z').getUTCDay() || 7),
         ),
       ) +
+      grid(field('Starts on', 'from', { type: 'date', value: r.from }),
+        field('Through', 'to', { type: 'date', value: r.to })) +
       '</div>';
     if (!routine)
       b +=
@@ -576,6 +634,7 @@ function editor(s, u, collection, id, entry = null) {
         field('End', 'end', { type: 'time', value: r.end, required: true }),
       ) +
       field('Place', 'place', { value: r.place }) +
+      (!routine && r.club ? clubField(s, r.club) : '') +
       textarea('Notes', 'note', r.note);
   }
   return [
@@ -608,7 +667,7 @@ export function changeEntryType(s, u, m, form) {
   shared.until = values.get('endDate') ?? values.get('to') ?? shared.until ?? '';
   shared.place = current.place ?? shared.place;
   shared.club = current.club ?? shared.club;
-  const date = current.day ? shared.date : values.get('from') ?? values.get('date');
+  const date = current.day ? current.from || shared.date : values.get('date') || values.get('from');
   shared.date = date || shared.date || u.date || todayOf(s);
   const weekday = new Date(shared.date + 'T12:00Z').getUTCDay() || 7;
   if (current.day) shared.date = addDays(shared.date, (current.day - weekday + 7) % 7);
@@ -652,6 +711,7 @@ export function editData(s, form, validating = true) {
     v = (k) => String(f.get(k) || '').trim(),
     people = f.getAll('personIds'),
     coll = form.dataset.collection;
+  const club = f.has('clubName') ? describedClub(s, v('clubName'), validating) : v('club');
   const time = (d, t) => d + (t ? 'T' + t : '');
   if (coll === 'events') {
     if (validating && v('endTime') && !v('startTime'))
@@ -662,7 +722,7 @@ export function editData(s, form, validating = true) {
       throw Error('The end must follow the start.');
     return {
       title: v('title'),
-      club: v('club'),
+      club,
       personIds: people,
       kid: people.length === 1 ? people[0] : 'both',
       start: time(v('date'), v('startTime')),
@@ -693,22 +753,33 @@ export function editData(s, form, validating = true) {
   if (coll === 'breaks')
     return { label: v('label'), from: v('from'), to: v('to'), who: people, note: v('note') };
   const common = { label: v('label'), start: v('start'), end: v('end'), place: v('place'), note: v('note') };
-  if (validating && v('end') <= v('start')) throw Error('The end time must follow the start time.');
+  if (validating && (!common.start || !common.end || common.end === common.start))
+    throw Error('Choose a start time and a different end time.');
+  const series = form.hasAttribute('data-weekly-review');
+  const repeating = coll === 'routine' || series || v('frequency') === 'weekly';
+  const bounds = repeating ? { from: v('from') || null, to: v('to') || null } : {};
+  const day = repeating ? Number(v('day')) : null;
+  if (validating && bounds.from && bounds.to &&
+      weeklySpan({ ...bounds, day, kind: v('kind'), person: people[0] || v('person') }, s.breaks)?.count === 0)
+    throw Error('This range has no occurrences. Check the weekday and dates.');
   if (coll === 'routine')
     return {
-      ...common,
-      club: v('club'),
-      day: Number(v('day')),
+      ...common, ...bounds,
+      club, day,
+      ...(series ? { kind: v('kind') } : {}),
       kid: people.length === 1 ? people[0] : 'both',
       personIds: people,
     };
-  const repeating = v('frequency') === 'weekly';
+  if (series && validating && people.length !== 1)
+    throw Error('Choose one person for this weekly timetable.');
   return {
-    ...common,
-    person: v('person'),
+    ...common, ...bounds,
+    ...(club || f.has('clubName') || f.has('club') ? { club } : {}),
+    ...(!validating && series ? { personIds: people } : {}),
+    person: series ? people[0] || '' : v('person'),
     kind: v('kind'),
     date: repeating ? null : v('date'),
-    day: repeating ? Number(v('day')) : null,
+    day,
   };
 }
 function inbox(s, group = 'review', drafts = []) {
@@ -1623,7 +1694,8 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
       const targets = fields.who || fields.personIds || (fields.person ? [fields.person] : []);
       if (u.person !== 'all' && targets.length && !targets.includes(u.person)) u.person = targets[0];
       u.view = 'calendar';
-      if (fields.date || fields.from) u.date = fields.date || fields.from;
+      if (fields.day && fields.from) u.date = weeklySpan(fields, s.breaks)?.first || fields.from;
+      else if (fields.date || fields.from) u.date = fields.date || fields.from;
       else if (fields.day) {
         const anchor = u.date || todayOf(s);
         const weekday = new Date(anchor + 'T12:00Z').getUTCDay() || 7;
@@ -1637,6 +1709,11 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
       const event = { name: 'event', id: recordId, value: u.date };
       if (m.description) m.savedEvent = event;
       open(event, true);
+    } else if (m.series) {
+      u.period = 'day';
+      const prefix = collection === 'timetable' ? 's:' : 'r:';
+      m.savedEvent = { name: 'event', id: prefix + recordId + ':' + u.date, value: u.date };
+      open(m.savedEvent, true);
     } else if (collection === 'people') {
       back();
       notify(id ? 'Profile updated.' : fields.name + ' added to the family schedule.');
