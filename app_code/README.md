@@ -17,6 +17,7 @@ scheduled tasks in `../tasks/`) is untouched and keeps running until the cut-ove
 | `shared/` | Scheduling rules used by the web app, the server and the widget feed. `plan.js` is a port of `../scripts/calendar_plan.py` and is tested against it. |
 | `email-worker/` | Cloudflare Email Worker: hands mail sent to a household's address to the intake. See `email-worker/README.md`. |
 | `android/` | The Android app: the web app full screen (Trusted Web Activity), "Share → Team Sheet", notifications, and the Today widget. See `android/README.md`. |
+| `tools/migrate/` | Imports a family's existing board (or restores a Team Sheet export) into a household. See `tools/migrate/README.md`. |
 | `firestore.rules` | Who can read and change what. Households are private to their members. |
 | `tests/` | Security-rules tests. |
 | `docs/` | How it works (`architecture.md`, diagrams), decisions, and the household data model. |

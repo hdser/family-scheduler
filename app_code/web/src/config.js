@@ -13,6 +13,7 @@ export const firebaseConfig = env.VITE_FIREBASE_PROJECT_ID
 
 export const useEmulators = env.VITE_USE_EMULATORS === "1";
 export const vapidKey = env.VITE_FIREBASE_VAPID_KEY || "";
+export const appCheckSiteKey = env.VITE_APPCHECK_SITE_KEY || "";
 export const androidPackage = env.VITE_ANDROID_PACKAGE || "";
 export const functionsRegion = "europe-west1";
 

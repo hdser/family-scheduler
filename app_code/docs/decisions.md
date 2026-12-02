@@ -3,6 +3,32 @@
 Newest first. Each entry says what was decided and why. The board's own decisions are in
 `../../docs/decisions.md`.
 
+## 2026-12-02: Your data, importing the old board, and the pages a public app needs
+- **Download** (owners and parents): one JSON file with everything kept about the household.
+  Secrets (feed links, widget keys) and account ids are left out. The same file restores the
+  household through `tools/migrate/`, and a test runs export → delete → import and compares
+  the boards.
+- **Delete the household** (owner only, typing its name): the board and everything the server
+  keeps for it elsewhere (address, invitations, widget codes and keys, reminders, usage).
+- **Delete my account** (anyone): first it says what happens to each household, then it does
+  it. A household you own passes to the parent who joined first. Viewers can't take one over,
+  so with no other parent it is deleted. Member records now carry `uid`, so an account's
+  households can be found. Older records are found through the household the person opens.
+- **Import** (`tools/migrate/import.mjs`): the old board's ArtifactData dump plus
+  `private/family.json`, with ids kept. It checks that everyone the data names is a person on
+  the board before writing, and reads back the counts after. Imported events are stamped as
+  the owner's, so the import doesn't send them "New: …" notes. `--into` replaces an existing
+  household's board, for re-importing during the trial run.
+- **Joining an imported board**: an invited parent becomes the unclaimed adult with their first
+  name, instead of a second copy of themselves.
+- **Privacy and terms** are pages of their own (`web/privacy.html`, `terms.html`), filled with
+  the operator's name and address at build time. They are linked from sign-in and Settings,
+  and `/privacy.html#delete` serves as Google Play's account-deletion link. They are a
+  plain-language draft to be reviewed, not legal advice. The service worker now caches them
+  under their own address, not as the app's start page.
+- **App Check** is ready but off: the page sends tokens when `VITE_APPCHECK_SITE_KEY` is set,
+  and `APP_CHECK=true` makes the callables require them. `/api` keeps its own keys.
+
 ## 2026-12-01: Email intake replaces the Gmail task, with "Needs review"
 Each household gets a private address (`<name>-<random>@<INBOUND_DOMAIN>`, replaceable in
 Settings). A Cloudflare Email Worker posts each message, signed (HMAC-SHA256 with a shared

@@ -23,9 +23,15 @@ import {
   terminate,
 } from "firebase/firestore";
 import { connectFunctionsEmulator, getFunctions, httpsCallable } from "firebase/functions";
-import { firebaseConfig, functionsRegion, installed, useEmulators } from "./config.js";
+import { appCheckSiteKey, firebaseConfig, functionsRegion, installed, useEmulators } from "./config.js";
 
 export const app = initializeApp(firebaseConfig);
+// App Check proves requests come from this page (reCAPTCHA Enterprise, invisible). Started
+// before the database and functions, so their first requests carry a token too.
+if (appCheckSiteKey && !useEmulators) {
+  const { ReCaptchaEnterpriseProvider, initializeAppCheck } = await import("firebase/app-check");
+  initializeAppCheck(app, { provider: new ReCaptchaEnterpriseProvider(appCheckSiteKey), isTokenAutoRefreshEnabled: true });
+}
 export const auth = initializeAuth(app, {
   persistence: [indexedDBLocalPersistence, browserLocalPersistence],
   popupRedirectResolver: browserPopupRedirectResolver,
@@ -69,6 +75,11 @@ export async function signInWithGoogle() {
 /** Sign out and remove the household's data from this phone. */
 export async function signOutAndForget() {
   await signOut(auth);
+  await forgetHere();
+}
+
+/** Removes the household's data kept on this phone and starts again (still signed in). */
+export async function forgetHere() {
   await terminate(db);
   await clearIndexedDbPersistence(db).catch(() => {});
   try {

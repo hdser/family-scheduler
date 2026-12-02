@@ -343,3 +343,52 @@ test("a one-day school import is added next to the weekly timetable, never repla
     .toBe(1);
   expect(await weekly()).toBe(before);
 });
+
+test("your data: download everything, then delete the account and its household", async ({ page, request }) => {
+  await signIn(page, "Sam Lindqvist");
+  await startSample(page);
+  const fid = await familyOf(request, "Sam Lindqvist");
+
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  const sheet = page.getByRole("dialog");
+  const [download] = await Promise.all([page.waitForEvent("download"), sheet.getByRole("button", { name: "Download everything" }).click()]);
+  expect(download.suggestedFilename()).toMatch(/^team-sheet-.+-\d{4}-\d{2}-\d{2}\.json$/);
+  const saved = JSON.parse(fs.readFileSync(await download.path(), "utf8"));
+  expect(saved.format).toBe("team-sheet-household");
+  expect(Object.keys(saved.board.events).length).toBeGreaterThan(0);
+  expect(saved.members.map((m) => m.role)).toEqual(["owner"]);
+
+  // Nobody else can take the household over, so the app says it goes too, before anything happens.
+  await sheet.getByRole("button", { name: "Delete my account" }).click();
+  await expect(sheet.locator("[data-danger]")).toContainText("is deleted with everything on it");
+  expect((await get(request, `families/${fid}`)).fields).toBeTruthy();
+  await sheet.locator("[data-danger]").getByRole("button", { name: "Delete my account" }).click();
+
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible({ timeout: 20000 });
+  expect((await get(request, `families/${fid}`)).error?.code).toBe(404);
+  expect((await get(request, "users")).documents || []).toEqual([]);
+  const accounts = await (await request.post("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/demo-teamsheet/accounts:query", { headers: ADMIN, data: {} })).json();
+  expect(accounts.userInfo || []).toEqual([]);
+  // The sign-in screen links the terms and privacy pages.
+  await expect(page.getByRole("link", { name: "Privacy" })).toHaveAttribute("href", "/privacy.html");
+});
+
+test("deleting the household: only after typing its name; the owner starts over", async ({ page, request }) => {
+  await signIn(page, "Kim");
+  await startSample(page);
+  const fid = await familyOf(request, "Kim");
+  const name = field(await get(request, `families/${fid}`), "name");
+
+  await page.getByRole("button", { name: "Account and settings" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: "Delete the household" }).click();
+  await sheet.getByLabel("Type the household's name to confirm").fill("not it");
+  await sheet.getByRole("button", { name: "Delete for everyone" }).click();
+  await expect(page.locator("#toastRoot .toast")).toContainText("Type the household's name");
+  expect((await get(request, `families/${fid}`)).fields).toBeTruthy();
+
+  await sheet.getByLabel("Type the household's name to confirm").fill(name);
+  await sheet.getByRole("button", { name: "Delete for everyone" }).click();
+  await expect(page.getByRole("heading", { name: "Set up your family" })).toBeVisible({ timeout: 20000 });
+  expect((await get(request, `families/${fid}`)).error?.code).toBe(404);
+});

@@ -53,14 +53,18 @@ self.addEventListener("fetch", (event) => {
   }
 });
 
+// The privacy and terms pages are pages of their own; every other route serves the app.
+const OWN_PAGE = /^\/(privacy|terms)\.html$/;
+
 async function networkFirst(req) {
   const cache = await caches.open(SHELL);
+  const key = OWN_PAGE.test(new URL(req.url).pathname) ? req : "/";
   try {
     const res = await fetch(req);
-    if (res.ok) cache.put("/", res.clone()); // every route serves the same page
+    if (res.ok) cache.put(key, res.clone());
     return res;
   } catch {
-    return (await cache.match("/")) || new Response("You're offline and the app isn't cached yet.", { status: 503 });
+    return (await cache.match(key)) || new Response("You're offline and the app isn't cached yet.", { status: 503 });
   }
 }
 

@@ -168,6 +168,7 @@ async function openBoard(fb, user) {
     enablePush: () => push.enablePush(fb, user),
     sendTestPush: async () => (await fb.call("sendTestPush")({})).data,
     signOut: fb.signOutAndForget,
+    forget: fb.forgetHere,
   };
   afterBoard(board, ctx);
   import("./review.js").then((m) => m.watchReview(board, ctx));
