@@ -126,6 +126,42 @@ test('the morning agenda and attendance survive reopening the exact event', asyn
   );
 });
 
+test('Today opens the exact in-progress and all-day events after a meeting time changes', async ({ page }) => {
+  const sheet = page.getByRole('dialog');
+  const todayTab = page.locator('.bottom-nav [data-id="today"]');
+  await page.goto('/');
+  await page.locator('.hero').getByRole('button', { name: 'Details', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Going', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Edit details' }).click();
+  await sheet.getByLabel('Meet time').fill('07:30'); // The fictional household's current time.
+  await sheet.getByRole('button', { name: 'Save changes' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Autumn Cup' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await todayTab.click();
+  const underway = page.locator('section').filter({ has: page.getByRole('heading', { name: 'In progress', exact: true }) });
+  const cupRow = underway.locator('.event-row').filter({ hasText: 'Autumn Cup' });
+  await expect(cupRow).toHaveCount(1);
+  await expect(page.locator('.hero')).not.toContainText('Autumn Cup');
+  await cupRow.click();
+  await expect(sheet.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page).toHaveURL(new RegExp('event=' + cup));
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Add to the schedule' }).click();
+  await sheet.locator('[data-action="edit"][data-value="events"]').click();
+  await sheet.getByLabel('Event name').fill('School closed');
+  await sheet.getByRole('button', { name: 'Add event' }).click();
+  await expect(sheet.getByRole('heading', { name: 'School closed' })).toBeVisible();
+  const allDayId = new URL(page.url()).searchParams.get('event');
+  expect(allDayId).toBeTruthy();
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await todayTab.click();
+  const allDay = page.locator('section').filter({ has: page.getByRole('heading', { name: 'All day', exact: true }) });
+  await allDay.getByRole('button', { name: /School closed/ }).click();
+  await expect(sheet.getByRole('heading', { name: 'School closed' })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp('event=' + allDayId));
+});
+
 for (const clock of [
   { locale: 'en-US', zone: 'America/Los_Angeles', meet: '8:30 AM', finish: '3:00 PM' },
   { locale: 'en-GB', zone: 'Europe/Stockholm', meet: '08:30', finish: '15:00' },

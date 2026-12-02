@@ -60,7 +60,7 @@ async function editVenue(page, venue) {
   await button(sheet, 'Save changes').click();
 }
 
-test('two phones share edits, reconcile an offline conflict and isolate a different household', async ({ browser, page, context }) => {
+test('two phones share edits and keep an offline conflict until the caregiver resolves it before switching households', async ({ browser, page }) => {
   test.skip(process.env.RUN_HOUSEHOLD_PHONE !== '1', 'Uses the local Firebase emulator suite.');
   test.setTimeout(150_000);
   expect(origin).toBe('http://127.0.0.1:15000');
@@ -69,6 +69,7 @@ test('two phones share edits, reconcile an offline conflict and isolate a differ
   const run = randomUUID();
   const email = 'caregiver-' + run + '@example.com';
   const household = 'Relay household ' + run.slice(0, 6);
+  const secondHouse = 'Caregiver household ' + run.slice(0, 6);
   const title = 'Family relay practice';
   try {
     await signUp(page, 'owner-' + run + '@example.com');
@@ -88,8 +89,13 @@ test('two phones share edits, reconcile an offline conflict and isolate a differ
     const link = dialog(page).getByRole('textbox', { name: 'Link or address' });
     await expect(link).toBeVisible();
     const invite = new URL(await link.inputValue());
-    await signUp(caregiver, email, invite.pathname + invite.search);
-    await caregiver.reload();
+    const invitePath = invite.pathname + invite.search;
+    await signUp(caregiver, email, invitePath);
+    // Both destinations must be legitimate memberships for the blocked switch to exercise the edit guard.
+    await caregiver.goto('/');
+    const secondHouseId = await newHousehold(caregiver, secondHouse);
+    const secondHousePath = '/?household=' + secondHouseId;
+    await caregiver.goto(invitePath);
     await button(dialog(caregiver), 'I verified my email').or(button(dialog(caregiver), 'Accept invitation')).waitFor();
     if (await button(dialog(caregiver), 'I verified my email').isVisible())
       await button(dialog(caregiver), 'I verified my email').click();
@@ -139,48 +145,76 @@ test('two phones share edits, reconcile an offline conflict and isolate a differ
     await caregiver.goto(eventPath);
     await expect(button(secondSheet, 'Going')).toHaveAttribute('aria-pressed', 'true');
 
-    await openSettings(page);
-    await firstSheet.locator('[data-action=devices]').click();
-    await button(firstSheet, 'Trust this device').click();
-    await expect(button(firstSheet, 'Remove saved household data')).toBeVisible();
-    await page.goto(eventPath);
-    await expect(firstSheet).toContainText('North field');
-    await page.evaluate(async () => {
+    await openSettings(caregiver);
+    await secondSheet.locator('[data-action=devices]').click();
+    await button(secondSheet, 'Trust this device').click();
+    await expect(button(secondSheet, 'Remove saved household data')).toBeVisible();
+    await caregiver.goto(eventPath);
+    await expect(secondSheet).toContainText('North field');
+    await caregiver.evaluate(async () => {
       await navigator.serviceWorker.ready;
       if (!navigator.serviceWorker.controller) await new Promise((resolve) => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
     });
-    await context.setOffline(true);
-    await page.reload();
-    await expect(firstSheet).toContainText('North field');
-    await expect(button(firstSheet, 'Going')).toHaveAttribute('aria-pressed', 'true');
-    await button(firstSheet, 'Maybe').click();
-    await editVenue(page, 'East field');
-    await editVenue(caregiver, 'West field');
-    // Wait for the online caregiver’s venue change to commit before reconnecting the first phone.
+    await second.setOffline(true);
+    await caregiver.reload();
+    await expect(secondSheet).toContainText('North field');
+    await expect(button(secondSheet, 'Going')).toHaveAttribute('aria-pressed', 'true');
+    await button(secondSheet, 'Maybe').click();
+    await editVenue(caregiver, 'East field');
+    await editVenue(page, 'West field');
+    // Wait for the online owner's venue change to commit before reconnecting the caregiver's phone.
+    await page.goto(eventPath);
+    await expect(firstSheet).toContainText('West field');
+    await second.setOffline(false);
+    await expect(button(firstSheet, 'Maybe')).toHaveAttribute('aria-pressed', 'true', { timeout: 25_000 });
+    await openSettings(caregiver);
+    await expect(secondSheet.locator('[data-action=conflicts]')).toBeVisible({ timeout: 25_000 });
+    await secondSheet.locator('[data-action=signout]').click();
+    await expect(secondSheet.locator('.error-line')).toContainText(/conflict/i);
+    await secondSheet.locator('[data-action=devices]').click();
+    await button(secondSheet, 'Remove saved household data').click();
+    await expect(secondSheet.locator('.error-line')).toContainText(/conflict/i);
+
+    await caregiver.goto(secondHousePath);
+    await expect(secondSheet).toContainText(/conflict/i);
+    await expect(caregiver.locator('.household-name')).toHaveText(household);
+    // Reopening the original household must restore the local draft alongside the server value.
     await caregiver.goto(eventPath);
     await expect(secondSheet).toContainText('West field');
-    await context.setOffline(false);
-    await expect(button(secondSheet, 'Maybe')).toHaveAttribute('aria-pressed', 'true', { timeout: 25_000 });
-    if (await firstSheet.isVisible()) await button(firstSheet, 'Close').click();
-    await page.locator('main [data-action=conflicts]').click();
-    await expect(firstSheet).toContainText('East field');
-    await expect(firstSheet).toContainText('West field');
-    await button(firstSheet, 'Keep latest').click();
+    await button(secondSheet, 'Close').click();
+    await caregiver.locator('main [data-action=conflicts]').click();
+    await expect(secondSheet).toContainText('East field');
+    await expect(secondSheet).toContainText('West field');
+    // The conflict sheet compares against West even after a newer saved venue reaches the agenda.
+    await editVenue(page, 'South stadium');
+    await expect(caregiver.locator('main')).toContainText('South stadium');
+    await expect(secondSheet.locator('.conflict-fields del')).toHaveText('West field');
+    await button(secondSheet, 'Apply my edit').click();
+    await expect(secondSheet.locator('.conflict-fields del')).toHaveText('South stadium');
+    await expect(secondSheet.locator('.conflict-fields')).toContainText('East field');
     await page.goto(eventPath);
-    await expect(firstSheet).toContainText('West field');
-    await expect(button(firstSheet, 'Maybe')).toHaveAttribute('aria-pressed', 'true');
+    await expect(firstSheet).toContainText('South stadium');
+    await button(secondSheet, 'Keep latest').click();
+    await expect(secondSheet).toContainText('No conflicts');
+    await caregiver.goto(eventPath);
+    await expect(secondSheet).toContainText('South stadium');
+    await expect(button(secondSheet, 'Maybe')).toHaveAttribute('aria-pressed', 'true');
 
-    await openSettings(page);
-    await firstSheet.locator('[data-action=signout]').click();
-    await expect(button(page, 'Continue with email')).toBeVisible();
-    await signUp(page, 'outsider-' + run + '@example.com');
+    await caregiver.goto(secondHousePath);
+    await expect(caregiver.locator('.household-name')).toHaveText(secondHouse);
+    await expect(caregiver.locator('body')).not.toContainText(title);
+    await expect(caregiver.locator('main [data-action=conflicts]')).toHaveCount(0);
+    await openSettings(caregiver);
+    await secondSheet.locator('[data-action=signout]').click();
+    await expect(button(caregiver, 'Continue with email')).toBeVisible();
+    await signUp(caregiver, 'outsider-' + run + '@example.com');
     const otherHouse = 'Other household ' + run.slice(0, 6);
-    await newHousehold(page, otherHouse);
-    await page.goto(eventPath);
-    await expect(firstSheet).toContainText('does not have access');
-    await expect(page.locator('.household-name')).toHaveText(otherHouse);
-    await expect(page.locator('body')).not.toContainText(title);
-    await expect(page.locator('body')).not.toContainText('West field');
+    await newHousehold(caregiver, otherHouse);
+    await caregiver.goto(eventPath);
+    await expect(secondSheet).toContainText('does not have access');
+    await expect(caregiver.locator('.household-name')).toHaveText(otherHouse);
+    await expect(caregiver.locator('body')).not.toContainText(title);
+    await expect(caregiver.locator('body')).not.toContainText('South stadium');
   } finally {
     await second.close();
   }

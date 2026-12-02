@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { agenda, addDays, dayKey, instant, remindersFor, calendarFeed } from '../shared/schedule.js';
+import { agenda, addDays, dayKey, instant, remindersFor, calendarFeed, widgetAgenda } from '../shared/schedule.js';
 import { prepare, readDump } from '../tools/migrate/import.mjs';
 const dump = await readDump(new URL('./fixtures/autumn-cup.json', import.meta.url));
 const cfg = JSON.parse(await readFile(new URL('./fixtures/family.json', import.meta.url)));
@@ -51,6 +51,22 @@ test('date switches and persistent preferences only suppress an actual overlap',
   assert.deepEqual(active('2026-10-27'), ['b']);
   data.routine[1].start = '16:00';
   assert.deepEqual(active('2026-10-20'), ['a', 'b']);
+});
+test('the morning widget includes an overnight shift under its original link until it ends', () => {
+  const data = {
+    timetable: [{ id: 'night', day: 5, kind: 'work', person: 'p', start: '22:00', end: '06:00' }],
+    events: [
+      { id: 'past', start: '2026-10-16' },
+      { id: 'school-break', start: '2026-10-16', end: '2026-10-17' },
+      { id: 'training', start: '2026-10-17T09:00', meet: '08:30', end: '2026-10-17T10:00' },
+    ],
+  };
+  const read = (time) => widgetAgenda(data, instant(date + 'T' + time, zone), zone);
+  const morning = read('05:59');
+  assert.equal(morning[0].id, 'training');
+  assert.deepEqual(new Set(morning.map((row) => row.occurrenceId)), new Set(['training', 'school-break', 's:night:2026-10-16']));
+  assert.deepEqual(read('06:00').map((row) => row.id), ['training', 'school-break']);
+  assert.deepEqual(read('10:00').map((row) => row.id), ['school-break']);
 });
 test('school breaks omit weekly lessons while keeping a dated exception', () => {
   const data = structuredClone(base);

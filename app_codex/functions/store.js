@@ -14,7 +14,7 @@ import {
   cleanFields,
   complete,
   mergePatch,
-  patchAttendance,
+  applyRecordEdit,
   Problem,
 } from './domain.js';
 
@@ -196,12 +196,7 @@ export async function record(h, user, collection, key, body, remove) {
         );
       else tx.delete(ref);
     } else {
-      const { patch: raw, comparisons } =
-        collection === 'events'
-          ? patchAttendance(current, body.fields, body.base)
-          : { patch: body.fields, comparisons: body.base };
-      const patch = cleanFields(collection, raw);
-      const merged = mergePatch(current, patch, comparisons);
+      const merged = applyRecordEdit(collection, current, body.fields, body.base);
       complete(collection, merged);
       tx.set(ref, {
         ...merged,

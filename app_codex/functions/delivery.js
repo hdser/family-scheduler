@@ -4,7 +4,7 @@ import { digest, opaque, id, label, nowISO, requireThat, quietAt } from './domai
 import {
   agenda,
   instant,
-  nextCommitment,
+  widgetAgenda,
   persons,
   wallKey,
   dayKey,
@@ -192,13 +192,8 @@ export async function widget(token, unlink = false) {
   }
   const data = await board(h),
     timezone = data.household.timezone,
-    today = dayKey(new Date(), timezone);
-  const eligible = agenda(data, today, today).filter(
-    (r) => r.eligible && r.collection !== 'breaks' && (r.allDay || +instant(r.end, timezone) > Date.now()),
-  );
-  const first = nextCommitment(eligible, new Date(), timezone);
-  if (first) eligible.splice(eligible.indexOf(first), 1), eligible.unshift(first);
-  const items = eligible.slice(0, 8).map((r) => {
+    now = new Date();
+  const items = widgetAgenda(data, now, timezone).slice(0, 8).map((r) => {
     const names = r.personIds.map((p) => data.people.find((x) => x.id === p)?.name).filter(Boolean);
     return {
       id: r.id,
@@ -217,7 +212,7 @@ export async function widget(token, unlink = false) {
     };
   });
   return {
-    date: today,
+    date: dayKey(now, timezone),
     items,
     updatedAt: nowISO(),
     householdName: data.household.name,

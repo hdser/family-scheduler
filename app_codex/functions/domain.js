@@ -270,6 +270,31 @@ export function patchAttendance(current, fields, base) {
   return { patch, comparisons };
 }
 
+export function applyRecordEdit(collection, current, fields, base) {
+  try {
+    const { patch, comparisons } = collection === 'events'
+      ? patchAttendance(current, fields, base)
+      : { patch: fields, comparisons: base };
+    return mergePatch(current, cleanFields(collection, patch), comparisons);
+  } catch (error) {
+    if (error instanceof Problem && error.status === 409) {
+      // Capture the values that this transaction compared, even if the client's listener is behind.
+      const saved = {};
+      const allowed = fieldLists[collection].split(' ');
+      for (const key of Object.keys(fields)) {
+        if (allowed.includes(key)) saved[key] = current[key] ?? null;
+        else if (collection === 'events' && key.startsWith('attendBy.')) {
+          const person = id(key.slice('attendBy.'.length));
+          saved.attendBy ??= {};
+          saved.attendBy[person] = current.attendBy?.[person] ?? null;
+        }
+      }
+      error.current = saved;
+    }
+    throw error;
+  }
+}
+
 export function quietAt(wall, start, end) {
   if (!start || !end || start === end) return false;
   const clock = wall.slice(11, 16);

@@ -649,6 +649,9 @@ select {
 .schedule-list {
   margin-top: 20px;
 }
+.dashboard .main-col > .schedule-list:first-child {
+  margin-top: 0;
+}
 .section-head {
   display: flex;
   align-items: center;
@@ -1152,6 +1155,7 @@ body:has(dialog[open]) {
   }
   .mobile-brand {
     font-size: 1.22rem;
+    line-height: 1.15;
   }
   .brand-mark {
     width: 29px;
@@ -1159,8 +1163,9 @@ body:has(dialog[open]) {
     padding: 5px;
   }
   .topbar {
-    height: 58px;
-    padding: 0 18px;
+    height: auto;
+    min-height: 58px;
+    padding: 4px 18px;
   }
   .household-name {
     display: none;
@@ -1265,6 +1270,9 @@ body:has(dialog[open]) {
   .dashboard .schedule-list {
     order: 2;
   }
+  .dashboard .main-col > .schedule-list:first-child {
+    order: 0;
+  }
   .dashboard .inbox-panel {
     order: 3;
   }
@@ -1323,7 +1331,7 @@ body:has(dialog[open]) {
     gap: 9px;
   }
   .time {
-    width: 49px;
+    width: 7ch;
     font-size: 0.86rem;
   }
   .event-row > .icon,
@@ -1408,9 +1416,6 @@ body:has(dialog[open]) {
   }
   .date-nav .icon-button {
     width: 32px;
-  }
-  .time {
-    width: 45px;
   }
   .hero-time {
     font-size: 4.1rem;

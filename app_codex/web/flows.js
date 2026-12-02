@@ -1,4 +1,5 @@
 import { eventStates, stateChips } from './event-states.js';
+import { reviewedEdit } from './edits.js';
 import {
   clubBadge,
   teamBadge,
@@ -1265,16 +1266,15 @@ function widgets(s, code = '') {
 }
 function conflictView(s) {
   const items = (s.conflicts || []).map((x) => {
-    const changes = x.changes || x.fields || x.mine || {},
-      latest = x.current || x.latest || x.theirs || {};
-    const values = Object.entries(changes)
+    const { fields, base, current } = reviewedEdit(x);
+    const record = s[x.collection]?.find((r) => r.id === x.recordId);
+    const values = Object.entries(fields)
       .map(([field, mine]) => {
-        const theirs = field.split('.').reduce((value, part) => value?.[part], latest);
         return (
           '<div><dt>' +
           H(field) +
           '</dt><dd><del>' +
-          H(displayField(field, theirs)) +
+          H(displayField(field, base[field])) +
           '</del> → ' +
           H(displayField(field, mine)) +
           '</dd></div>'
@@ -1283,7 +1283,7 @@ function conflictView(s) {
       .join('');
     return (
       '<div class="review-item"><strong>' +
-      H(latest.title || latest.label || x.title || 'Shared edit') +
+      H(nameOf(current) || nameOf(record) || x.title || 'Shared edit') +
       '</strong><p class="hint">Latest saved value → your edit</p><dl class="conflict-fields">' +
       values +
       '</dl><div class="actions">' +

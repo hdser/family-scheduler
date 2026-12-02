@@ -243,11 +243,13 @@ function applyQuery() {
       .then(() => {
         openedLink = '';
       })
-      .catch(() =>
+      .catch((e) =>
         open(
           {
             name: 'unavailable',
-            message: 'This account does not have access to the household that shared this link.',
+            message: [403, 404].includes(e.status)
+              ? 'This account does not have access to the household that shared this link.'
+              : e.message,
           },
           false,
           false,
@@ -702,9 +704,9 @@ async function handle(t) {
     return;
   }
   if (a === 'resolve') {
-    await store.resolve(id, value === 'true');
+    const result = await store.resolve(id, value === 'true');
     drawSheet(true);
-    notify('Conflict resolved.');
+    notify(result === 'pending' ? 'Your edit is waiting to sync.' : 'Conflict resolved.');
     return;
   }
   if (['revoke-feed', 'revoke-widget', 'remove-member', 'leave-household', 'delete-account'].includes(a)) {

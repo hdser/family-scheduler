@@ -4,7 +4,7 @@ A private shared household agenda with an Android home-screen widget. The same i
 
 ## Try the app
 
-On Android 8 or later, download the APK, tap **Install** or **Update**, then open **Family Team Sheet Demo**. The demo opens offline with the fictional Autumn Cup schedule and saves edits on that phone. Android may ask you to allow the browser or file manager to install the APK. To build the demo locally, run `npm run android:demo` and look in `build/artifacts/`. [Download the Android phone demo](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.0/family-team-sheet-demo.apk)
+On Android 8 or later, download the APK, tap **Install** or **Update**, then open **Family Team Sheet Demo**. The demo opens offline with the fictional Autumn Cup schedule and saves edits on that phone. Android may ask you to allow the browser or file manager to install the APK. To build the demo locally, run `npm run android:demo` and look in `build/artifacts/`. [Download the Android phone demo](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.1/family-team-sheet-demo.apk)
 
 - **Add a family member.** Open **Add → Family member → Add family member**. Choose Child or Adult and a color. To give someone access on a second phone, a connected household owner opens **Settings → Family members → Invite an adult** and shares the invitation link.
 - **Manage club symbols.** Open **Settings → Club directory**. Add a club or choose an existing one to upload a crest or pick one from the symbol library. Owners can import the original board’s `logos.json`. Search by name or sport, save a single image, or use **Export all icons (.zip)** for every image and its manifest. **Export logos.json** creates a pack that another phone can import. In a connected household, assigned crests sync with the club. The complete imported library stays on the importing device. The demo includes six fictional symbols.
@@ -34,6 +34,8 @@ adb shell am start -a android.intent.action.VIEW -d http://localhost:4173
 Install from Chrome’s menu. Android treats device localhost as a secure context, which lets the service worker and share target operate during local development. Use the Play package to test the native widget.
 
 ## Install the Android test APK
+
+For the updated offline demo, run `npm run android:demo` and install `build/artifacts/family-team-sheet-demo.apk`. This builds v0.3.1-demo. On Today, timed activities move into **In progress** at their practical meeting time. All-day items have their own section.
 
 The local Android test package opens the live Firebase emulator app and can pair the native widget. It uses USB forwarding to this computer. Build it again with `npm run android:local` when needed. For the standard Play build, use the HTTPS deployment instructions below.
 

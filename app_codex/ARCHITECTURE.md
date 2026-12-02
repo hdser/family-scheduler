@@ -1,6 +1,6 @@
 # Family Team Sheet architecture and release status
 
-The **v0.3.0 Android demo is released**. It runs offline and saves the family schedule on the phone. The **connected household app is in testing**. Its core flows run against Firebase emulators. Public release still needs a production deployment, real-device acceptance, and the family migration trial. This summary covers the implementation at `1d4b520` on 2 December 2026. [Android demo release](https://github.com/hdser/family-scheduler/releases/tag/app-codex-android-demo-v0.3.0)
+The **v0.3.1 Android demo** runs offline and saves the family schedule on the phone. The **connected household app is in testing**. Its core flows run against Firebase emulators. Public release still needs a production deployment, real-device acceptance, and the family migration trial. [Android demo release](https://github.com/hdser/family-scheduler/releases/tag/app-codex-android-demo-v0.3.1)
 
 ## How the pieces fit together
 
@@ -30,10 +30,10 @@ The game still starts at **09:00**. Today uses **08:15** as the practical arriva
 
 | Area | Evidence and remaining work |
 |---|---|
-| Downloadable phone demo | Released on GitHub. Direct upgrades from v0.1.0 and v0.2.0 preserved edits on an Android 15 emulator. Offline navigation, attendance, club files and calendar exports passed. |
+| Downloadable phone demo | v0.3.1 has a higher Android version code and the same signing certificate as v0.3.0. The v0.3.0 release passed in-place upgrade checks from v0.1.0 and v0.2.0 on an Android 15 emulator. The v0.3.1 Today changes passed mobile-browser tests. A physical phone upgrade remains to be verified. |
 | Connected family schedule | Two browser sessions against Firebase emulators demonstrated invitations, shared edits, reconnecting after an offline conflict and isolation between households. |
 | Email, AI and reminders | Relay authentication, import review, duplicate handling and reminder suppression have automated coverage. Emulator runs use predefined extraction results and synthetic push delivery. Live routing, model extraction and closed-app notification delivery still need an end-to-end trial. |
-| Remaining product details | The original plan calls for distinct Today sections for all-day and in-progress activities. Today currently groups them in one daily list. Signing out with an unresolved offline edit conflict can also discard the local conflict draft. |
+| Today and offline edits | Today groups all-day, in-progress, and later activities using the household clock. A timed commitment moves into **In progress** at its meeting time when one is set. The phone journey checks that a parent can reopen the exact event. A separate two-caregiver test checks that a conflicting offline venue edit survives a sign-out attempt, a household-switch attempt and a reload until the caregiver resolves it. |
 | Connected Android and family rollout | The TWA, widget pairing, revocation and private feeds have implementations. Remaining release gates include verified Play signing and app links, real share, push and widget journeys on a Pixel and Samsung, production configuration and a two-week comparison with the existing board before switching the family over. |
 
 [Phone tests](tests/phone.spec.js) · [Two-caregiver journey](tests/household-phone.spec.js) · [Backend emulator tests](tests/backend-firebase.test.js) · [Android acceptance guide](android/README.md#internal-track-acceptance) · [Deployment and migration](README.md#deploy-a-test-or-public-instance)

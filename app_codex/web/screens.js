@@ -1,7 +1,7 @@
 import { eventStates, stateChips } from './event-states.js';
 import { clubBadge, opponents } from './club-symbols.js';
 import { timePlanner, calendarCategories, calendarCategory, personColor } from './calendar.js';
-import { agenda, dayKey, addDays, nextCommitment } from '../shared/schedule.js';
+import { agenda, dayKey, addDays, wallKey, nextUpcomingCommitment } from '../shared/schedule.js';
 import {
   H,
   icon,
@@ -122,22 +122,35 @@ function filters(s, u) {
     '</div>'
   );
 }
-export function eventRow(s, r, person = 'all') {
+function timetableLabel(r) {
+  const label = r.collection === 'timetable' && { school: 'School', work: 'Work' }[r.kind];
+  return label && label.toLowerCase() !== r.title?.toLowerCase() ? label : '';
+}
+export function eventRow(s, r, person = 'all', inProgress = false) {
   const key = itemKey(r),
     states = eventStates(s, r, person),
-    time = displayTime(r.practical) || displayTime(r.start) || 'All day';
+    showEnd = !r.allDay && (inProgress || r.continuation),
+    time = displayTime(showEnd ? r.end : r.practical || r.start) || 'All day';
   const meet = hm(r.practical) && hm(r.practical) !== hm(r.start);
-  const meta = [who(s, r), r.place, meet ? 'Starts ' + displayTime(r.start) : ''].filter(Boolean).join(' · ');
+  const clockLabel = showEnd ? 'Ends' : meet ? 'Meet' : '';
+  const meta = [
+    who(s, r),
+    timetableLabel(r),
+    r.place,
+    meet && !r.continuation ? 'Starts ' + displayTime(r.start) : '',
+    showEnd && dateOf(r.end) !== r.date ? 'Ends ' + shortDate(r.end) : '',
+    r.allDay && r.end > addDays(r.date, 1) ? 'Through ' + shortDate(addDays(r.end, -1)) : '',
+  ].filter(Boolean).join(' · ');
   return (
     '<button type="button" class="event-row ' +
     (r.eligible === false ? 'muted-row' : '') +
     '" data-action="event" data-id="' +
     H(key) +
     '" data-value="' +
-    H(r.date) +
+    H(r.occurrenceDate || r.date) +
     '"><span class="time">' +
     H(time) +
-    (meet ? '<small>Meet</small>' : '') +
+    (clockLabel ? '<small>' + clockLabel + '</small>' : '') +
     '</span><span class="event-title"><strong>' +
     clubBadge(s, r.club, 'small-crest') +
     H(r.title || 'Untitled') +
@@ -232,8 +245,11 @@ function hero(s, r, t, selectedPerson) {
     H(
       [
         who(s, r),
+        timetableLabel(r),
         meet ? 'Starts ' + displayTime(r.start) : '',
-        !r.allDay && r.end ? 'Finishes ' + displayTime(r.end) : '',
+        !r.allDay && r.end
+          ? 'Finishes ' + (dateOf(r.end) === r.date ? displayTime(r.end) : displayDateTime(r.end))
+          : '',
         r.place,
       ]
         .filter(Boolean)
@@ -265,29 +281,52 @@ function inboxButton(s) {
   );
 }
 function today(s, u) {
-  const t = todayOf(s),
+  const now = s.now || Date.now(),
+    local = wallKey(now, s.household.timezone).slice(0, 16),
+    t = dateOf(local),
     all = entries(s, t, addDays(t, 14), u.person),
     tasks = tasksSorted(s, u).filter((x) => !x.done);
-  const next = nextCommitment(all, s.now || Date.now(), s.household.timezone);
+  const next = nextUpcomingCommitment(all, local);
   const dayRows = all.filter((r) => r.date === t);
-  const dayList = dayRows.length
-    ? dayRows.map((r) => eventRow(s, r, u.person)).join('')
-    : empty('A clear day', 'There are no items for this selection.');
+  const groups = {
+    'In progress': [],
+    'All day': [],
+    'Later today': [],
+    'Other events': [],
+    'Earlier today': [],
+  };
+  for (const r of dayRows) {
+    if (r === next) continue;
+    if (r.allDay) groups['All day'].push(r);
+    else if (!r.eligible) groups['Other events'].push(r);
+    else if (r.end <= local) groups['Earlier today'].push(r);
+    else if (r.practical <= local) groups['In progress'].push(r);
+    else groups['Later today'].push(r);
+  }
+  const sections = Object.entries(groups)
+    .filter(([, rows]) => rows.length)
+    .map(
+      ([title, rows]) =>
+        '<section class="schedule-list">' +
+        sectionHead(title) +
+        rows.map((r) => eventRow(s, r, u.person, title === 'In progress')).join('') +
+        '</section>',
+    )
+    .join('');
   const alerts = openDrafts(s);
   const tmr = addDays(t, 1),
-    tomorrow = all.filter((r) => r.date === tmr);
+    tomorrow = all.filter((r) => r.date === tmr && !r.continuation && r !== next);
   return (
     header('Today', dateLabel(t), canEdit(s) ? 'add' : '') +
     filters(s, u) +
     '<div class="dashboard"><div class="main-col">' +
-    hero(s, next, t, u.person) +
-    '<section class="schedule-list">' +
-    sectionHead(
-      'Today’s schedule',
-      '<span class="count">' + dayRows.length + ' ' + (dayRows.length === 1 ? 'item' : 'items') + '</span>',
-    ) +
-    dayList +
-    '</section>' +
+    (next || !dayRows.length ? hero(s, next, t, u.person) : '') +
+    (!dayRows.length && next
+      ? '<section class="schedule-list">' +
+        sectionHead('Today’s schedule') +
+        empty('A clear day', 'There are no items for this selection.') +
+        '</section>'
+      : sections) +
     (tomorrow.length
       ? '<section class="schedule-list">' +
         sectionHead(

@@ -245,16 +245,30 @@ export function agenda(data, from, to, person = 'all') {
   }
   return result.sort((a, b) => a.practical.localeCompare(b.practical) || a.title.localeCompare(b.title));
 }
+export function nextUpcomingCommitment(items, local) {
+  return items.find((r) => r.eligible && !r.allDay && r.practical > local) || null;
+}
 export function nextCommitment(items, now, zone) {
   const local = wallKey(now, zone).slice(0, 16),
     today = local.slice(0, 10);
+  const next = nextUpcomingCommitment(items, local);
+  if (next) return next;
   const rows = items.filter((r) => r.eligible && r.collection !== 'breaks');
   return (
-    rows.find((r) => !r.allDay && r.practical >= local) ||
-    rows.find((r) => !r.allDay && r.practical < local && r.end > local) ||
+    rows.find((r) => !r.allDay && r.practical <= local && r.end > local) ||
     rows.find((r) => r.allDay && r.date <= today && r.end > today) ||
     null
   );
+}
+export function widgetAgenda(data, now, zone) {
+  const local = wallKey(now, zone).slice(0, 16);
+  const today = local.slice(0, 10);
+  // A weekly shift that started yesterday can still be active on this morning's widget.
+  const rows = agenda(data, addDays(today, -1), today).filter(
+    (row) => row.eligible && row.collection !== 'breaks' && row.end > (row.allDay ? today : local),
+  );
+  const first = nextCommitment(rows, now, zone);
+  return first ? [first, ...rows.filter((row) => row !== first)] : rows;
 }
 export function remindersFor(row, zone) {
   if (!row.eligible || !['routine', 'events'].includes(row.collection)) return [];
