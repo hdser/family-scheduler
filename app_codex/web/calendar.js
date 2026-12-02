@@ -45,6 +45,14 @@ function related(a, b) {
   return a.start < b.end && a.end > b.start;
 }
 export const calendarCategories = { sports: 'Sports', work: 'Work', school: 'School', other: 'Other' };
+export function normalizeCalendarPreferences(saved) {
+  return {
+    weekStartsOn: saved?.weekStartsOn === 'sunday' ? 'sunday' : 'monday',
+    timelineHours: saved?.timelineHours === 'full' ? 'full' : 'fit',
+    showPossible: saved?.showPossible !== false,
+    showCancelled: saved?.showCancelled !== false,
+  };
+}
 export function normalizeCalendarScopes(scopes) {
   const categories = Object.keys(calendarCategories);
   const selected = categories.filter((id) => scopes.includes(id));
@@ -379,7 +387,7 @@ export function timePlanner({ s, u, dates, rows, workContext = [], status }) {
     now = minute(local);
   const days = dates.map((d) => dayItems(d, rows, workContext)),
     lanes = lanesFor(s, u.person, days);
-  const range = hoursFor(days, u.period, today, now),
+  const range = u.calendarPreferences?.timelineHours === 'full' ? { lo: 0, hi: 24 } : hoursFor(days, u.period, today, now),
     week = u.period === 'week';
   const headers = days
     .map((day) => {

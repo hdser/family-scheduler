@@ -45,7 +45,7 @@ import {
   itemKey,
 } from './ui.js';
 import { todayOf, entries, changeLabel, verificationControls } from './screens.js';
-import { calendarCategories, calendarCategory, normalizeCalendarScopes } from './calendar.js';
+import { calendarCategories, calendarCategory, normalizeCalendarPreferences, normalizeCalendarScopes } from './calendar.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription } from '../shared/event-description.js';
 import { seriesSummary, weekdays, weeklyRecap, weeklySpan } from './weekly-event.js';
@@ -67,11 +67,7 @@ function describeEvent(m) {
     '<form data-form="description">' +
       textarea('What’s happening?', 'description', text, 'Birthday party tomorrow from 5pm to 8pm at Maple Hall') +
       '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Fill in details</button>' +
-    '</form><div class="description-options">' +
-      btn('Import an image', 'import', { cls: 'text-button', glyph: 'upload' }) +
-      btn('Enter details', 'calendar-entry', { cls: 'text-button', glyph: 'edit' }) +
-      btn('Possible events', 'fixtures', { cls: 'text-button', glyph: 'calendar' }) +
-    '</div>',
+    '</form>',
   ];
 }
 
@@ -1459,6 +1455,15 @@ export function modalContent(s, u, m) {
     case 'calendar-entry':
       return editor(s, u, m.value || 'events', '', m);
     case 'add':
+      return [
+        'Add to calendar',
+        '<div class="entry-methods">' +
+          btn('Describe an event', 'describe', { cls: 'entry-method', glyph: 'note' }) +
+          btn('Enter details', 'calendar-entry', { cls: 'entry-method', glyph: 'edit' }) +
+          btn('Import an image', 'import', { cls: 'entry-method', glyph: 'upload' }) +
+        '</div>',
+      ];
+    case 'describe':
       return describeEvent(m);
     case 'import':
       return imageImportView(s, u, m);
@@ -1544,15 +1549,25 @@ export function modalContent(s, u, m) {
       ];
     case 'calendar-settings': {
       const scopes = u.calendarScopes || [];
+      const prefs = normalizeCalendarPreferences(u.calendarPreferences);
       const choices = Object.entries({ all: 'All', ...calendarCategories }).map(([id, name]) =>
         '<button type="button" data-action="calendar-scope" data-id="' + id + '" aria-pressed="' +
         (id === 'all' ? scopes.length === 0 : scopes.includes(id)) + '"><span>' + H(name) + '</span></button>',
       ).join('');
+      const layout = selectField('Week starts on', 'weekStartsOn',
+        options([['monday', 'Monday'], ['sunday', 'Sunday']], prefs.weekStartsOn)) +
+        selectField('Timeline hours', 'timelineHours',
+          options([['fit', 'Fit schedule'], ['full', 'Full day']], prefs.timelineHours));
+      const visibility = [
+        ['showPossible', 'Show possible events'], ['showCancelled', 'Show cancelled or skipped events'],
+      ].map(([key, label]) => '<label class="calendar-check">' + label +
+        '<input type="checkbox" name="' + key + '"' + (prefs[key] ? ' checked' : '') + '></label>').join('');
       return [
         'Calendar settings',
+        section('Layout', '<div class="calendar-layout">' + layout + '</div>') +
         section(
           'Show on calendar',
-          '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' + choices + '</div>',
+          '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' + choices + '</div>' + visibility,
         ) + rowButton('Calendar subscriptions', '', 'feeds'),
       ];
     }

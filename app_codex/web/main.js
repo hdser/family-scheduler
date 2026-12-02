@@ -2,7 +2,7 @@ import { loadSymbols, symbolResults, saveSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
-import { calendarCategories, normalizeCalendarScopes } from './calendar.js';
+import { calendarCategories, normalizeCalendarPreferences, normalizeCalendarScopes } from './calendar.js';
 import { modalContent, submitFlow, editData, changeEntryType, itemFor, feedTeamOptions } from './flows.js';
 import { updateSeriesPreview } from './weekly-event.js';
 import { downloadCalendar } from './match-calendars.js';
@@ -15,7 +15,7 @@ const app = document.querySelector('#app'),
   notice = document.querySelector('#notice');
 const ui = {
   view: 'today', person: 'all', date: null, period: 'day', todoView: 'open',
-  calendarScopes: [],
+  calendarScopes: [], calendarPreferences: normalizeCalendarPreferences(),
 };
 const calendarPeriods = ['day', 'week', 'month'];
 const stack = [];
@@ -81,6 +81,7 @@ function remember() {
       'ts-ui:' + s.household.id,
       JSON.stringify({
         person: ui.person, calendarScopes: ui.calendarScopes, period: ui.period,
+        calendarPreferences: ui.calendarPreferences,
       }),
     );
   } catch {}
@@ -106,8 +107,13 @@ function rememberEntryDraft() {
     (m.entryDrafts ||= {})[form.dataset.collection] = editData(s, form, false);
 }
 function open(m, replace = false, writeRoute = true) {
-  if (s.household && !canEdit(s) && ['edit', 'add', 'calendar-entry', 'import'].includes(m.name)) {
+  if (s.household && !canEdit(s) && ['edit', 'add', 'describe', 'calendar-entry', 'import'].includes(m.name)) {
     m = { name: 'unavailable', message: 'A caregiver with edit access can add or change household items.' };
+  }
+  const parent = stack.at(-1);
+  if (m.name === 'describe' && parent?.name === 'add') {
+    parent.descriptionDraft ??= m;
+    m = parent.descriptionDraft;
   }
   if (!sheet.open) {
     focusReturn = document.activeElement;
@@ -227,7 +233,7 @@ function drawSheet(force = false) {
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = force ? 0 : pos;
   if (force) {
-    const focus = m.name === 'add' ? sheet.querySelector('[name="description"]') : sheet.querySelector('[data-action="close"]');
+    const focus = m.name === 'describe' ? sheet.querySelector('[name="description"]') : sheet.querySelector('[data-action="close"]');
     focus?.focus({ preventScroll: true });
   }
 }
@@ -320,7 +326,10 @@ function draw() {
   }
   if (s.household && s.household.id !== scope) {
     scope = s.household.id;
-    Object.assign(ui, { date: todayOf(s), person: 'all', calendarScopes: [], period: 'day' });
+    Object.assign(ui, {
+      date: todayOf(s), person: 'all', calendarScopes: [], period: 'day',
+      calendarPreferences: normalizeCalendarPreferences(),
+    });
     try {
       const saved = JSON.parse(localStorage.getItem('ts-ui:' + scope) || '{}');
       const savedScopes = Array.isArray(saved.calendarScopes) ? saved.calendarScopes : [];
@@ -328,6 +337,7 @@ function draw() {
       Object.assign(ui, {
         ...(calendarPeriods.includes(saved.period) ? { period: saved.period } : {}),
         ...(saved.person ? { person: saved.person } : {}),
+        calendarPreferences: normalizeCalendarPreferences(saved.calendarPreferences),
         calendarScopes: normalizeCalendarScopes(
           schoolWasHidden ? Object.keys(calendarCategories).filter((key) => key !== 'school') : savedScopes,
         ),
@@ -845,6 +855,15 @@ document.addEventListener('invalid', (e) => {
 }, true);
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (stack.at(-1)?.name === 'calendar-settings' && Object.hasOwn(ui.calendarPreferences, el.name)) {
+    ui.calendarPreferences = normalizeCalendarPreferences({
+      ...ui.calendarPreferences, [el.name]: el.type === 'checkbox' ? el.checked : el.value,
+    });
+    remember();
+    draw();
+    sheet.querySelector('[name="' + el.name + '"]')?.focus({ preventScroll: true });
+    return;
+  }
   if (el.name === 'kind' && el.form?.hasAttribute('data-weekly-review') && !el.form.dataset.id) {
     const timetable = ['school', 'work'].includes(el.value);
     el.form.dataset.collection = timetable ? 'timetable' : 'routine';

@@ -107,13 +107,37 @@ try {
   const settingsButton = page.getByRole('button', { name: 'Calendar settings', exact: true });
   const settings = page.getByRole('dialog', { name: 'Calendar settings', exact: true });
   await settingsButton.click();
-  await expect(settings.getByRole('button', { name: /possible events|describe an event|import an image|enter details|remove|delete/i })).toHaveCount(0);
+  const weekStart = settings.getByLabel('Week starts on', { exact: true });
+  const hours = settings.getByLabel('Timeline hours', { exact: true });
+  const possible = settings.getByLabel('Show possible events', { exact: true });
+  const cancelled = settings.getByLabel('Show cancelled or skipped events', { exact: true });
+  await expect(weekStart).toHaveValue('monday');
+  await expect(hours).toHaveValue('fit');
+  await expect(possible).toBeChecked();
+  await expect(cancelled).toBeChecked();
+  await weekStart.selectOption('sunday');
+  await hours.selectOption('full');
+  await possible.uncheck();
+  await cancelled.uncheck();
   await settings.getByRole('button', { name: 'Calendar subscriptions', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Calendar subscriptions' })).toBeVisible();
   await shell('input keyevent KEYCODE_BACK');
   await expect(settings).toBeVisible();
   await shell('input keyevent KEYCODE_BACK');
   await expect(settings).toBeHidden();
+  await expect(page.locator('.time-planner .hour-tick')).toHaveCount(24);
+  await expect(page.locator('.week-strip button').first()).toHaveAttribute('data-id', '2026-10-11');
+  await page.reload();
+  await settingsButton.click();
+  await expect(weekStart).toHaveValue('sunday');
+  await expect(hours).toHaveValue('full');
+  await expect(possible).not.toBeChecked();
+  await expect(cancelled).not.toBeChecked();
+  await weekStart.selectOption('monday');
+  await hours.selectOption('fit');
+  await possible.check();
+  await cancelled.check();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
   async function chooseCategories(...names) {
     await settingsButton.click();
     const categories = settings.getByRole('group', { name: 'Calendar categories' });
@@ -170,8 +194,27 @@ try {
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Add to the schedule' }).click();
   const sheet = page.getByRole('dialog');
-  for (const name of ['Enter details', 'Import an image', 'Possible events'])
-    await expect(sheet.getByRole('button', { name, exact: true })).toBeVisible();
+  const choices = page.getByRole('dialog', { name: 'Add to calendar', exact: true });
+  await expect(choices.locator('.sheet-body button')).toHaveCount(3);
+  await expect(choices.getByRole('textbox')).toHaveCount(0);
+  for (const name of ['Describe an event', 'Enter details', 'Import an image']) {
+    const option = choices.getByRole('button', { name, exact: true });
+    await expect(option).toBeInViewport();
+    expect((await option.boundingBox()).height).toBeGreaterThanOrEqual(48);
+  }
+  if (imageDir) {
+    await choices.getByRole('heading', { name: 'Add to calendar' }).hover();
+    await capture(page, join(imageDir, 'add-to-calendar.png'));
+  }
+  await choices.getByRole('button', { name: 'Enter details', exact: true }).click();
+  await expect(sheet.getByLabel('Event name')).toBeVisible();
+  await shell('input keyevent KEYCODE_BACK');
+  await expect(choices).toBeVisible();
+  await choices.getByRole('button', { name: 'Import an image', exact: true }).click();
+  await expect(sheet.getByLabel('Photos or screenshots')).toBeVisible();
+  await shell('input keyevent KEYCODE_BACK');
+  await expect(choices).toBeVisible();
+  await choices.getByRole('button', { name: 'Describe an event', exact: true }).click();
   await sheet.getByLabel('What’s happening?').fill('Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik');
   if (imageDir) {
     await sheet.getByLabel('What’s happening?').blur();

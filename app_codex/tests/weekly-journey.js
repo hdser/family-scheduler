@@ -6,6 +6,7 @@ const description = 'Every Monday starting next week and till end of February, t
 export async function verifyWeeklyTraining(page, captureReview) {
   await page.getByRole('button', { name: 'Add to the schedule' }).click();
   const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: 'Describe an event', exact: true }).click();
   const input = sheet.getByLabel('What’s happening?');
   const fill = sheet.getByRole('button', { name: 'Fill in details' });
   await input.fill(description);

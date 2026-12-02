@@ -995,14 +995,37 @@ body:has(dialog[open]) {
   min-height: 7rem;
   line-height: 1.5;
 }
-.description-options {
-  display: flex;
-  gap: 0 16px;
-  flex-wrap: wrap;
-  margin-top: 8px;
+.entry-methods {
+  display: grid;
+  grid-auto-rows: 1fr;
 }
-.description-options .text-button {
-  min-height: 48px;
+.entry-method {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  min-height: 58px;
+  padding: 10px 6px;
+  text-align: start;
+  font-weight: 650;
+}
+.entry-method + .entry-method {
+  border-top: 1px solid var(--line);
+}
+.entry-method:hover {
+  background: var(--paper);
+}
+.entry-method > .icon {
+  color: var(--accent-ink);
+}
+.entry-method::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 4px;
+  border: solid var(--muted);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
 }
 .description-check p {
   margin: 0;
@@ -1688,6 +1711,39 @@ body:has(dialog[open]) {
    overlapping appointments share the date column and each date opens its day. */
 .visual-planner {
   min-width: 0;
+}
+.calendar-layout {
+  display: grid;
+  gap: 6px;
+}
+.calendar-layout .field,
+.calendar-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  min-height: 48px;
+  color: var(--ink);
+  font: 500 .94rem var(--sans);
+}
+.calendar-layout .field {
+  flex-wrap: wrap;
+}
+.calendar-layout select {
+  width: auto;
+  max-width: 100%;
+  min-width: min(9rem, 100%);
+  min-height: 48px;
+}
+.calendar-check {
+  border-bottom: 1px solid var(--line);
+  cursor: pointer;
+}
+.calendar-check input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: var(--accent);
 }
 .calendar-scopes {
   display: flex;

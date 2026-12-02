@@ -1,7 +1,7 @@
 import { eventStates, stateChips } from './event-states.js';
 import { clubBadge, opponents } from './club-symbols.js';
-import { timePlanner, calendarCategories, calendarCategory, personColor } from './calendar.js';
-import { agenda, dayKey, addDays, wallKey, nextUpcomingCommitment } from '../shared/schedule.js';
+import { timePlanner, calendarCategories, calendarCategory, normalizeCalendarPreferences, personColor } from './calendar.js';
+import { agenda, dayKey, addDays, wallKey, nextUpcomingCommitment, possibleEvent } from '../shared/schedule.js';
 import {
   H,
   icon,
@@ -61,9 +61,9 @@ export function changeLabel(r) {
   return '';
 }
 const dateOf = (t) => String(t || '').slice(0, 10);
-export function weekStart(d) {
+export function weekStart(d, startsOn = 'monday') {
   const w = new Date(d + 'T12:00:00Z').getUTCDay();
-  return addDays(d, -((w + 6) % 7));
+  return addDays(d, startsOn === 'sunday' ? -w : -((w + 6) % 7));
 }
 export function monthStart(d) {
   return d.slice(0, 8) + '01';
@@ -407,15 +407,19 @@ function selectDay(d, u, t, rows) {
   );
 }
 function planner(s, u) {
+  const { weekStartsOn, showPossible, showCancelled } = normalizeCalendarPreferences(u.calendarPreferences);
   const t = todayOf(s),
     d = u.date || t,
-    ws = weekStart(d),
+    ws = weekStart(d, weekStartsOn),
     start = monthStart(d);
-  const from = u.period === 'month' ? weekStart(start) : ws,
-    to = u.period === 'month' ? addDays(weekStart(monthMove(start, 1)), 6) : addDays(ws, 6);
+  const from = u.period === 'month' ? weekStart(start, weekStartsOn) : ws,
+    to = u.period === 'month' ? addDays(weekStart(addDays(monthMove(start, 1), -1), weekStartsOn), 6) : addDays(ws, 6);
   const scopes = u.calendarScopes || [];
   const clubs = new Map((s.clubs || []).map((club) => [club.id, club]));
-  const all = entries(s, from, to, u.person).filter((r) => !scopes.length || scopes.includes(calendarCategory(r, clubs)));
+  const statusVisible = (r) => (showPossible || !possibleEvent(r)) &&
+    (showCancelled || (r.status !== 'cancelled' && r.status !== 'skipped'));
+  const all = entries(s, from, to, u.person).filter((r) =>
+    statusVisible(r) && (!scopes.length || scopes.includes(calendarCategory(r, clubs))));
   const rows = (x) => all.filter((r) => r.date === x);
   const rangeLabel =
     u.period === 'month'
@@ -426,9 +430,7 @@ function planner(s, u) {
   let picker = '';
   if (u.period === 'month') {
     let cells = '';
-    for (let i = 0; i < 42; i++) {
-      const date = addDays(from, i);
-      if (i >= 28 && date >= monthMove(start, 1) && i % 7 === 0) break;
+    for (let date = from; date <= to; date = addDays(date, 1)) {
       const rd = rows(date);
       cells +=
         '<button type="button" class="month-cell ' +
@@ -451,7 +453,7 @@ function planner(s, u) {
     }
     picker =
       '<div class="month-grid">' +
-      ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w) => '<small>' + w + '</small>').join('') +
+      Array.from({ length: 7 }, (_, i) => '<small>' + H(dateLabel(addDays(from, i), { weekday: 'narrow' })) + '</small>').join('') +
       cells +
       '</div>';
   } else if (u.period === 'day') {
@@ -483,6 +485,7 @@ function planner(s, u) {
           (r) =>
             r.collection === 'timetable' &&
             r.kind === 'work' &&
+            statusVisible(r) &&
             !all.some((item) => item.date === r.date && itemKey(item) === itemKey(r)),
         )
       : [];
@@ -497,7 +500,10 @@ function planner(s, u) {
           workContext,
           status: (r) => eventStates(s, r, u.person),
         });
-  const summary = scopes.map((id) => calendarCategories[id]).join(', ');
+  const summary = [...scopes.map((id) => calendarCategories[id]),
+    ...(!showPossible ? ['Possible events hidden'] : []),
+    ...(!showCancelled ? ['Cancelled and skipped hidden'] : []),
+  ].join(', ');
   const description = summary ? rangeLabel + ' · ' + summary : rangeLabel;
   const settings = '<button type="button" class="icon-button calendar-settings' + (summary ? ' is-filtered' : '') +
     '" data-action="calendar-settings" aria-label="Calendar settings" title="Calendar settings" aria-haspopup="dialog"' +

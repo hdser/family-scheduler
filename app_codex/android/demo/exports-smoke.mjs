@@ -93,8 +93,9 @@ try {
   await sheet.getByRole('button', { name: 'Add event' }).click();
   await expect(sheet.getByRole('heading', { name: 'Class museum visit' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByRole('button', { name: 'Add to the schedule', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Possible events', exact: true }).click();
+  await page.getByRole('button', { name: 'Calendar settings', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Calendar subscriptions', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Export possible events', exact: true }).click();
   await page.getByRole('button', { name: 'Export selected (.ics)' }).click();
   const possible = (await acceptSave('ics', stem + '-possible')).toString();
   expect(possible).toContain('SUMMARY:Class museum visit\r\n');

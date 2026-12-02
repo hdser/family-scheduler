@@ -67,6 +67,7 @@ test('a described weekly series survives a connected save and opens its last occ
   await newHousehold(page, 'Fictional practice household');
   await page.locator('#content button[data-action=add]').click();
   const sheet = dialog(page);
+  await button(sheet, 'Describe an event').click();
   await sheet.getByLabel('What’s happening?').fill(
     'Handball training for Robin every Monday from 2031-02-03 until 2031-02-28, 16:00–18:30, club Fjord HC',
   );
@@ -184,6 +185,7 @@ test('two phones share edits and keep an offline conflict until the caregiver re
 
     await button(dialog(page), 'Close').click();
     await page.locator('#content button[data-action=add]').click();
+    await button(dialog(page), 'Describe an event').click();
     await dialog(page).getByLabel('What’s happening?').fill('Today there is a party for Robin in South field');
     await button(dialog(page), 'Fill in details').click();
     const editor = dialog(page).locator('form[data-form=edit]');
@@ -274,10 +276,28 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await expect(secondSheet).toContainText('South stadium');
     await expect(button(secondSheet, 'Maybe')).toHaveAttribute('aria-pressed', 'true');
 
+    await openSettings(page);
+    await firstSheet.locator('[data-action=people]').click();
+    await button(firstSheet, 'Manage').click();
+    await button(firstSheet, 'Set read-only access').click();
+    await button(firstSheet, 'Change access').click();
+    await expect(page.getByRole('status')).toContainText('Household access updated');
+    await caregiver.goto('/?household=' + houseId + '&calendar=day');
+    await expect(caregiver.locator('.household-name')).toHaveText(household);
+    await expect(button(caregiver, 'Calendar settings')).toBeVisible();
+    await expect(button(caregiver, 'Add to the schedule')).toHaveCount(0);
+    await button(caregiver, 'Calendar settings').click();
+    await secondSheet.getByLabel('Week starts on').selectOption('sunday');
+    await button(secondSheet, 'Close').click();
+
     await caregiver.goto(secondHousePath);
     await expect(caregiver.locator('.household-name')).toHaveText(secondHouse);
     await expect(caregiver.locator('body')).not.toContainText(title);
     await expect(caregiver.locator('main [data-action=conflicts]')).toHaveCount(0);
+    await caregiver.locator('.bottom-nav [data-id=calendar]').click();
+    await expect(button(caregiver, 'Add to the schedule')).toBeVisible();
+    await button(caregiver, 'Calendar settings').click();
+    await expect(secondSheet.getByLabel('Week starts on')).toHaveValue('monday');
     await openSettings(caregiver);
     await secondSheet.locator('[data-action=signout]').click();
     await expect(button(caregiver, 'Continue with email')).toBeVisible();
