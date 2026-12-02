@@ -42,9 +42,9 @@ import {
   itemKey,
 } from './ui.js';
 import { todayOf, entries, changeLabel, verificationControls } from './screens.js';
-import { calendarCategory } from './calendar.js';
-import { addDays, possibleMatch } from '../shared/schedule.js';
-import { exportFixtures, fixturePicker, personalCalendarActions } from './match-calendars.js';
+import { calendarCategories, calendarCategory, normalizeCalendarScopes } from './calendar.js';
+import { addDays, possibleEvent } from '../shared/schedule.js';
+import { exportPossibleEvents, possibleEventPicker, personalCalendarActions } from './match-calendars.js';
 
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const grid = (a, b) => '<div class="form-grid">' + a + b + '</div>';
@@ -130,8 +130,8 @@ function eventDetail(s, id, date) {
     '</div>';
   if (!['cancelled', 'skipped'].includes(r.status)) {
     b += section('Add to your calendar', personalCalendarActions(r, s.household.timezone));
-    if (can && possibleMatch(r))
-      b += btn('Confirm in household schedule', 'confirm-match', { id: r.id, cls: 'button primary' });
+    if (can && isEvent && possibleEvent(r))
+      b += btn('Confirm in household schedule', 'confirm-event', { id: r.id, cls: 'button primary' });
   }
   if (r.clashes?.length)
     b += section(
@@ -369,6 +369,8 @@ function editor(s, u, collection, id) {
               'meet',
               'camp',
               'fan',
+              'school',
+              'work',
               'social',
               'change',
               'other',
@@ -385,7 +387,7 @@ function editor(s, u, collection, id) {
               ['tentative', 'Possible'],
               ['cancelled', 'Cancelled'],
             ],
-            r.status || 'confirmed',
+            possibleEvent(r) ? 'tentative' : r.status || 'confirmed',
           ),
         ),
       ) +
@@ -1117,7 +1119,7 @@ export function feedTeamOptions(s, club) {
   for (const profile of s.clubs)
     if ((!club || profile.id === club) && profile.team) teams.add(profile.team);
   for (const event of s.events)
-    if (!event.hidden && event.kind === 'match' && (!club || event.club === club) && event.team)
+    if (!event.hidden && (!club || event.club === club) && event.team)
       teams.add(event.team);
   return options([['', 'All teams'], ...[...teams].sort().map((team) => [team, team])], '');
 }
@@ -1125,13 +1127,13 @@ function feeds(s) {
   if (s.mode === 'demo')
     return [
       'Calendar subscriptions',
-      '<p>A connected household can subscribe to live match, family and work calendars. In this demo you can save possible matches to a calendar file.</p>' +
-        rowButton('Export possible matches', 'Choose the match days for your calendar.', 'fixtures', '', 'calendar'),
+      '<p>Calendar subscriptions are available in a connected household. You can export possible events from this demo.</p>' +
+        rowButton('Export possible events', 'Choose dates for your calendar.', 'fixtures', '', 'calendar'),
     ];
   const cfg = s.settings || {};
   const clubs = new Map(s.clubs.map((club) => [club.id, club.name || club.id]));
   for (const event of s.events)
-    if (!event.hidden && event.kind === 'match' && event.club && !clubs.has(event.club))
+    if (!event.hidden && event.club && !clubs.has(event.club))
       clubs.set(event.club, event.club);
   const subscriptions = (cfg.feeds || []).map((feed) => {
     let title = 'Family activities', detail = 'Household';
@@ -1141,6 +1143,9 @@ function feeds(s) {
     } else if (feed.type === 'matches') {
       title = feed.name || 'Matches';
       detail = 'Possible, confirmed and cancelled matches';
+    } else if (feed.type === 'possible') {
+      title = feed.name || 'Possible events';
+      detail = 'Includes later confirmations and cancellations';
     }
     return (
       '<div class="link-row"><span><strong>' + H(title) + '</strong><small>' + H(detail) + '</small></span>' +
@@ -1160,6 +1165,7 @@ function feeds(s) {
           [
             ['family', 'Family activities'],
             ['work', 'Work shifts'],
+            ['possible', 'Possible events'],
             ['matches', 'Club and team matches'],
           ],
           'family',
@@ -1178,7 +1184,7 @@ function feeds(s) {
       '<div data-match-scope hidden>' +
       selectField('Club', 'club', options([['', 'All clubs'], ...clubs], '')) +
       selectField('Team', 'team', feedTeamOptions(s, '')) +
-      '<p class="hint">Possible matches update in your calendar when they are confirmed, moved or cancelled.</p></div>' +
+      '<p class="hint">Subscribed events update when they are confirmed, moved or cancelled.</p></div>' +
       submit('Create private link') +
       '</form>',
   );
@@ -1300,7 +1306,7 @@ function conflictView(s) {
 export function modalContent(s, u, m) {
   switch (m.name) {
     case 'fixtures':
-      return fixturePicker(s, m);
+      return possibleEventPicker(s, m);
     case 'event':
       return eventDetail(s, m.id, m.value);
     case 'task':
@@ -1401,16 +1407,19 @@ export function modalContent(s, u, m) {
               '</div>',
           ),
       ];
-    case 'calendar-tools':
+    case 'calendar-tools': {
+      const scopes = u.calendarScopes || [];
+      const choices = Object.entries({ all: 'All', ...calendarCategories }).map(([id, name]) =>
+        '<button type="button" data-action="calendar-scope" data-id="' + id + '" aria-pressed="' +
+        (id === 'all' ? scopes.length === 0 : scopes.includes(id)) + '"><span>' + H(name) + '</span></button>',
+      ).join('');
       return [
         'Calendar tools',
-        section(
-          'Display',
-          '<label class="check-row"><input type="checkbox" data-action="includeSchool"' +
-            (u.includeSchool !== false ? ' checked' : '') + '>Include school in All</label>' +
-            '<label class="check-row"><input type="checkbox" data-action="routines"' +
-            (u.routines !== false ? ' checked' : '') + '>Show weekly practices</label>',
-        ) +
+        rowButton('Possible events', '', 'fixtures') +
+          section(
+            'Show on calendar',
+            '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' + choices + '</div>',
+          ) +
           section(
             'Timetables',
             (canEdit(s)
@@ -1422,6 +1431,7 @@ export function modalContent(s, u, m) {
               rowButton('School holidays', 'View breaks and holiday dates', 'holidays', '', 'calendar'),
           ),
       ];
+    }
     case 'holidays':
       return [
         'School holidays',
@@ -1509,7 +1519,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
   if (type === 'fixtures') {
-    if (await exportFixtures(s, m, form)) notify('Possible matches calendar ready.');
+    if (await exportPossibleEvents(s, m, form)) notify('Possible events calendar ready.');
     return;
   }
   if (type.startsWith('symbol-') || type === 'club-edit')
@@ -1557,9 +1567,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     if (['events', 'routine', 'timetable', 'breaks'].includes(collection)) {
       const category = calendarCategory({ ...fields, collection }, new Map(s.clubs.map((club) => [club.id, club])));
       if (u.calendarScopes?.length && !u.calendarScopes.includes(category))
-        u.calendarScopes = [...u.calendarScopes, category];
-      if (!u.calendarScopes?.length && category === 'school') u.includeSchool = true;
-      if (collection === 'routine') u.routines = true;
+        u.calendarScopes = normalizeCalendarScopes([...u.calendarScopes, category]);
       const targets = fields.who || fields.personIds || (fields.person ? [fields.person] : []);
       if (u.person !== 'all' && targets.length && !targets.includes(u.person)) u.person = targets[0];
       u.view = 'calendar';
@@ -1700,7 +1708,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     const r = await act('feed', {
       type: v('type'),
       ...(v('type') === 'work' ? { personId: v('personId') } : {}),
-      ...(v('type') === 'matches' ? { club: v('club'), team: v('team') } : {}),
+      ...(['possible', 'matches'].includes(v('type')) ? { club: v('club'), team: v('team') } : {}),
     });
     open({
       name: 'result',

@@ -172,7 +172,7 @@ export function clubDetail(s, c, details) {
       '</span></div>' +
       details +
       external('Club website', c.web) +
-      rowButton('Possible matches', 'Look up a league fixture for this club.', 'fixtures', c.id, 'calendar') +
+      rowButton('Possible events', 'View possible events for this club.', 'fixtures', c.id, 'calendar') +
       (canEdit(s) ? '<div class="actions">' + controls + '</div>' : ''),
   ];
 }

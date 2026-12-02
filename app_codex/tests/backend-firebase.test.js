@@ -328,6 +328,33 @@ test(
     const allClubs = await readCalendar(origin + new URL(allClubsFeed.url).pathname);
     assert.match(allClubs, /SUMMARY:Other club fixture/);
     assert.doesNotMatch(allClubs, /SUMMARY:Early fixture/);
+    // Already-stored possible events must appear before a parent edits them.
+    const events = family(house.householdId).collection('events');
+    const trip = events.doc('school-trip');
+    await trip.set({ kind: 'school', title: 'Museum visit', club: 'river', team: 'Blue', start: addDays(today, 30), status: 'possible' });
+    await api(prefix + 'records/events/ordinary', parent.token, {
+      fields: { title: 'Established family plan', start: addDays(today, 5), status: 'confirmed' },
+    });
+    const proposalsFeed = await api(prefix + 'feeds', parent.token, { type: 'possible' });
+    const proposalsURL = origin + new URL(proposalsFeed.url).pathname;
+    const allProposals = await readCalendar(proposalsURL);
+    assert.match(allProposals, /X-WR-CALNAME:Possible events/);
+    assert.match(allProposals, /SUMMARY:Museum visit/);
+    assert.match(allProposals, /SUMMARY:Other club fixture/);
+    assert.doesNotMatch(allProposals, /SUMMARY:Established family plan/);
+    const uidTrip = 'UID:' + house.householdId + '-ev%3Aschool-trip@familyteamsheet';
+    const tripEntry = (body) => body.split('BEGIN:VEVENT').find((entry) => entry.includes(uidTrip))?.split('END:VEVENT')[0];
+    assert.match(tripEntry(allProposals), /STATUS:TENTATIVE/);
+    for (const [status, date] of [['confirmed', addDays(today, 31)], ['cancelled', addDays(today, 31)]]) {
+      await api(prefix + 'records/events/school-trip', parent.token, { fields: { status, start: date } });
+      const updates = await readCalendar(proposalsURL);
+      assert.match(tripEntry(updates), new RegExp('STATUS:' + status.toUpperCase()));
+      assert(tripEntry(updates).includes('DTSTART;VALUE=DATE:' + date.replaceAll('-', '')));
+      assert.doesNotMatch(updates, /SUMMARY:Established family plan/);
+      assert.doesNotMatch(await readCalendar(matchesURL), /SUMMARY:Museum visit/);
+    }
+    await api(prefix + 'feeds/revoke', parent.token, { id: proposalsFeed.id });
+    assert.equal((await fetch(proposalsURL)).status, 404);
     await api(prefix + 'feeds/revoke', second.token, { id: matchesFeed.id }, 403);
     await api(prefix + 'feeds/revoke', parent.token, { id: matchesFeed.id });
     assert.equal((await fetch(matchesURL)).status, 404);

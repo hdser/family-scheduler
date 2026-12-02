@@ -1,5 +1,24 @@
 import { expect, test } from '@playwright/test';
 const cup = 'ev-20261017-northside-cup';
+async function openCalendarTools(page) {
+  await page.getByRole('button', { name: 'Calendar tools', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Calendar tools', exact: true });
+}
+async function closeSheet(page) {
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+}
+async function openPossibleEvents(page) {
+  const tools = await openCalendarTools(page);
+  await tools.getByRole('button', { name: 'Possible events', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Possible events', exact: true });
+}
+async function readCalendarDownload(page, button) {
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  const chunks = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+  return { filename: download.suggestedFilename(), ics: Buffer.concat(chunks).toString('utf8') };
+}
 test('Add stays above the phone tab bar after scrolling and opens the current action', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await page.goto('/');
@@ -40,7 +59,7 @@ test('select a possible match, export it and confirm the same household event', 
   const match = 'ev-20261024-northside-t1';
   const sheet = page.getByRole('dialog');
   await page.goto('/?calendar=week');
-  await page.getByRole('button', { name: 'Possible matches', exact: true }).click();
+  await openPossibleEvents(page);
   await sheet.getByLabel('Club', { exact: true }).selectOption('northside');
   await sheet.getByLabel('Team', { exact: true }).selectOption('Northside HF 1');
   const choice = sheet.getByRole('checkbox', { name: /Northside HF 1/ });
@@ -48,11 +67,8 @@ test('select a possible match, export it and confirm the same household event', 
   await choice.uncheck();
   await expect(save).toBeDisabled();
   await choice.check();
-  const [download] = await Promise.all([page.waitForEvent('download'), save.click()]);
-  expect(download.suggestedFilename()).toBe('possible-matches.ics');
-  const chunks = [];
-  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
-  const ics = Buffer.concat(chunks).toString('utf8');
+  const { filename, ics } = await readCalendarDownload(page, save);
+  expect(filename).toBe('possible-events.ics');
   expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
   expect(ics).toContain('STATUS:TENTATIVE');
   expect(ics).toContain('ev%3A' + match);
@@ -63,14 +79,57 @@ test('select a possible match, export it and confirm the same household event', 
   await sheet.getByRole('button', { name: 'Going', exact: true }).click();
   await expect(sheet.locator('.detail-states .state-word')).toHaveText(['Possible', 'Going']);
   await sheet.getByRole('button', { name: 'Confirm in household schedule' }).click();
-  await sheet.getByRole('button', { name: 'Confirm match', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Confirm event', exact: true }).click();
   await expect(sheet.locator('.detail-states .state-word')).toHaveText(['Clash', 'Confirmed', 'Going']);
   await expect(sheet.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.reload();
   await expect(sheet.locator('.detail-states .state-word')).toHaveText(['Clash', 'Confirmed', 'Going']);
   await page.goto('/?calendar=day');
-  await page.getByRole('button', { name: 'Possible matches', exact: true }).click();
-  await expect(sheet).toContainText('No upcoming possible matches');
+  await openPossibleEvents(page);
+  await expect(sheet).toContainText('No upcoming possible events');
+});
+
+test('a possible all-day school event exports and confirms under the same event and calendar IDs', async ({ page }) => {
+  await page.goto('/?calendar=day&date=2026-10-25');
+  const sheet = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Add to the schedule' }).click();
+  await sheet.locator('[data-action=edit][data-value=events]').click();
+  await sheet.getByLabel('Event name').fill('Class museum visit');
+  await sheet.getByLabel('Type', { exact: true }).selectOption('school');
+  await sheet.getByLabel('Status', { exact: true }).selectOption('tentative');
+  await sheet.getByLabel('Alva', { exact: true }).check();
+  await sheet.getByRole('button', { name: 'Add event' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Class museum visit' })).toBeVisible();
+  const eventId = new URL(page.url()).searchParams.get('event');
+  expect(eventId).toBeTruthy();
+  await closeSheet(page);
+
+  const list = await openPossibleEvents(page);
+  await list.getByRole('checkbox', { name: /Northside HF 1/ }).uncheck();
+  await expect(list.getByRole('checkbox', { name: /Class museum visit/ })).toBeChecked();
+  const { ics } = await readCalendarDownload(page, list.getByRole('button', { name: 'Export selected (.ics)' }));
+  expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
+  expect(ics).toContain('SUMMARY:Class museum visit');
+  expect(ics).toContain('DTSTART;VALUE=DATE:20261025');
+  expect(ics).toContain('DTEND;VALUE=DATE:20261026');
+  expect(ics).toContain('STATUS:TENTATIVE');
+  const uid = ics.split('\r\n').find((line) => line.startsWith('UID:'));
+  expect(uid).toContain(encodeURIComponent('ev:' + eventId));
+  await list.locator('[data-action=event][data-id="' + eventId + '"]').click();
+  expect(new URL(page.url()).searchParams.get('event')).toBe(eventId);
+  const going = sheet.getByRole('button', { name: 'Going', exact: true });
+  await going.click();
+  await sheet.getByRole('button', { name: 'Confirm in household schedule' }).click();
+  await sheet.getByRole('button', { name: 'Confirm event', exact: true }).click();
+  await expect(sheet.getByRole('heading', { name: 'Class museum visit' })).toBeVisible();
+  await expect(going).toHaveAttribute('aria-pressed', 'true');
+  const confirmed = await readCalendarDownload(page, sheet.getByRole('button', { name: 'Save .ics file' }));
+  expect(confirmed.ics).toContain(uid);
+  expect(confirmed.ics).toContain('STATUS:CONFIRMED');
+  await page.goto('/?calendar=week');
+  await openPossibleEvents(page);
+  await expect(sheet.getByRole('checkbox', { name: /Class museum visit/ })).toHaveCount(0);
+  await expect(sheet.getByRole('checkbox', { name: /Northside HF 1/ })).toBeVisible();
 });
 test('a parent can add and edit child and adult profiles in the offline demo', async ({ page }) => {
   await page.goto('/');
@@ -217,7 +276,47 @@ test('day slots show duration, meeting time and overlapping commitments side by 
   await expect(cupSlot).toBeVisible();
 });
 
-test('one calendar isolates or combines sports and work, preserves person filters and opens the chosen day', async ({ page }) => {
+test('calendar categories have compact labels, full touch targets and wrap at large text sizes', async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 800 });
+  await page.goto('/?calendar=week');
+  const tools = await openCalendarTools(page);
+  const categories = tools.getByRole('group', { name: 'Calendar categories' });
+  const choices = categories.getByRole('button');
+  await expect(choices).toHaveText(['All', 'Sports', 'Work', 'School', 'Other']);
+  const sizes = await choices.evaluateAll(buttons => buttons.map(button => {
+    const target = button.getBoundingClientRect();
+    const label = button.querySelector('span').getBoundingClientRect();
+    return { width: target.width, height: target.height, labelWidth: label.width, labelHeight: label.height };
+  }));
+  for (const size of sizes) {
+    expect(size.width).toBeGreaterThanOrEqual(48);
+    expect(size.height).toBeGreaterThanOrEqual(48);
+    expect(size.labelHeight).toBeLessThanOrEqual(32);
+    expect(size.labelWidth).toBeLessThanOrEqual(size.width);
+  }
+  expect(sizes[0].labelWidth).toBeLessThan(sizes[3].labelWidth);
+  await page.setViewportSize({ width: 320, height: 675 });
+  await page.addStyleTag({ content: ':root { font-size: 21px !important; }' });
+  const layout = await categories.evaluate(group => {
+    const targets = [...group.querySelectorAll('button')].map(button => button.getBoundingClientRect());
+    const bounds = group.getBoundingClientRect();
+    return {
+      rows: new Set(targets.map(target => target.top)).size,
+      fits: targets.every(target => target.left >= bounds.left && target.right <= bounds.right + 1),
+      pageWidth: document.documentElement.scrollWidth,
+    };
+  });
+  expect(layout.rows).toBeGreaterThan(1);
+  expect(layout.fits).toBe(true);
+  expect(layout.pageWidth).toBe(320);
+});
+
+test('one calendar isolates or combines sports and work, preserves filters and includes weekly practices', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('ts-ui:example'))
+      localStorage.setItem('ts-ui:example', JSON.stringify({ calendarScopes: [], routines: false }));
+  });
+  await page.setViewportSize({ width: 320, height: 675 });
   await page.goto('/?calendar=week');
   const week = page.locator('.time-planner[data-period="week"]');
   await expect(week.locator('.planner-day-column')).toHaveCount(7);
@@ -225,34 +324,52 @@ test('one calendar isolates or combines sports and work, preserves person filter
   const sunday = week.locator('.planner-day-column[data-date="2026-10-18"]');
   expect((await monday.boundingBox()).y).toBe((await sunday.boundingBox()).y);
   expect((await monday.boundingBox()).x).toBeLessThan((await sunday.boundingBox()).x);
-  const scope = (id) => page.locator('[data-action="calendar-scope"][data-id="' + id + '"]');
-  await expect(scope('all')).toHaveAttribute('aria-pressed', 'true');
+  const icon = page.getByRole('button', { name: 'Calendar tools', exact: true });
+  await expect(icon).toHaveCount(1);
+  const box = await icon.boundingBox();
+  expect(box.width).toBeGreaterThanOrEqual(48);
+  expect(box.height).toBeGreaterThanOrEqual(48);
+  expect(box.x + box.width).toBeLessThanOrEqual(320);
+  await expect(page.getByRole('group', { name: 'Calendar categories' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Possible events', exact: true })).toHaveCount(0);
   await expect(week.locator('.kind-school').first()).toBeVisible();
-  await scope('work').click();
+  const saturdayPractice = week.locator('[data-id="r:r-northside-sat:2026-10-17"]');
+  await expect(saturdayPractice).toBeVisible();
+  const tools = await openCalendarTools(page);
+  await expect(tools.getByRole('checkbox', { name: /weekly practices/i })).toHaveCount(0);
+  const categories = tools.getByRole('group', { name: 'Calendar categories' });
+  const category = (name) => categories.getByRole('button', { name, exact: true });
+  await expect(category('All')).toHaveAttribute('aria-pressed', 'true');
+  await category('Work').click();
+  await expect(category('Work')).toHaveAttribute('aria-pressed', 'true');
+  await closeSheet(page);
+  await expect(icon).toHaveAccessibleDescription(/Work/);
   await expect(week.locator('.kind-work').first()).toBeVisible();
   await expect(week.locator('.kind-school,.routine,.events')).toHaveCount(0);
-  await scope('sports').click();
+  await openCalendarTools(page);
+  await category('Sports').click();
+  await expect(category('Work')).toHaveAttribute('aria-pressed', 'true');
+  await expect(category('Sports')).toHaveAttribute('aria-pressed', 'true');
+  await closeSheet(page);
   await expect(week.locator('.kind-work').first()).toBeVisible();
   await expect(week.locator('.routine').first()).toBeVisible();
   await expect(week.locator('.kind-school')).toHaveCount(0);
   await page.reload();
-  await expect(scope('work')).toHaveAttribute('aria-pressed', 'true');
-  await expect(scope('sports')).toHaveAttribute('aria-pressed', 'true');
-  await scope('work').click();
+  await openCalendarTools(page);
+  await expect(category('Work')).toHaveAttribute('aria-pressed', 'true');
+  await expect(category('Sports')).toHaveAttribute('aria-pressed', 'true');
+  await category('Work').click();
+  await closeSheet(page);
   await expect(week.locator('.kind-work')).toHaveCount(0);
-  const saturdayPractice = week.locator('[data-id="r:r-northside-sat:2026-10-17"]');
   await expect(saturdayPractice).toBeVisible();
-  await page.getByRole('button', { name: 'Calendar tools', exact: true }).click();
-  const tools = page.getByRole('dialog');
-  await tools.getByLabel('Show weekly practices').uncheck();
-  await tools.getByRole('button', { name: 'Close', exact: true }).click();
-  await expect(saturdayPractice).toHaveCount(0);
   await week.locator('[data-action="planner-day"][data-id="2026-10-18"]').click();
   const day = page.locator('.time-planner[data-period="day"]');
   await expect(day.locator('[data-id="ev-20261018-hoops-match"]')).toBeVisible();
   await expect(page.locator('.time-planner[data-period="week"]')).toHaveCount(0);
-  await scope('sports').click();
-  await expect(scope('all')).toHaveAttribute('aria-pressed', 'true');
+  await openCalendarTools(page);
+  await expect(category('Sports')).toHaveAttribute('aria-pressed', 'true');
+  await category('Sports').click();
+  await expect(category('All')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('month filters school meetings, holidays and family events, and restores a previous household preference', async ({ page }) => {
@@ -261,29 +378,39 @@ test('month filters school meetings, holidays and family events, and restores a 
       localStorage.setItem('ts-ui:example', JSON.stringify({ person: 'alva', layers: false, routines: true }));
   });
   await page.goto('/?calendar=month&date=2026-10-22');
-  const scope = (id) => page.locator('[data-action="calendar-scope"][data-id="' + id + '"]');
   const alva = page.locator('[data-action=person][data-id=alva]');
   const date = page.locator('.month-cell[data-id="2026-10-22"]');
   await expect(alva).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'School hidden in All' })).toBeVisible();
-  await scope('sports').click();
   await expect(page.locator('.planner-agenda')).not.toContainText("Parents' evening");
-  await scope('all').click();
-  await scope('school').click();
+  const tools = await openCalendarTools(page);
+  const categories = tools.getByRole('group', { name: 'Calendar categories' });
+  for (const name of ['Sports', 'Work', 'Other'])
+    await expect(categories.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(categories.getByRole('button', { name: 'School' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(tools.getByLabel('Include school in All')).toHaveCount(0);
+  await categories.getByRole('button', { name: 'All', exact: true }).click();
+  await closeSheet(page);
   await expect(page.locator('.planner-agenda')).toContainText("Parents' evening");
+  await openCalendarTools(page);
+  await categories.getByRole('button', { name: 'School' }).click();
+  await closeSheet(page);
   await expect(date.locator('i').first()).toBeVisible();
   await expect(alva).toHaveAttribute('aria-pressed', 'true');
   await page.locator('.month-cell[data-id="2026-10-26"]').click();
   await expect(page.locator('.planner-agenda')).toContainText('Autumn break');
   await expect(page.locator('.planner-agenda .event-row')).toHaveCount(1);
-  await scope('all').click();
-  await scope('other').click();
+  await openCalendarTools(page);
+  await categories.getByRole('button', { name: 'All', exact: true }).click();
+  await categories.getByRole('button', { name: 'Other' }).click();
+  await closeSheet(page);
   await expect(page.locator('.planner-agenda')).not.toContainText('Autumn break');
 });
 
 test('work-only Add defaults to the chosen date and saves an editable shift on the calendar', async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-19');
-  await page.locator('[data-action=calendar-scope][data-id=work]').click();
+  const tools = await openCalendarTools(page);
+  await tools.getByRole('button', { name: 'Work', exact: true }).click();
+  await closeSheet(page);
   await page.locator('#content [data-action=add]').click();
   const sheet = page.getByRole('dialog');
   await sheet.locator('[data-action=edit][data-value=timetable]').click();
@@ -302,10 +429,9 @@ test('work-only Add defaults to the chosen date and saves an editable shift on t
 
 test('calendar tools open roster import and adding a practice reveals its weekday and category', async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-20');
-  await page.locator('[data-action=calendar-scope][data-id=work]').click();
-  await page.getByRole('button', { name: 'Calendar tools', exact: true }).click();
+  const tools = await openCalendarTools(page);
+  await tools.getByRole('button', { name: 'Work', exact: true }).click();
   const sheet = page.getByRole('dialog');
-  await sheet.getByLabel('Show weekly practices').uncheck();
   await sheet.getByRole('button', { name: /Import a work roster/ }).click();
   await expect(sheet.getByLabel('Content', { exact: true })).toHaveValue('work');
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
@@ -318,8 +444,9 @@ test('calendar tools open roster import and adding a practice reveals its weekda
   await sheet.getByLabel('End', { exact: true }).fill('20:00');
   await sheet.locator('button[type=submit]').click();
   await expect(page.locator('.planner-day-column[data-date="2026-10-21"] .planner-block.routine').filter({ hasText: 'Midweek training' })).toBeVisible();
-  await expect(page.locator('[data-action=calendar-scope][data-id=sports]')).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('[data-action=calendar-scope][data-id=work]')).toHaveAttribute('aria-pressed', 'true');
+  await openCalendarTools(page);
+  await expect(tools.getByRole('button', { name: 'Sports', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(tools.getByRole('button', { name: 'Work', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('all-day entries and midnight continuations stay on the correct dates', async ({ page }) => {
@@ -335,7 +462,9 @@ test('all-day entries and midnight continuations stay on the correct dates', asy
   await page.goto('/?calendar=week');
   const allDay = page.locator('.planner-all-day [data-id="break"]');
   await expect(allDay).toHaveCount(2);
-  await page.getByRole('button', { name: 'Work', exact: true }).click();
+  const tools = await openCalendarTools(page);
+  await tools.getByRole('button', { name: 'Work', exact: true }).click();
+  await closeSheet(page);
   const saturday = page.locator('.planner-day-column[data-date="2026-10-17"]');
   await expect(saturday.locator('.kind-work')).toHaveCount(1);
   await expect(page.locator('.planner-day-column[data-date="2026-10-18"] .kind-work')).toHaveCount(0);

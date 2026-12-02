@@ -347,6 +347,26 @@ select {
   align-items: center;
   gap: 12px;
 }
+.page-head:has(.calendar-tools) {
+  flex-wrap: wrap;
+}
+.page-head:has(.calendar-tools) .title-stack {
+  flex: 1 1 min-content;
+}
+.calendar-tools {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--surface);
+}
+.calendar-tools.is-filtered {
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  background: var(--accent-soft);
+}
 .title-stack h1,
 .welcome h1 {
   font-family: var(--display);
@@ -1025,7 +1045,6 @@ body:has(dialog[open]) {
 }
 @media (pointer: coarse) {
   .sheet-body :is(.button, .text-button, .field select, .field input:not([type="checkbox"])),
-  .planner-switches .text-button,
   #content [data-action="add"] {
     min-height: 48px;
   }
@@ -1283,6 +1302,9 @@ body:has(dialog[open]) {
   }
   .page-head {
     align-items: flex-end;
+  }
+  .page-head .calendar-tools {
+    align-self: flex-start;
   }
   .title-stack h1 {
     font-size: 3.35rem;
@@ -1565,34 +1587,34 @@ body:has(dialog[open]) {
 }
 .calendar-scopes {
   display: flex;
-  gap: 4px;
-  max-width: 100%;
-  overflow-x: auto;
-  padding: 2px;
+  flex-wrap: wrap;
+  gap: 0 3px;
+  margin-top: 3px;
 }
 .calendar-scopes button {
-  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
   min-width: 48px;
   min-height: 48px;
-  padding: 5px clamp(8px, 2vw, 15px);
-  border: 1px solid var(--line-2);
-  border-radius: 7px;
-  background: var(--surface);
+  padding: 0;
   color: var(--ink-2);
   font-size: 0.83rem;
   font-weight: 650;
 }
-.calendar-scopes button[aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-ink);
-}
-.planner-switches {
-  display: flex;
+.calendar-scopes button > span {
+  display: inline-flex;
   align-items: center;
-  gap: 8px 18px;
-  flex-wrap: wrap;
-  margin: -4px 0 12px;
+  min-height: 30px;
+  padding: 3px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: var(--surface);
+  line-height: 1.25;
+}
+.calendar-scopes button[aria-pressed='true'] > span {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .time-planner {
   --rule-width: 4.15rem;
@@ -1982,10 +2004,6 @@ body:has(dialog[open]) {
     --hour-size: 3.6rem;
     --rule-width: 3.45rem;
     --clock-space: 2px;
-  }
-  .planner-switches {
-    gap: 4px 14px;
-    margin-bottom: 8px;
   }
   .time-planner[data-period='week'] {
     --hour-size: 1.85rem;

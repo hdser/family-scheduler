@@ -103,8 +103,14 @@ try {
   await page.locator('.bottom-nav [data-id="calendar"]').click();
   await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Day', exact: true }).click();
-  const scope = (name) => page.locator('[data-action=calendar-scope][data-id="' + name + '"]');
-  await scope('all').click();
+  async function chooseCategories(...names) {
+    await page.getByRole('button', { name: 'Calendar tools', exact: true }).click();
+    const sheet = page.getByRole('dialog');
+    const categories = sheet.getByRole('group', { name: 'Calendar categories' });
+    for (const name of names) await categories.getByRole('button', { name, exact: true }).click();
+    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  }
+  await chooseCategories('All');
   const day = page.locator('.time-planner[data-period=day]');
   const saturday = '[data-date="2026-10-17"]';
   const cup = day.locator('.planner-day-column' + saturday + ' .planner-block[data-id="ev-20261017-northside-cup"]');
@@ -113,6 +119,13 @@ try {
   const week = page.locator('.time-planner[data-period=week]');
   const imageDir = process.argv[2] ? dirname(resolve(process.argv[2])) : null;
   if (imageDir) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await capture(page, join(imageDir, 'calendar.png'));
+    await page.getByRole('button', { name: 'Calendar tools', exact: true }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.getByRole('group', { name: 'Calendar categories' })).toBeVisible();
+    await capture(page, join(imageDir, 'calendar-tools.png'));
+    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
     await day.evaluate((grid) => grid.scrollIntoView({ block: 'start' }));
     await capture(page, join(imageDir, 'calendar-day-offline-apk.png'));
   }
@@ -127,12 +140,11 @@ try {
     await week.evaluate((grid) => window.scrollTo(0, grid.getBoundingClientRect().top + scrollY - 54));
     await capture(page, join(imageDir, 'calendar-week-offline-apk.png'));
   }
-  await scope('school').click();
+  await chooseCategories('School');
   await expect(week.locator('.planner-block.kind-school').first()).toBeAttached();
-  await scope('all').click();
-  await scope('work').click();
+  await chooseCategories('All', 'Work');
   await expect(week.locator('.planner-block.kind-work').first()).toBeAttached();
-  await scope('all').click();
+  await chooseCategories('All');
   await week.locator('[data-action=planner-day][data-id="2026-10-17"]').click();
   await expect(cup).toBeVisible();
   await page.locator('.bottom-nav [data-id="today"]').click();

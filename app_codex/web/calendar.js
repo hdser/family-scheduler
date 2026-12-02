@@ -45,14 +45,20 @@ function related(a, b) {
   return a.start < b.end && a.end > b.start;
 }
 export const calendarCategories = { sports: 'Sports', work: 'Work', school: 'School', other: 'Other' };
+export function normalizeCalendarScopes(scopes) {
+  const categories = Object.keys(calendarCategories);
+  const selected = categories.filter((id) => scopes.includes(id));
+  return selected.length === categories.length ? [] : selected;
+}
 const sportsKinds = new Set(['match', 'training', 'tournament', 'team', 'meet', 'camp', 'fan', 'game', 'practice']);
 
 export function calendarCategory(row, clubs) {
+  if (row.collection === 'routine') return 'sports';
   const sport = String(clubs.get(row.club)?.sport || '').trim().toLowerCase();
   if (row.kind === 'work') return 'work';
   if (row.collection === 'breaks' || row.kind === 'school' || sport === 'school' || row.club === 'school')
     return 'school';
-  if (row.collection === 'routine' || sportsKinds.has(row.kind)) return 'sports';
+  if (sportsKinds.has(row.kind)) return 'sports';
   if (sport && !['other', 'family', 'work', 'none'].includes(sport)) return 'sports';
   return 'other';
 }

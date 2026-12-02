@@ -1,4 +1,5 @@
 import { getMessaging } from 'firebase-admin/messaging';
+import { Filter } from 'firebase-admin/firestore';
 import { db, family, board, membership, documents, siteOrigin } from './store.js';
 import { digest, opaque, id, label, nowISO, requireThat, quietAt } from './domain.js';
 import {
@@ -12,12 +13,12 @@ import {
   remindersFor,
   calendarFeed,
   calendarFile,
-  matchCalendarRows,
+  eventCalendarRows,
 } from '../shared/schedule.js';
 
 const DAY = 86400000;
 export async function feedIssue(h, user, body) {
-  requireThat(['family', 'work', 'matches'].includes(body.type), 400, 'Choose a family, work or match calendar.');
+  requireThat(['family', 'work', 'matches', 'possible'].includes(body.type), 400, 'Choose a calendar type.');
   const personId = body.type === 'work' ? id(body.personId) : null;
   if (personId)
     requireThat(
@@ -26,13 +27,14 @@ export async function feedIssue(h, user, body) {
       'Choose a current work profile.',
     );
   const scope = {};
-  if (body.type === 'matches') {
+  if (body.type === 'matches' || body.type === 'possible') {
     for (const field of ['club', 'team'])
       if (body[field]) scope[field] = label(body[field], 160);
     const club = scope.club && /^[\w-]{1,140}$/.test(scope.club)
       ? await h.collection('clubs').doc(scope.club).get()
       : null;
-    scope.name = ['Matches', club?.get('name') || scope.club, scope.team].filter(Boolean).join(' · ');
+    const name = body.type === 'matches' ? 'Matches' : 'Possible events';
+    scope.name = [name, club?.get('name') || scope.club, scope.team].filter(Boolean).join(' · ');
   }
   const token = opaque(),
     key = digest(token),
@@ -53,14 +55,16 @@ export async function feedGet(token) {
   await membership(h, route.uid);
   const f = (await h.collection('feeds').doc(key).get()).data();
   requireThat(f, 404, 'Calendar unavailable.');
-  if (f.type === 'matches') {
-    const [home, matches] = await Promise.all([
-      h.get(),
-      documents(h.collection('events').where('kind', '==', 'match')),
-    ]);
+  if (f.type === 'matches' || f.type === 'possible') {
+    // Keep existing match subscriptions scoped to matches. A possible-events subscription
+    // also follows the same event after its status changes, using the original calendar UID.
+    const filter = f.type === 'matches'
+      ? Filter.where('kind', '==', 'match')
+      : Filter.or(Filter.where('status', 'in', ['tentative', 'possible']), Filter.where('wasPossible', '==', true));
+    const [home, events] = await Promise.all([h.get(), documents(h.collection('events').where(filter))]);
     requireThat(home.exists && !home.get('deleting'), 404, 'Calendar unavailable.');
     const timezone = home.get('timezone');
-    const rows = matchCalendarRows(matches, {
+    const rows = eventCalendarRows(events, {
       from: addDays(dayKey(new Date(), timezone), -14),
       club: f.club,
       team: f.team,

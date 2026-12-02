@@ -23,8 +23,8 @@ android {
         applicationId = "app.family.teamsheet.demo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.3.1-demo"
+        versionCode = 5
+        versionName = "0.3.2-demo"
     }
     sourceSets.getByName("main") {
         res.srcDir(rootProject.file("shared/res"))

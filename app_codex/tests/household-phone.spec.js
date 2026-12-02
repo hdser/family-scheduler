@@ -102,18 +102,20 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await button(dialog(caregiver), 'Accept invitation').click();
     await expect(caregiver.locator('.household-name')).toHaveText(household);
     await expect(caregiver.locator('.filter').filter({ hasText: 'Robin’s grandparent' })).toBeVisible();
-    await openSettings(caregiver);
-    await dialog(caregiver).locator('[data-action=feeds]').click();
-    const subscription = dialog(caregiver).locator('form[data-form=feed]');
-    await subscription.getByLabel('Calendar', { exact: true }).selectOption('matches');
-    await expect(subscription.getByLabel('Club', { exact: true })).toBeVisible();
-    await expect(subscription.getByLabel('Team', { exact: true })).toBeVisible();
-    await expect(subscription.getByLabel('Whose shifts')).toBeHidden();
-    await button(subscription, 'Create private link').click();
-    const cal = new URL(await dialog(caregiver).getByLabel('Link or address').inputValue());
-    const feedBody = await caregiver.request.get(cal.pathname);
-    expect(await feedBody.text()).toContain('X-WR-CALNAME:Matches');
-    await button(dialog(caregiver), 'Close').click();
+    for (const [type, name] of [['possible', 'Possible events'], ['matches', 'Matches']]) {
+      await openSettings(caregiver);
+      await dialog(caregiver).locator('[data-action=feeds]').click();
+      const subscription = dialog(caregiver).locator('form[data-form=feed]');
+      await subscription.getByLabel('Calendar', { exact: true }).selectOption(type);
+      await expect(subscription.getByLabel('Club', { exact: true })).toBeVisible();
+      await expect(subscription.getByLabel('Team', { exact: true })).toBeVisible();
+      await expect(subscription.getByLabel('Whose shifts')).toBeHidden();
+      await button(subscription, 'Create private link').click();
+      const cal = new URL(await dialog(caregiver).getByLabel('Link or address').inputValue());
+      const feedBody = await caregiver.request.get(cal.pathname);
+      expect(await feedBody.text()).toContain('X-WR-CALNAME:' + name);
+      await button(dialog(caregiver), 'Close').click();
+    }
 
     await button(dialog(page), 'Close').click();
     await page.locator('#content button[data-action=add]').click();
@@ -159,6 +161,11 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await caregiver.reload();
     await expect(secondSheet).toContainText('North field');
     await expect(button(secondSheet, 'Going')).toHaveAttribute('aria-pressed', 'true');
+    await openSettings(caregiver);
+    await secondSheet.locator('[data-action=devices]').click();
+    await expect(button(secondSheet, 'Remove saved household data')).toBeVisible();
+    await caregiver.goto(eventPath);
+    await expect(secondSheet).toContainText('North field');
     await button(secondSheet, 'Maybe').click();
     await editVenue(caregiver, 'East field');
     await editVenue(page, 'West field');

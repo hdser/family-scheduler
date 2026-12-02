@@ -183,13 +183,14 @@ function taskRow(t, s) {
     '</button>'
   );
 }
-function header(title, desc, action = 'add') {
+function header(title, desc, action = 'add', tools = '') {
   return (
     '<header class="page-head"><div class="title-stack"><h1>' +
     H(title) +
-    '</h1><p>' +
+    '</h1><p id="page-description">' +
     H(desc) +
     '</p></div>' +
+    tools +
     (action
       ? btn('Add', action, {
           cls: 'button primary add-main',
@@ -414,11 +415,7 @@ function planner(s, u) {
     to = u.period === 'month' ? addDays(weekStart(monthMove(start, 1)), 6) : addDays(ws, 6);
   const scopes = u.calendarScopes || [];
   const clubs = new Map((s.clubs || []).map((club) => [club.id, club]));
-  const all = entries(s, from, to, u.person).filter((r) => {
-    if (r.collection === 'routine' && u.routines === false) return false;
-    const category = calendarCategory(r, clubs);
-    return scopes.length ? scopes.includes(category) : category !== 'school' || u.includeSchool !== false;
-  });
+  const all = entries(s, from, to, u.person).filter((r) => !scopes.length || scopes.includes(calendarCategory(r, clubs)));
   const rows = (x) => all.filter((r) => r.date === x);
   const rangeLabel =
     u.period === 'month'
@@ -500,22 +497,15 @@ function planner(s, u) {
           workContext,
           status: (r) => eventStates(s, r, u.person),
         });
-  const switches = '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' +
-    Object.entries({ all: 'All', ...calendarCategories }).map(([id, name]) =>
-      '<button type="button" data-action="calendar-scope" data-id="' + id + '" aria-pressed="' +
-      (id === 'all' ? scopes.length === 0 : scopes.includes(id)) + '">' + name + '</button>'
-    ).join('') + '</div>';
-  const tools = '<div class="planner-switches">' +
-    btn('Possible matches', 'fixtures', { cls: 'text-button', glyph: 'calendar' }) +
-    btn('Calendar tools', 'calendar-tools', { cls: 'text-button', glyph: 'layers' }) +
-    (!scopes.length && u.includeSchool === false
-      ? btn('School hidden in All', 'calendar-tools', { cls: 'text-button' }) : '') + '</div>';
+  const summary = scopes.map((id) => calendarCategories[id]).join(', ');
+  const description = summary ? rangeLabel + ' · ' + summary : rangeLabel;
+  const tools = '<button type="button" class="icon-button calendar-tools' + (summary ? ' is-filtered' : '') +
+    '" data-action="calendar-tools" aria-label="Calendar tools" title="Calendar tools" aria-haspopup="dialog"' +
+    (summary ? ' aria-describedby="page-description"' : '') + '>' + icon('sliders') + '</button>';
   return (
-    header('Calendar', rangeLabel, canEdit(s) ? 'add' : '') +
+    header('Calendar', description, canEdit(s) ? 'add' : '', tools) +
     filters(s, u) +
-    switches +
     controls(u, 'calendar') +
-    tools +
     '<div class="visual-planner">' +
     picker +
     board +

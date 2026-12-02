@@ -1,10 +1,10 @@
-import { calendarDescription, calendarFile, instant, matchCalendarRows, wallKey } from '../shared/schedule.js';
+import { calendarDescription, calendarFile, eventCalendarRows, instant, possibleEvent, wallKey } from '../shared/schedule.js';
 import { H, btn, dateLabel, displayTime, empty, external, options, selectField, who } from './ui.js';
 import { saveFile } from './file-export.js';
 
 function upcoming(s, person) {
   const now = wallKey(s.now || new Date(), s.household.timezone);
-  return matchCalendarRows(s.events, { from: now.slice(0, 10), person, possibleOnly: true }).filter(
+  return eventCalendarRows(s.events.filter(possibleEvent), { from: now.slice(0, 10), person }).filter(
     (row) => row.end > now,
   );
 }
@@ -17,7 +17,7 @@ function scopedRows(rows, { club, team }) {
   return rows.filter((row) => (!club || row.club === club) && (!team || row.team === team));
 }
 
-export function fixturePicker(s, modal) {
+export function possibleEventPicker(s, modal) {
   const rows = upcoming(s, modal.person);
   const clubs = [...new Set(rows.map((r) => r.club).filter(Boolean))];
   if (modal.club && !clubs.includes(modal.club)) clubs.push(modal.club);
@@ -46,24 +46,26 @@ export function fixturePicker(s, modal) {
     })
     .join('');
   return [
-    'Possible matches',
-    '<p>Select match days to save together as an iCalendar file. They stay marked as possible.</p>' +
+    'Possible events',
+    '<p>Select the events you want to save to your calendar. They stay marked as possible.</p>' +
       '<form data-form="fixtures"><div class="form-grid">' +
-      selectField(
+      (clubs.length ? selectField(
         'Club',
         'fixtureClub',
         options([['', 'All clubs'], ...clubs.map((id) => [id, clubOf(s, id)])], modal.club),
-      ) +
-      selectField(
+      ) : '') +
+      (teams.length ? selectField(
         'Team',
         'fixtureTeam',
         options([['', 'All teams'], ...teams.map((team) => [team, team])], modal.team),
-      ) +
+      ) : '') +
       '</div>' +
       (choices ||
         empty(
-          'No upcoming possible matches',
-          'Set an event’s type to Match and its status to Possible to list it here.',
+          'No upcoming possible events',
+          modal.club || modal.team
+            ? 'Choose another club or team to see more events.'
+            : 'Choose Possible as an event’s status to list it here.',
         )) +
       '<div class="form-footer"><button type="submit" class="button primary"' +
       (selected.length ? '' : ' disabled') +
@@ -79,7 +81,7 @@ export function personalCalendarActions(row, zone) {
           .toISOString()
           .replace(/[-:]/g, '')
           .replace(/\.\d{3}Z$/, 'Z');
-  const possible = ['tentative', 'possible'].includes(row.status);
+  const possible = possibleEvent(row);
   const query = new URLSearchParams({
     action: 'TEMPLATE',
     text: (possible && !/^possible\b/i.test(row.title) ? 'Possible: ' : '') + row.title,
@@ -106,15 +108,15 @@ export function downloadCalendar(s, rows, filename, name) {
   return saveFile(new Blob([file], { type: 'text/calendar;charset=utf-8' }), filename);
 }
 
-export async function exportFixtures(s, modal, form) {
+export async function exportPossibleEvents(s, modal, form) {
   const ids = new Set(new FormData(form).getAll('fixture'));
   const rows = scopedRows(upcoming(s, modal.person), modal).filter((row) => ids.has(row.id));
   if (!rows.length || rows.length !== ids.size)
-    throw Error('The possible matches have changed. Reopen the list and choose the dates to export.');
+    throw Error('The possible events have changed. Reopen the list and choose the events to export.');
   return downloadCalendar(
     s,
     rows,
-    'possible-matches.ics',
-    modal.team || clubOf(s, modal.club) || 'Possible matches',
+    'possible-events.ics',
+    modal.team || clubOf(s, modal.club) || 'Possible events',
   );
 }

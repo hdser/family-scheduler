@@ -1,6 +1,7 @@
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { possibleEvent } from '../shared/schedule.js';
 import {
   collections,
   id,
@@ -200,6 +201,7 @@ export async function record(h, user, collection, key, body, remove) {
       complete(collection, merged);
       tx.set(ref, {
         ...merged,
+        ...(collection === 'events' && possibleEvent(current) ? { wasPossible: true } : {}),
         ...(!snap.exists ? { source: 'manual' } : {}),
         updatedAt: nowISO(),
         revision: (current.revision || 0) + 1,

@@ -1,4 +1,5 @@
 import { H, ids, personName } from './ui.js';
+import { possibleEvent } from '../shared/schedule.js';
 
 // The glyphs also identify very short appointments and narrow week columns. The grid provides a text key.
 const definitions = {
@@ -35,8 +36,9 @@ export function eventStates(s, row, person = 'all') {
   if (row.status === 'declined') return [state('not-going')];
   const values = [];
   if (row.clashes?.length) values.push(state('clash'));
-  if (['possible', 'tentative'].includes(row.status)) values.push(state('possible'));
-  else if (row.status === 'confirmed' && row.kind === 'match') values.push(state('confirmed'));
+  if (possibleEvent(row)) values.push(state('possible'));
+  else if (row.status === 'confirmed' && (row.kind === 'match' || row.statusByHand || row.wasPossible))
+    values.push(state('confirmed'));
   if (row.workOverlap?.length)
     values.push(state('work-overlap', row.workOverlap.map((id) => personName(s, id)).join(' & ')));
   const attendance = attendanceState(row, person);

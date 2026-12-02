@@ -1,6 +1,6 @@
 # Family Team Sheet architecture and release status
 
-The **v0.3.1 Android demo** runs offline and saves the family schedule on the phone. The **connected household app is in testing**. Its core flows run against Firebase emulators. Public release still needs a production deployment, real-device acceptance, and the family migration trial. [Android demo release](https://github.com/hdser/family-scheduler/releases/tag/app-codex-android-demo-v0.3.1)
+The **v0.3.2 Android demo** runs offline and saves the family schedule on the phone. The **connected household app is in testing**. Its core flows run against Firebase emulators. Public release still needs a production deployment, real-device acceptance, and the family migration trial. [Android demo release](https://github.com/hdser/family-scheduler/releases/tag/app-codex-android-demo-v0.3.2)
 
 ## How the pieces fit together
 
@@ -14,7 +14,7 @@ The **v0.3.1 Android demo** runs offline and saves the family schedule on the ph
 
 **What survives offline.** The connected web app caches its shell. Enabling trusted-device storage also saves the recent household agenda and pending edits in IndexedDB. The app replays them when it is open and connected. Shared screenshots or text can wait as local drafts. The standalone demo saves directly to its local database. [Service worker](web/sw.js) · [Device storage](web/local.js) · [Demo data adapter](web/demo.js)
 
-**How the schedule leaves the app.** The connected Android widget pairs through the signed-in app and receives its own revocable, read-only credential. A calendar app can subscribe to a private family feed, one person’s work shifts, or a club or team’s matches. Both editions can export selected possible matches as a one-time calendar file. [Widget pairing and calendar feeds](functions/delivery.js) · [Match export tests](tests/match-calendars.test.js)
+**How the schedule leaves the app.** The connected Android widget pairs through the signed-in app and receives its own revocable, read-only credential. A calendar app can subscribe to family activities, one person’s work shifts, possible events, or a club or team’s matches. A possible-events subscription follows a proposed event through confirmation, rescheduling and cancellation under the same calendar ID. Both app editions can also export selected possible events as a one-time calendar file. [Widget pairing and calendar feeds](functions/delivery.js) · [Calendar export tests](tests/match-calendars.test.js)
 
 ## A coach moves the cup meeting from 08:30 to 08:15
 
@@ -30,7 +30,7 @@ The game still starts at **09:00**. Today uses **08:15** as the practical arriva
 
 | Area | Evidence and remaining work |
 |---|---|
-| Downloadable phone demo | v0.3.1 has a higher Android version code and the same signing certificate as v0.3.0. The v0.3.0 release passed in-place upgrade checks from v0.1.0 and v0.2.0 on an Android 15 emulator. The v0.3.1 Today changes passed mobile-browser tests. A physical phone upgrade remains to be verified. |
+| Downloadable phone demo | An Android 15 emulator upgraded from the published v0.3.1 APK to v0.3.2 and retained the selected person, offline venue change and attendance. Phone-layout tests cover the compact category controls at 320px with enlarged text. Physical-device testing remains open. |
 | Connected family schedule | Two browser sessions against Firebase emulators demonstrated invitations, shared edits, reconnecting after an offline conflict and isolation between households. |
 | Email, AI and reminders | Relay authentication, import review, duplicate handling and reminder suppression have automated coverage. Emulator runs use predefined extraction results and synthetic push delivery. Live routing, model extraction and closed-app notification delivery still need an end-to-end trial. |
 | Today and offline edits | Today groups all-day, in-progress, and later activities using the household clock. A timed commitment moves into **In progress** at its meeting time when one is set. The phone journey checks that a parent can reopen the exact event. A separate two-caregiver test checks that a conflicting offline venue edit survives a sign-out attempt, a household-switch attempt and a reload until the caregiver resolves it. |

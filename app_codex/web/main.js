@@ -1,8 +1,8 @@
 import { loadSymbols, symbolResults, saveSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
-import { addDays, possibleMatch } from '../shared/schedule.js';
+import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
-import { calendarCategories } from './calendar.js';
+import { calendarCategories, normalizeCalendarScopes } from './calendar.js';
 import { modalContent, submitFlow, editData, itemFor, feedTeamOptions } from './flows.js';
 import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
@@ -13,7 +13,7 @@ const app = document.querySelector('#app'),
   notice = document.querySelector('#notice');
 const ui = {
   view: 'today', person: 'all', date: null, period: 'day', todoView: 'open',
-  calendarScopes: [], includeSchool: true, routines: true,
+  calendarScopes: [],
 };
 const calendarPeriods = ['day', 'week', 'month'];
 const stack = [];
@@ -78,8 +78,7 @@ function remember() {
     localStorage.setItem(
       'ts-ui:' + s.household.id,
       JSON.stringify({
-        person: ui.person, calendarScopes: ui.calendarScopes, includeSchool: ui.includeSchool,
-        routines: ui.routines, period: ui.period,
+        person: ui.person, calendarScopes: ui.calendarScopes, period: ui.period,
       }),
     );
   } catch {}
@@ -151,6 +150,8 @@ function dismiss() {
   sheetVersion = '';
   if (sheet.open) sheet.close();
   if (focusReturn?.isConnected) focusReturn.focus({ preventScroll: true });
+  else if (focusReturn?.dataset.action === 'calendar-tools')
+    app.querySelector('[data-action="calendar-tools"]')?.focus({ preventScroll: true });
 }
 function close(clear = true) {
   const depth = pageDepth();
@@ -296,17 +297,17 @@ function draw() {
   }
   if (s.household && s.household.id !== scope) {
     scope = s.household.id;
-    Object.assign(ui, { date: todayOf(s), person: 'all', calendarScopes: [], includeSchool: true, routines: true, period: 'day' });
+    Object.assign(ui, { date: todayOf(s), person: 'all', calendarScopes: [], period: 'day' });
     try {
       const saved = JSON.parse(localStorage.getItem('ts-ui:' + scope) || '{}');
+      const savedScopes = Array.isArray(saved.calendarScopes) ? saved.calendarScopes : [];
+      const schoolWasHidden = !savedScopes.length && (saved.includeSchool ?? saved.layers) === false;
       Object.assign(ui, {
         ...(calendarPeriods.includes(saved.period) ? { period: saved.period } : {}),
         ...(saved.person ? { person: saved.person } : {}),
-        calendarScopes: Array.isArray(saved.calendarScopes)
-          ? [...new Set(saved.calendarScopes.filter((key) => Object.hasOwn(calendarCategories, key)))]
-          : [],
-        includeSchool: (saved.includeSchool ?? saved.layers) !== false,
-        ...(typeof saved.routines === 'boolean' ? { routines: saved.routines } : {}),
+        calendarScopes: normalizeCalendarScopes(
+          schoolWasHidden ? Object.keys(calendarCategories).filter((key) => key !== 'school') : savedScopes,
+        ),
       });
     } catch {}
     const query = new URLSearchParams(location.search);
@@ -420,9 +421,10 @@ async function handle(t) {
     else if (Object.hasOwn(calendarCategories, id))
       ui.calendarScopes = ui.calendarScopes.includes(id)
         ? ui.calendarScopes.filter((key) => key !== id)
-        : [...ui.calendarScopes, id];
+        : normalizeCalendarScopes([...ui.calendarScopes, id]);
     remember();
     draw();
+    sheet.querySelector('[data-action="calendar-scope"][data-id="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
     return;
   }
   if (a === 'person') {
@@ -613,13 +615,13 @@ async function handle(t) {
       notify('Calendar file ready.');
     return;
   }
-  if (a === 'confirm-match') {
+  if (a === 'confirm-event') {
     const row = s.events.find((event) => event.id === id);
-    if (!canEdit(s) || !row || !possibleMatch(row)) throw Error('This match cannot be confirmed.');
-    confirm('Confirm this match?', row.title + ' will count as a household commitment. Family attendance and club replies are managed separately.', 'Confirm match', async () => {
+    if (!canEdit(s) || !possibleEvent(row)) throw Error('This event cannot be confirmed.');
+    confirm('Confirm this event?', row.title + ' will be marked as confirmed in your household calendar.', 'Confirm event', async () => {
       await store.patch('events', id, { status: 'confirmed', statusByHand: true }, { status: row.status, statusByHand: row.statusByHand ?? null });
       back();
-      notify('Match confirmed in the household schedule.');
+      notify('Event confirmed in the household schedule.');
     });
     return;
   }
@@ -838,7 +840,7 @@ document.addEventListener('change', (e) => {
   if (el.form?.dataset.form === 'feed') {
     if (el.name === 'type') {
       el.form.querySelector('[data-work-person]').hidden = el.value !== 'work';
-      el.form.querySelector('[data-match-scope]').hidden = el.value !== 'matches';
+      el.form.querySelector('[data-match-scope]').hidden = !['possible', 'matches'].includes(el.value);
     } else if (el.name === 'club') {
       el.form.elements.team.innerHTML = feedTeamOptions(s, el.value);
     }
@@ -847,11 +849,6 @@ document.addEventListener('change', (e) => {
     const n = el.name.slice(9),
       tar = el.form.querySelector('[data-target-for="' + n + '"]');
     if (tar) tar.hidden = el.value !== 'update';
-  }
-  if (['includeSchool', 'routines'].includes(el.dataset.action)) {
-    ui[el.dataset.action] = el.checked;
-    remember();
-    draw();
   }
 });
 sheet.addEventListener('cancel', (e) => {

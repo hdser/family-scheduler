@@ -181,7 +181,7 @@ async function attach(hid) {
     Object.assign(state, {
       household: stored.household,
       role: stored.role,
-      settings: stored.settings || {},
+      settings: { ...stored.settings, trustedDevice: trusted() },
       pending: stored.pending || [],
       conflicts: stored.conflicts || [],
       loading: false,
@@ -407,12 +407,13 @@ async function action(name, p = {}) {
     if (!p.enabled) requireSavedEdits('removing saved household data');
     if (p.enabled) {
       localStorage.setItem(key, 'yes');
+      state.settings.trustedDevice = true;
       await snapshot();
     } else {
       localStorage.removeItem(key);
+      state.settings.trustedDevice = false;
       await localDelete(cacheKey());
     }
-    state.settings.trustedDevice = trusted();
     notify();
     return;
   }

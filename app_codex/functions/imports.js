@@ -16,7 +16,7 @@ import {
   mergePatch,
   Problem,
 } from './domain.js';
-import { dayKey } from '../shared/schedule.js';
+import { dayKey, possibleEvent } from '../shared/schedule.js';
 
 export const allowedMedia = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_BYTES = 6 * 1024 * 1024;
@@ -521,6 +521,7 @@ export async function processJob(h, key, apiKey) {
               refs[i],
               {
                 ...c.fields,
+                ...(c.collection === 'events' && possibleEvent(targets[i].data()) ? { wasPossible: true } : {}),
                 ...(!targets[i].exists ? { source: 'forward' } : {}),
                 sourceHash: digest(job.sender),
                 sourceSentAt: job.sentAt,
@@ -666,6 +667,7 @@ export async function review(h, user, key, body) {
         ref,
         {
           ...fields,
+          ...(c.collection === 'events' && possibleEvent(old) ? { wasPossible: true } : {}),
           ...(!current[i].exists ? { source: item.source } : {}),
           ...(item.source === 'forward'
             ? {

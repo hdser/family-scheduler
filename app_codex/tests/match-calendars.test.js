@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { agenda, calendarFeed, calendarFile, matchCalendarRows, remindersFor } from '../shared/schedule.js';
+import { agenda, calendarFeed, calendarFile, eventCalendarRows, possibleEvent, remindersFor } from '../shared/schedule.js';
 
 const timezone = 'Europe/Stockholm';
 const calendar = { timezone, householdId: 'family', origin: 'https://family.example' };
@@ -21,7 +21,7 @@ const candidate = {
   revision: 1,
 };
 
-test('pick upcoming possible fixtures for the selected club, team and family member across seasons', () => {
+test('pick upcoming possible events across kinds for the selected club, team and family member', () => {
   const rows = [
     { ...candidate, id: 'far', start: '2028-04-04', end: '2028-04-05' },
     candidate,
@@ -29,24 +29,29 @@ test('pick upcoming possible fixtures for the selected club, team and family mem
     { ...candidate, id: 'cancelled', status: 'cancelled' },
     { ...candidate, id: 'confirmed', status: 'confirmed' },
     { ...candidate, id: 'hidden', hidden: true },
-    { ...candidate, id: 'other', kind: 'training' },
+    { ...candidate, id: 'school', kind: 'school', start: '2027-04-04', end: '2027-04-04', status: 'possible' },
+    { ...candidate, id: 'work', kind: 'work', start: '2027-04-05T16:00', end: '2027-04-05T17:00' },
+    { id: 'family', title: 'Family trip', kind: 'social', status: 'tentative', start: '2027-04-06' },
     { ...candidate, id: 'other-club', club: 'south' },
     { ...candidate, id: 'other-person', personIds: ['theo'] },
     { ...candidate, id: 'other-team', team: 'U12' },
   ];
-  const selected = matchCalendarRows(rows, {
+  const selected = eventCalendarRows(rows.filter(possibleEvent), {
     from: '2026-10-17',
     person: 'alva',
     club: 'north',
     team: 'U10',
-    possibleOnly: true,
   });
   assert.deepEqual(
     selected.map((row) => row.id),
-    ['m1', 'far'],
+    ['m1', 'school', 'work', 'far'],
   );
+  const all = eventCalendarRows(rows.filter(possibleEvent), { from: '2026-10-17', person: 'alva' });
+  assert(all.some((row) => row.id === 'family' && row.allDay));
+  assert(!all.some((row) => row.id === 'other-person'));
   const file = calendarFile(selected, calendar);
-  assert.equal(file.match(/BEGIN:VEVENT/g).length, 2);
+  assert.equal(file.match(/BEGIN:VEVENT/g).length, 4);
+  assert.equal(file.match(/STATUS:TENTATIVE/g).length, 4);
   assert.match(file, /DTSTART;VALUE=DATE:20280404\r\nDTEND;VALUE=DATE:20280406/);
   assert.match(file, /DTSTART:20270328T073000Z\r\nDTEND:20270328T093000Z/);
   assert.ok(file.includes('DESCRIPTION:Meet 09:30 · Starts 10:00\\nU10\\n10:00 · North – South'));

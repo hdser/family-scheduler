@@ -128,22 +128,15 @@ function datedEvents(events, from, to, person) {
   }
   return result;
 }
-export function possibleMatch(row) {
-  return row.kind === 'match' && ['tentative', 'possible'].includes(row.status);
+export function possibleEvent(row) {
+  return row?.status === 'tentative' || row?.status === 'possible';
 }
-export function matchCalendarRows(
-  events,
-  { from, person = 'all', club = '', team = '', possibleOnly = false },
-) {
-  // Club seasons can run beyond the rolling agenda window. Only dated matches need expanding.
-  const matches = events.filter(
-    (event) =>
-      event.kind === 'match' &&
-      (!possibleOnly || possibleMatch(event)) &&
-      (!club || event.club === club) &&
-      (!team || event.team === team),
+export function eventCalendarRows(events, { from, person = 'all', club = '', team = '' }) {
+  // Proposed dates and club seasons can extend beyond the rolling agenda window.
+  const scoped = events.filter(
+    (event) => (!club || event.club === club) && (!team || event.team === team),
   );
-  return datedEvents(matches, from, '9999-12-31', person).sort(
+  return datedEvents(scoped, from, '9999-12-31', person).sort(
     (a, b) => a.practical.localeCompare(b.practical) || a.title.localeCompare(b.title),
   );
 }
@@ -383,7 +376,7 @@ export function calendarFile(rows, { timezone, origin, householdId, excluded = [
         'DTSTART:' + stamp(instant(row.practical, timezone)),
         'DTEND:' + stamp(instant(row.end, timezone)),
       );
-    if (['possible', 'tentative'].includes(row.status)) lines.push('STATUS:TENTATIVE', 'TRANSP:TRANSPARENT');
+    if (possibleEvent(row)) lines.push('STATUS:TENTATIVE', 'TRANSP:TRANSPARENT');
     else if (['cancelled', 'skipped'].includes(row.status))
       lines.push('STATUS:CANCELLED', 'TRANSP:TRANSPARENT');
     else lines.push('STATUS:CONFIRMED');

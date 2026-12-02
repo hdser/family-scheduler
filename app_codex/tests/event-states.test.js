@@ -22,6 +22,8 @@ test('attendance, possibility and optional status remain separate; cancellation 
   assert.deepEqual(stateText({ status: 'tentative' }), ['Possible', 'Mixed attendance', 'Optional']);
   assert.deepEqual(stateText({ status: 'confirmed' }, 'a'), ['Confirmed', 'Going', 'Optional']);
   assert.deepEqual(stateText({ status: 'possible' }, 'b'), ['Possible', 'Not going', 'Optional']);
+  assert.deepEqual(stateText({ kind: 'work', status: 'tentative' }, 'a'), ['Possible', 'Going', 'Optional']);
+  assert.deepEqual(stateText({ kind: 'school', status: 'confirmed', wasPossible: true }, 'a'), ['Confirmed', 'Going', 'Optional']);
   assert.deepEqual(stateText({ status: 'cancelled' }), ['Cancelled']);
   assert.deepEqual(stateText({ status: 'skipped' }), ['Skipped']);
   assert.deepEqual(stateText({ attendBy: { a: 'maybe' } }, 'a'), ['Maybe', 'Optional']);
