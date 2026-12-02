@@ -1,6 +1,6 @@
 import { eventStates, stateChips } from './event-states.js';
 import { reviewedEdit } from './edits.js';
-import { imageImportView, submitImageImport } from './image-import.js';
+import { canFillImport, imageImportView, submitImageImport } from './image-import.js';
 import {
   clubBadge,
   teamBadge,
@@ -44,6 +44,7 @@ import {
 import { todayOf, entries, changeLabel, verificationControls } from './screens.js';
 import { calendarCategories, calendarCategory, normalizeCalendarScopes } from './calendar.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
+import { parseEventDescription } from '../shared/event-description.js';
 import { exportPossibleEvents, possibleEventPicker, personalCalendarActions } from './match-calendars.js';
 
 const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -56,9 +57,37 @@ const linkTypes = {
   breaks: 'School holiday',
   todos: 'To-do',
 };
-const calendarEntryActions =
-  rowButton('Enter details', '', 'calendar-entry', '', 'edit') +
-  rowButton('Import an image', '', 'import', '', 'upload');
+function describeEvent(m) {
+  const text = m.text || '';
+  return [
+    'Describe an event',
+    '<form data-form="description">' +
+      textarea('What’s happening?', 'description', text, 'Birthday party tomorrow from 5pm to 8pm at Maple Hall') +
+      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Fill in details</button>' +
+    '</form><div class="description-options">' +
+      btn('Import an image', 'import', { cls: 'text-button', glyph: 'upload' }) +
+      btn('Enter details', 'calendar-entry', { cls: 'text-button', glyph: 'edit' }) +
+    '</div>',
+  ];
+}
+
+function reviewDescription(s, u, m, text, open, person) {
+  if (!text) throw Error('Describe the event first.');
+  m.text = text;
+  if (m.review?.description !== text || m.review.selectedPerson !== person) {
+    const today = todayOf(s);
+    const { needsReview, ...fields } = parseEventDescription(text, {
+      today, selectedDate: u.view === 'calendar' ? (u.date || today) : today, people: s.people,
+    });
+    if (!fields.personIds.length && person && !['both', 'all'].includes(person) && !needsReview.length)
+      fields.personIds = [person];
+    m.review = {
+      name: 'calendar-entry', value: 'events', description: text, selectedPerson: person, needsReview,
+      shareId: m.shareId, entryDrafts: { events: fields },
+    };
+  }
+  open(m.review.savedEvent || m.review);
+}
 const nameOf = (r) => r?.title || r?.label || r?.name || '';
 export function itemFor(s, id, date) {
   const dated = id.match(/^[rsb]:.+:(\d{4}-\d{2}-\d{2})$/);
@@ -358,20 +387,26 @@ function editor(s, u, collection, id, entry = null) {
   ], collection)) : '';
   let b = '';
   if (collection === 'events') {
-    b =
-      field('Event name', 'title', { value: r.title, required: true }) +
-      grid(
-        field('Date', 'date', { type: 'date', value: r.start?.slice(0, 10) || date, required: true }),
-        field('Start time', 'startTime', { type: 'time', value: hm(r.start) }),
-      ) +
-      personCheckboxes(s, assigned) +
-      entryType;
+    const reviewing = Boolean(entry?.description);
+    const eventDate = r.start?.slice(0, 10) || (reviewing ? '' : date);
+    const throughDate = r.end?.slice(0, 10) || '';
+    const dateField = field('Date', 'date', { type: 'date', value: eventDate, required: true });
+    const lastDateField = field('Last date', 'endDate', {
+      type: 'date', value: reviewing && throughDate === eventDate ? '' : throughDate,
+    });
+    const showLastDate = reviewing && throughDate && throughDate !== eventDate;
+    const startField = field('Start time', 'startTime', { type: 'time', value: hm(r.start) });
+    const endField = field('End time', 'endTime', { type: 'time', value: hm(r.end) });
+    const placeField = field('Place', 'place', { value: r.place });
+    b = (reviewing && entry.needsReview.length
+      ? '<div class="description-check">' + entry.needsReview.map((hint) => '<p>' + H(hint) + '</p>').join('') + '</div>'
+      : '') + field('Event name', 'title', { value: r.title, required: true }) +
+      (reviewing
+        ? (showLastDate ? grid(dateField, lastDateField) : dateField) + grid(startField, endField) + placeField
+        : grid(dateField, startField)) +
+      personCheckboxes(s, assigned) + (reviewing ? '' : entryType);
     const details =
-      field('Place', 'place', { value: r.place }) +
-      grid(
-        field('Last date', 'endDate', { type: 'date', value: r.end?.slice(0, 10) || '' }),
-        field('End time', 'endTime', { type: 'time', value: hm(r.end) }),
-      ) +
+      (reviewing ? entryType + (showLastDate ? '' : lastDateField) : placeField + grid(lastDateField, endField)) +
       field('Meet time', 'meet', { type: 'time', value: r.meet }) +
       textarea('What to bring or know', 'notes', r.notes) +
       grid(
@@ -544,7 +579,7 @@ function editor(s, u, collection, id, entry = null) {
       textarea('Notes', 'note', r.note);
   }
   return [
-    entry ? 'Enter details' : title,
+    entry?.description && collection === 'events' ? 'Review event' : entry ? 'Enter details' : title,
     '<form data-form="edit" data-id="' +
       H(id) +
       '" data-collection="' +
@@ -1351,7 +1386,7 @@ export function modalContent(s, u, m) {
     case 'calendar-entry':
       return editor(s, u, m.value || 'events', '', m);
     case 'add':
-      return ['Add to the schedule', calendarEntryActions];
+      return describeEvent(m);
     case 'import':
       return imageImportView(s, u, m);
     case 'inbox':
@@ -1447,7 +1482,9 @@ export function modalContent(s, u, m) {
             'Show on calendar',
             '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' + choices + '</div>',
           ) +
-          (canEdit(s) ? section('Add to calendar', calendarEntryActions) : ''),
+          (canEdit(s) ? section('Add to calendar',
+            rowButton('Describe an event', '', 'add', '', 'edit') +
+            rowButton('Import an image', '', 'import', '', 'upload')) : ''),
       ];
     }
     case 'holidays':
@@ -1528,6 +1565,11 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     f = new FormData(form),
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
+  if (type === 'description' || (type === 'import' && canFillImport(s, m, v('text')))) {
+    const text = v(type === 'description' ? 'description' : 'text');
+    reviewDescription(s, u, m, text, open, v('personId') || m.draft?.personId || u.person);
+    return;
+  }
   if (type === 'fixtures') {
     if (await exportPossibleEvents(s, m, form)) notify('Possible events calendar ready.');
     return;
@@ -1592,7 +1634,9 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
       u.date = fields.start.slice(0, 10);
       u.view = 'calendar';
       u.period = 'day';
-      open({ name: 'event', id: recordId, value: u.date }, true);
+      const event = { name: 'event', id: recordId, value: u.date };
+      if (m.description) m.savedEvent = event;
+      open(event, true);
     } else if (collection === 'people') {
       back();
       notify(id ? 'Profile updated.' : fields.name + ' added to the family schedule.');

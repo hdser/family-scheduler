@@ -99,6 +99,11 @@ function replaceRoute(m) {
   history.replaceState(history.state, '', url);
   openedLink = url.search;
 }
+function rememberEntryDraft() {
+  const m = stack.at(-1), form = sheet.querySelector('form[data-form="edit"]');
+  if (m?.name === 'calendar-entry' && form)
+    (m.entryDrafts ||= {})[form.dataset.collection] = editData(s, form, false);
+}
 function open(m, replace = false, writeRoute = true) {
   if (s.household && !canEdit(s) && ['edit', 'add', 'calendar-entry', 'import'].includes(m.name)) {
     m = { name: 'unavailable', message: 'A caregiver with edit access can add or change household items.' };
@@ -107,10 +112,7 @@ function open(m, replace = false, writeRoute = true) {
     focusReturn = document.activeElement;
     stack.length = 0;
   }
-  if (!replace && stack.at(-1)?.name === 'calendar-entry') {
-    const form = sheet.querySelector('form[data-form="edit"]');
-    if (form) (stack.at(-1).entryDrafts ||= {})[form.dataset.collection] = editData(s, form, false);
-  }
+  if (!replace) rememberEntryDraft();
   if (replace) stack.pop();
   if (m.name === 'club-edit' && m.id) m.original = structuredClone(s.clubs.find((c) => c.id === m.id) || {});
   if (m.name === 'edit' && m.id)
@@ -223,7 +225,10 @@ function drawSheet(force = false) {
   }
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = force ? 0 : pos;
-  if (force) sheet.querySelector('[data-action="close"]')?.focus({ preventScroll: true });
+  if (force) {
+    const focus = m.name === 'add' ? sheet.querySelector('[name="description"]') : sheet.querySelector('[data-action="close"]');
+    focus?.focus({ preventScroll: true });
+  }
 }
 function applyQuery() {
   if (pendingLink || openedLink === location.search || s.loading || !s.user) return;
@@ -823,8 +828,14 @@ function currentSymbolSearch(target, page = 0) {
 }
 document.addEventListener('input', (e) => {
   if (e.target.name === 'symbolSearch') currentSymbolSearch(e.target);
-  if (e.target.name === 'text' && e.target.form?.dataset.form === 'import')
+  if (e.target.form?.dataset.form === 'description') {
+    stack.at(-1).text = e.target.value;
+    e.target.form.querySelector('[type="submit"]').disabled = !e.target.value.trim();
+  }
+  if (e.target.name === 'text' && e.target.form?.dataset.form === 'import') {
+    stack.at(-1).text = e.target.value;
     updateImportSubmit(e.target.form, stack.at(-1), s);
+  }
 });
 document.addEventListener('change', (e) => {
   const el = e.target;
@@ -898,6 +909,7 @@ sheet.addEventListener('click', (e) => {
   }
 });
 window.addEventListener('popstate', () => {
+  rememberEntryDraft();
   const trail = historyModals.get(pageDepth());
   if (trail) {
     stack.splice(0, stack.length, ...trail);

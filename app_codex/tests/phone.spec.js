@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
 const cup = 'ev-20261017-northside-cup';
+const partyDescription = 'Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik';
 async function openCalendarTools(page) {
   await page.getByRole('button', { name: 'Calendar tools', exact: true }).click();
   return page.getByRole('dialog', { name: 'Calendar tools', exact: true });
@@ -44,8 +45,11 @@ test('Add stays above the phone tab bar after scrolling and opens the current ac
   expect(await add.boundingBox()).toEqual(initial);
   await add.click();
   const sheet = page.getByRole('dialog');
-  await expect(sheet.getByRole('heading', { name: 'Add to the schedule' })).toBeVisible();
-  await expect(sheet.locator('.sheet-body button')).toHaveText(['Enter details', 'Import an image']);
+  await expect(sheet.getByRole('heading', { name: 'Describe an event' })).toBeVisible();
+  await expect(sheet.getByLabel('What’s happening?')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Fill in details' })).toBeDisabled();
+  await expect(sheet.getByRole('button', { name: 'Enter details' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Import an image' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await page.locator('.bottom-nav [data-id="tasks"]').click();
   const taskAdd = page.getByRole('button', { name: 'Add a to-do', exact: true });
@@ -63,6 +67,80 @@ test('Add stays above the phone tab bar after scrolling and opens the current ac
   expect(narrow.x + narrow.width).toBeLessThanOrEqual(320);
   await page.locator('.bottom-nav [data-id="today"]').click();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+});
+test('describing Alva’s party offline fills editable fields before it is added to the calendar', async ({ page, context }) => {
+  // The household demo clock says Saturday Oct 17 even when a different date is open.
+  await page.goto('/?calendar=day&date=2026-10-25');
+  await waitForOfflineShell(page);
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Add to the schedule' }).click();
+  const sheet = page.getByRole('dialog');
+  const description = sheet.getByLabel('What’s happening?');
+  const fill = sheet.getByRole('button', { name: 'Fill in details' });
+  await description.fill(partyDescription);
+  await fill.click();
+  await expect(sheet.getByRole('heading', { name: 'Review event' })).toBeVisible();
+  await expect(sheet.getByLabel('Event name')).toHaveValue('Party');
+  await expect(sheet.getByLabel('Date', { exact: true })).toHaveValue('2026-10-18');
+  await expect(sheet.getByLabel('Start time')).toHaveValue('17:00');
+  await expect(sheet.getByLabel('End time', { exact: true })).toBeVisible();
+  await expect(sheet.getByLabel('End time', { exact: true })).toHaveValue('20:00');
+  const place = sheet.getByLabel('Place', { exact: true });
+  await expect(place).toBeVisible();
+  await expect(place).toHaveValue('Lönnvik');
+  await expect(sheet.getByLabel('Alva', { exact: true })).toBeChecked();
+  await expect(sheet.locator('input[name=personIds]:checked')).toHaveCount(1);
+  await place.fill('Lönnvik community hall');
+  await sheet.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(description).toHaveValue(partyDescription);
+  await fill.click();
+  await expect(place).toHaveValue('Lönnvik community hall');
+  await sheet.getByRole('button', { name: 'Add event' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Party', exact: true })).toBeVisible();
+  const link = page.url();
+  expect(new URL(link).searchParams.get('event')).toBeTruthy();
+  await page.reload();
+  await expect(page).toHaveURL(link);
+  await expect(sheet).toContainText('Lönnvik community hall');
+  await sheet.getByRole('button', { name: 'Edit details' }).click();
+  await expect(sheet.getByLabel('Date', { exact: true })).toHaveValue('2026-10-18');
+  await expect(sheet.getByLabel('Start time')).toHaveValue('17:00');
+  await expect(sheet.getByLabel('End time', { exact: true })).toHaveValue('20:00');
+  await expect(sheet.getByLabel('Alva', { exact: true })).toBeChecked();
+  await closeSheet(page);
+  await page.goto('/?calendar=day&date=2026-10-18');
+  await expect(page.locator('.planner-agenda .event-row').filter({ hasText: 'Party' })).toHaveCount(1);
+});
+
+test('pasting the party description from the image screen can be reviewed and dismissed without saving', async ({ page }) => {
+  await page.goto('/?calendar=day&date=2026-10-18');
+  const tools = await openCalendarTools(page);
+  await tools.getByRole('button', { name: 'Import an image' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByText('Paste a message', { exact: true }).click();
+  await sheet.getByLabel('Message', { exact: true }).fill(partyDescription);
+  await sheet.locator('form[data-form=import] button[type=submit]').click();
+  await expect(sheet.getByRole('heading', { name: 'Review event' })).toBeVisible();
+  await expect(sheet.getByLabel('Place', { exact: true })).toHaveValue('Lönnvik');
+  await expect(sheet.getByLabel('End time', { exact: true })).toHaveValue('20:00');
+  await closeSheet(page);
+  await page.reload();
+  await expect(page.locator('.planner-agenda')).toBeVisible();
+  await expect(page.locator('.planner-agenda .event-row').filter({ hasText: 'Party' })).toHaveCount(0);
+});
+
+test('a short description uses the selected day and invites the parent to check it', async ({ page }) => {
+  await page.goto('/?calendar=day&date=2026-10-25');
+  const tools = await openCalendarTools(page);
+  await tools.getByRole('button', { name: 'Describe an event' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('What’s happening?').fill('Dentist appointment');
+  await sheet.getByRole('button', { name: 'Fill in details' }).click();
+  await expect(sheet.getByLabel('Event name')).toHaveValue('Dentist appointment');
+  await expect(sheet.getByLabel('Date', { exact: true })).toHaveValue('2026-10-25');
+  await expect(sheet.getByLabel('Start time')).toHaveValue('');
+  await expect(sheet.getByLabel('End time', { exact: true })).toHaveValue('');
+  await expect(sheet.getByText(/check the date/i)).toBeVisible();
 });
 test('select a possible match, export it and confirm the same household event', async ({ page }) => {
   const match = 'ev-20261024-northside-t1';
@@ -420,8 +498,9 @@ test('entering a shift from calendar tools keeps the title, selected date and Wo
   await page.goto('/?calendar=day&date=2026-10-19');
   const tools = await openCalendarTools(page);
   await tools.getByRole('button', { name: 'Work', exact: true }).click();
-  await tools.getByRole('button', { name: 'Enter details', exact: true }).click();
+  await tools.getByRole('button', { name: 'Describe an event', exact: true }).click();
   const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: 'Enter details', exact: true }).click();
   await expect(sheet.getByLabel('Entry type')).toHaveValue('events');
   await expect(sheet.getByLabel('Place', { exact: true })).toBeHidden();
   await sheet.getByLabel('Event name').fill('Evening reception');
@@ -439,12 +518,12 @@ test('entering a shift from calendar tools keeps the title, selected date and Wo
   await expect(sheet.locator('[data-action=edit][data-value=timetable]')).toBeVisible();
 });
 
-test('calendar tools share the two entry actions and a practice still has a weekday and category', async ({ page }) => {
+test('calendar tools open the description or photo and a practice still has a weekday and category', async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-20');
   const tools = await openCalendarTools(page);
   await tools.getByRole('button', { name: 'Work', exact: true }).click();
   const sheet = page.getByRole('dialog');
-  await expect(tools.locator('.link-row')).toHaveText(['Possible events', 'Enter details', 'Import an image']);
+  await expect(tools.locator('.link-row')).toHaveText(['Possible events', 'Describe an event', 'Import an image']);
   await closeSheet(page);
   await page.locator('#content [data-action=add]').click();
   await sheet.getByRole('button', { name: 'Enter details', exact: true }).click();
@@ -509,8 +588,9 @@ test('a school holiday entered with the same form pauses lessons only for the se
   await expect(alva).toBeVisible();
   await expect(theo).toBeVisible();
   const tools = await openCalendarTools(page);
-  await tools.getByRole('button', { name: 'Enter details', exact: true }).click();
+  await tools.getByRole('button', { name: 'Describe an event', exact: true }).click();
   const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: 'Enter details', exact: true }).click();
   await sheet.getByLabel('Entry type').selectOption('breaks');
   await sheet.getByLabel('Holiday name').fill('Teacher training day');
   await sheet.getByLabel('Alva', { exact: true }).check();
@@ -597,7 +677,18 @@ test('installed shell opens offline and Android shared text becomes a review dra
     form.submit();
   });
   await expect(page).toHaveURL(/share=/);
-  await expect(page.getByRole('dialog').locator('textarea[name=text]')).toHaveValue('Autumn Cup meet 08:15');
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.locator('textarea[name=text]')).toHaveValue('Autumn Cup meet 08:15');
+  await context.setOffline(false);
+  await sheet.locator('form[data-form=import] button[type=submit]').click();
+  await expect(sheet.getByLabel('Save as', { exact: true })).toHaveValue('update');
+  await expect(sheet.getByLabel('Existing item', { exact: true })).toHaveValue(cup);
+  await sheet.getByRole('button', { name: 'Apply reviewed changes' }).click();
+  await expect(page.getByRole('status')).toContainText('Review saved');
+  await page.goto('/?event=' + cup);
+  await sheet.getByRole('button', { name: 'Edit details' }).click();
+  await expect(sheet.getByLabel('Meet time')).toHaveValue('08:15');
+  await expect(sheet.getByLabel('Start time')).toHaveValue('09:00');
 });
 
 test('browse, assign, upload and export a complete club symbol library on a phone', async ({

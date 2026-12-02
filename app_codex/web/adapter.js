@@ -327,7 +327,7 @@ async function refreshSettings(hid = state.household?.id, active = epoch) {
 async function live(path, body, method) {
   return cloud.request('households/' + encode(state.household.id) + '/' + path, body, method);
 }
-async function queue(collection, recordId, fields, isNew = false, base = null) {
+async function queue(collection, recordId, fields, isNew = false, base = null, shareId = null) {
   writable();
   if (collection === 'people' && state.role !== 'owner')
     throw Error('Only the household owner can manage family profiles.');
@@ -337,7 +337,7 @@ async function queue(collection, recordId, fields, isNew = false, base = null) {
     return mutateDemo((data) => {
       applyPending(data, { collection, recordId, fields });
       return { id: recordId };
-    });
+    }, shareId);
   if (!state.online && !trusted())
     throw Error('Enable trusted-device offline storage before editing offline.');
   const old = state[collection].find((r) => r.id === recordId);
@@ -429,7 +429,7 @@ async function action(name, p = {}) {
   if (state.mode === 'demo')
     return mutateDemo((data) => {
       if (name === 'export') return JSON.parse(demoJSON(data));
-      if (name === 'submitImport') return demoImport(data, p);
+      if (name === 'submitImport') return demoImport(data, p, state.now);
       if (name === 'review') return applyDemoReview(data, p);
       if (name === 'preferences') {
         Object.assign(data.settings, p);
@@ -593,7 +593,7 @@ export const store = {
   patch: (c, id, fields, base) => queue(c, id, fields, false, base),
   async add(collection, fields, photos, shareId) {
     const id = idOf();
-    if (!photos?.length) return queue(collection, id, fields, true);
+    if (!photos?.length) return queue(collection, id, fields, true, null, shareId);
     writable();
     if (state.mode !== 'demo' || !['events', 'timetable', 'routine', 'breaks', 'todos'].includes(collection))
       throw Error('Photo attachments are available in the device demo.');

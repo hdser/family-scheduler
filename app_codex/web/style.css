@@ -991,6 +991,23 @@ body:has(dialog[open]) {
   font-weight: 650;
   cursor: pointer;
 }
+.sheet-body [data-form="description"] textarea {
+  min-height: 7rem;
+  line-height: 1.5;
+}
+.description-options {
+  display: flex;
+  gap: 0 16px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.description-options .text-button {
+  min-height: 48px;
+}
+.description-check p {
+  margin: 0;
+  color: var(--muted);
+}
 .field {
   display: grid;
   gap: 5px;

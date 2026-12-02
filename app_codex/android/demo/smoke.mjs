@@ -159,13 +159,35 @@ try {
   await page.locator('.hero').getByRole('button', { name: 'Details', exact: true }).click();
   await expect(page.getByRole('button', { name: answer, exact: true }), 'Acknowledged attendance survives process restart').toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Add to the schedule' }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('What’s happening?').fill('Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik');
+  if (imageDir) {
+    await sheet.getByLabel('What’s happening?').blur();
+    await capture(page, join(imageDir, 'describe-event.png'));
+  }
+  await sheet.getByRole('button', { name: 'Fill in details' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Review event' })).toBeVisible();
+  await expect(sheet.getByLabel('Event name')).toHaveValue('Party');
+  await expect(sheet.getByLabel('Date', { exact: true })).toHaveValue('2026-10-18');
+  await expect(sheet.getByLabel('Start time')).toHaveValue('17:00');
+  await expect(sheet.getByLabel('End time', { exact: true })).toHaveValue('20:00');
+  await expect(sheet.getByLabel('Place', { exact: true })).toHaveValue('Lönnvik');
+  await expect(sheet.getByLabel('Alva', { exact: true })).toBeChecked();
+  if (imageDir) await capture(page, join(imageDir, 'review-event.png'));
+  await sheet.getByRole('button', { name: 'Add event' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Party', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(sheet.getByRole('heading', { name: 'Party', exact: true })).toBeVisible();
+  await expect(sheet).toContainText('Lönnvik');
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   if (priorNightMode) {
     await forceStop();
     await shell('cmd uimode night yes');
     page = await start();
     await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(14, 17, 23)');
   }
-  console.log('Offline launch, durable RSVP, Day/Week slots, calendar categories and system themes passed on ' + serial + '.');
+  console.log('Offline event description, saved party, durable RSVP, Day/Week slots, calendar categories and system themes passed on ' + serial + '.');
 } finally {
   if (priorNightMode) await shell('cmd uimode night ' + priorNightMode);
   if (airplane !== '1') await shell('cmd connectivity airplane-mode disable');

@@ -1,6 +1,6 @@
 # Family Team Sheet architecture and release status
 
-The **v0.3.3 Android demo** runs offline and saves the family schedule on the phone. The **connected household app is in testing**. Its core flows run against Firebase emulators. Public release still needs a production deployment, real-device acceptance, and the family migration trial. [Android demo release](https://github.com/hdser/family-scheduler/releases/tag/app-codex-android-demo-v0.3.3)
+The **v0.3.4 Android demo** runs offline and saves the family schedule on the phone. The **connected household app is in testing**. Its core flows run against Firebase emulators. Public release still needs a production deployment, real-device acceptance, and the family migration trial. [Android demo release](https://github.com/hdser/family-scheduler/releases/tag/app-codex-android-demo-v0.3.4)
 
 ## How the pieces fit together
 
@@ -30,7 +30,7 @@ The game still starts at **09:00**. Today uses **08:15** as the practical arriva
 
 | Area | Evidence and remaining work |
 |---|---|
-| Downloadable phone demo | An Android 15 emulator upgraded from the published v0.3.2 APK to v0.3.3 and retained the selected person, offline venue change and attendance. Phone tests save images to the selected date and reopen the same files offline. Physical-device testing remains open. |
+| Downloadable phone demo | An Android 15 emulator upgraded from v0.3.3 to v0.3.4 and retained the selected person, offline venue change and attendance. In airplane mode it turned an event description into editable fields, saved the party and reopened it. Phone tests also cover saving and reopening local photos. Physical-device testing remains open. |
 | Connected family schedule | Two browser sessions against Firebase emulators demonstrated invitations, shared edits, reconnecting after an offline conflict and isolation between households. |
 | Email, AI and reminders | Relay authentication, import review, duplicate handling and reminder suppression have automated coverage. Emulator runs use predefined extraction results and synthetic push delivery. Live routing, model extraction and closed-app notification delivery still need an end-to-end trial. |
 | Today and offline edits | Today groups all-day, in-progress, and later activities using the household clock. A timed commitment moves into **In progress** at its meeting time when one is set. The phone journey checks that a parent can reopen the exact event. A separate two-caregiver test checks that a conflicting offline venue edit survives a sign-out attempt, a household-switch attempt and a reload until the caregiver resolves it. |

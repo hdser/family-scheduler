@@ -154,13 +154,14 @@ test('two phones share edits and keep an offline conflict until the caregiver re
 
     await button(dialog(page), 'Close').click();
     await page.locator('#content button[data-action=add]').click();
-    await button(dialog(page), 'Enter details').click();
+    await dialog(page).getByLabel('What’s happening?').fill('Today there is a party for Robin in South field');
+    await button(dialog(page), 'Fill in details').click();
     const editor = dialog(page).locator('form[data-form=edit]');
+    await expect(editor.getByLabel('Event name')).toHaveValue('Party');
+    await expect(editor.getByLabel('Robin', { exact: true })).toBeChecked();
+    await expect(editor.getByLabel('Place', { exact: true })).toHaveValue('South field');
+    await expect(editor.getByLabel('Date', { exact: true })).toHaveValue(new Date().toISOString().slice(0, 10));
     await editor.getByLabel('Event name').fill(title);
-    await editor.getByLabel('Robin', { exact: true }).check();
-    await editor.locator('[name=date]').fill(new Date().toISOString().slice(0, 10));
-    await editor.getByText('More details', { exact: true }).click();
-    await editor.getByLabel('Place', { exact: true }).fill('South field');
     const write = page.waitForResponse((r) => /\/api\/households\/[^/]+\/records\/events\/[^/]+$/.test(r.url()) && r.request().method() === 'POST');
     await editor.locator('button[type=submit]').click();
     const eventResponse = await write;

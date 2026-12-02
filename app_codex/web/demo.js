@@ -1,5 +1,8 @@
 import fixture from '../tests/fixtures/autumn-cup.json' with { type: 'json' };
 import { localGet, updateLocal } from './local.js';
+import { dayKey } from '../shared/schedule.js';
+import { parseEventDescription } from '../shared/event-description.js';
+import { correctionTargets } from '../shared/event-notice.js';
 const key = 'teamsheet-demo-v1';
 export function example() {
   const people = [
@@ -50,29 +53,34 @@ export async function updateDemo(change, shareId) {
   return outcome;
 }
 export const demoKey = key;
-export function demoImport(data, p) {
+export function demoImport(data, p, now) {
   const text = (p.text || '').trim();
   if (p.images?.length || !text)
     throw Error(
       'Image extraction needs a connected household. In the example, try “Autumn Cup meet 08:15”.',
     );
   if ((data.settings.used || 0) >= 40) throw Error('The example has reached its import allowance.');
-  const match = data.events.find((r) => text.toLowerCase().includes(r.title.toLowerCase()));
+  const mentioned = correctionTargets(text, data.events);
+  const match = mentioned.length === 1 ? mentioned[0] : null;
   const time = /\b(?:meet(?:ing)?(?: at| time)?|samling)\s*[:=]?\s*(\d{1,2}:\d{2})\b/i.exec(text);
-  const date = /\b(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\b/.exec(text);
-  if (!match && !date)
-    throw Error('The offline example reader needs a date (YYYY-MM-DD) or an existing event title.');
-  const fields = {
-    title: match?.title || text.split('\n')[0].slice(0, 100),
-    start: match?.start || date[1] + (date[2] ? 'T' + date[2] : ''),
-  };
+  let fields;
+  let reason = 'Review the event details before saving.';
+  if (match) {
+    fields = { title: match.title, start: match.start };
+  } else {
+    const today = dayKey(now, data.household.timezone);
+    const { needsReview, ...draft } = parseEventDescription(text, { today, selectedDate: today, people: data.people });
+    fields = draft;
+    if (needsReview.length) reason = needsReview.join(' ');
+    if (mentioned.length > 1) reason = 'Several calendar entries match this message. Choose which entry to update.';
+  }
   if (time) fields.meet = time[1].padStart(5, '0');
   if (match?.kid) fields.kid = match.kid;
   const id = crypto.randomUUID();
   data.inbox.unshift({
     id,
     status: 'review',
-    reason: 'Review the event details before saving.',
+    reason,
     title: fields.title,
     createdAt: new Date().toISOString(),
     items: [
