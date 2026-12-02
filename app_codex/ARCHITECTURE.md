@@ -1,6 +1,6 @@
 # Family Team Sheet architecture and release status
 
-The **v0.3.5 Android demo** runs offline and saves the family schedule on the phone. The **connected household app is in testing**. Its core flows run against Firebase emulators. Public release still needs a production deployment, real-device acceptance, and the family migration trial. [Android demo release](https://github.com/hdser/family-scheduler/releases/tag/app-codex-android-demo-v0.3.5)
+The **v0.3.6 Android demo** runs offline and saves the family schedule on the phone. The **connected household app is in testing**. Its core flows run against Firebase emulators. Public release still needs a production deployment, real-device acceptance, and the family migration trial. [Android demo release](https://github.com/hdser/family-scheduler/releases/tag/app-codex-android-demo-v0.3.6)
 
 ## How the pieces fit together
 
@@ -8,7 +8,7 @@ The **v0.3.5 Android demo** runs offline and saves the family schedule on the ph
 
 [View full-size image](docs/diagrams/system.png) · [Mermaid source](docs/diagrams/system.mmd)
 
-**What parents see.** Today, Calendar and To-dos use one web interface. Sports, work, school and other activities are filters over the same household records. The browser and the connected Android package load that interface from Firebase Hosting. The Android package uses a Trusted Web Activity (TWA) and adds the native widget. The demo APK bundles its own copy of the interface and fictional data. [Web screens](web/screens.js) · [Android demo build](android/demo/bundle.mjs) · [Connected Android launcher](android/app/src/main/java/app/family/teamsheet/BoardActivity.kt)
+**What parents see.** Today, Calendar and To-dos use one web interface. Calendar settings holds the category filters and calendar subscriptions. The **+** button opens event entry, image import and possible events. Sports, work, school and other activities share the same household schedule. The browser and the connected Android package load that interface from Firebase Hosting. The Android package uses a Trusted Web Activity (TWA) and adds the native widget. The demo APK bundles its own copy of the interface and fictional data. [Web screens](web/screens.js) · [Android demo build](android/demo/bundle.mjs) · [Connected Android launcher](android/app/src/main/java/app/family/teamsheet/BoardActivity.kt)
 
 **How two phones stay in sync.** Firebase Auth establishes the adult’s identity. An account and a child’s schedule profile are separate records. A phone sends an edit to the API with an ID token, a request ID and the original values of the fields it changed. The API checks household membership, role and field permissions, then applies the edit in a Firestore transaction. Firestore listeners deliver the saved change to other authorized devices. Two adults can change the venue and attendance independently. Competing edits to the same field go to conflict resolution. [Web data adapter](web/adapter.js) · [Firebase client](web/cloud.js) · [Write transaction](functions/store.js) · [Read permissions](firestore.rules)
 
@@ -30,7 +30,7 @@ The game still starts at **09:00**. Today uses **08:15** as the practical arriva
 
 | Area | Evidence and remaining work |
 |---|---|
-| Downloadable phone demo | The Android 15 emulator upgraded from v0.3.4 to v0.3.5 and retained the selected person, venue edit and attendance. In airplane mode it saved a one-off party and a bounded weekly series. The calendar showed training on the final Monday in February and no training the following Monday. Physical-device testing remains open. |
+| Downloadable phone demo | The Android 15 emulator upgraded from v0.3.5 to v0.3.6 and retained the selected person, venue edit and attendance. In airplane mode it opened the category filters and subscriptions from Calendar settings. Android Back returned to the calendar. Physical-device testing remains open. |
 | Connected family schedule | Two browser sessions against Firebase emulators demonstrated invitations, shared edits, reconnecting after an offline conflict and isolation between households. |
 | Email, AI and reminders | Relay authentication, import review, duplicate handling and reminder suppression have automated coverage. Emulator runs use predefined extraction results and synthetic push delivery. Live routing, model extraction and closed-app notification delivery still need an end-to-end trial. |
 | Today and offline edits | Today groups all-day, in-progress, and later activities using the household clock. A timed commitment moves into **In progress** at its meeting time when one is set. The phone journey checks that a parent can reopen the exact event. A separate two-caregiver test checks that a conflicting offline venue edit survives a sign-out attempt, a household-switch attempt and a reload until the caregiver resolves it. |

@@ -3,9 +3,13 @@ import { createHash } from 'node:crypto';
 import { verifyWeeklyTraining } from './weekly-journey.js';
 const cup = 'ev-20261017-northside-cup';
 const partyDescription = 'Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik';
-async function openCalendarTools(page) {
-  await page.getByRole('button', { name: 'Calendar tools', exact: true }).click();
-  return page.getByRole('dialog', { name: 'Calendar tools', exact: true });
+async function openCalendarSettings(page) {
+  await page.getByRole('button', { name: 'Calendar settings', exact: true }).click();
+  return page.getByRole('dialog', { name: 'Calendar settings', exact: true });
+}
+async function openAdd(page) {
+  await page.getByRole('button', { name: 'Add to the schedule', exact: true }).click();
+  return page.getByRole('dialog');
 }
 async function closeSheet(page) {
   await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
@@ -19,8 +23,8 @@ async function waitForOfflineShell(page) {
   });
 }
 async function openPossibleEvents(page) {
-  const tools = await openCalendarTools(page);
-  await tools.getByRole('button', { name: 'Possible events', exact: true }).click();
+  const sheet = await openAdd(page);
+  await sheet.getByRole('button', { name: 'Possible events', exact: true }).click();
   return page.getByRole('dialog', { name: 'Possible events', exact: true });
 }
 async function readCalendarDownload(page, button) {
@@ -69,7 +73,7 @@ test('Add stays above the phone tab bar after scrolling and opens the current ac
   await page.locator('.bottom-nav [data-id="today"]').click();
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
 });
-test('describing Alva’s party offline fills editable fields before it is added to the calendar', { tag: '@description' }, async ({ page, context }) => {
+test('describing Alva’s party offline creates an editable event that can be removed from its details', { tag: '@description' }, async ({ page, context }) => {
   // The household demo clock says Saturday Oct 17 even when a different date is open.
   await page.goto('/?calendar=day&date=2026-10-25');
   await waitForOfflineShell(page);
@@ -110,14 +114,25 @@ test('describing Alva’s party offline fills editable fields before it is added
   await expect(sheet.getByLabel('Alva', { exact: true })).toBeChecked();
   await closeSheet(page);
   await page.goto('/?calendar=day&date=2026-10-18');
-  await expect(page.locator('.planner-agenda .event-row').filter({ hasText: 'Party' })).toHaveCount(1);
+  const party = page.locator('.planner-agenda .event-row').filter({ hasText: 'Party' });
+  await expect(party).toHaveCount(1);
+  await party.click();
+  await sheet.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(sheet.getByRole('heading', { name: 'Remove this item?' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Go back', exact: true }).click();
+  await expect(sheet.getByRole('heading', { name: 'Party', exact: true })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Remove', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await page.reload();
+  await expect(page.locator('.planner-agenda')).toBeVisible();
+  await expect(party).toHaveCount(0);
 });
 
 test('pasting the party description from the image screen can be reviewed and dismissed without saving', { tag: '@description' }, async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-18');
-  const tools = await openCalendarTools(page);
-  await tools.getByRole('button', { name: 'Import an image' }).click();
-  const sheet = page.getByRole('dialog');
+  const sheet = await openAdd(page);
+  await sheet.getByRole('button', { name: 'Import an image', exact: true }).click();
   await sheet.getByText('Paste a message', { exact: true }).click();
   await sheet.getByLabel('Message', { exact: true }).fill(partyDescription);
   await sheet.locator('form[data-form=import] button[type=submit]').click();
@@ -132,9 +147,7 @@ test('pasting the party description from the image screen can be reviewed and di
 
 test('a short description uses the selected day and invites the parent to check it', { tag: '@description' }, async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-25');
-  const tools = await openCalendarTools(page);
-  await tools.getByRole('button', { name: 'Describe an event' }).click();
-  const sheet = page.getByRole('dialog');
+  const sheet = await openAdd(page);
   await sheet.getByLabel('What’s happening?').fill('Dentist appointment');
   await sheet.getByRole('button', { name: 'Fill in details' }).click();
   await expect(sheet.getByLabel('Event name')).toHaveValue('Dentist appointment');
@@ -154,9 +167,8 @@ test('a bounded weekly training series can be reviewed and revisited offline', {
 
 test('pasting a Friday night shift saves a weekly roster across New Year', { tag: '@description' }, async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-17');
-  const tools = await openCalendarTools(page);
-  await tools.getByRole('button', { name: 'Import an image' }).click();
-  const sheet = page.getByRole('dialog');
+  const sheet = await openAdd(page);
+  await sheet.getByRole('button', { name: 'Import an image', exact: true }).click();
   await sheet.getByText('Paste a message', { exact: true }).click();
   await sheet.getByLabel('Message', { exact: true }).fill(
     'Night shift for Sam every Friday from 22:00 to 06:00, starting 2026-12-18 through 2027-01-08 at Cedar Hall'
@@ -475,11 +487,35 @@ test('day slots show duration, meeting time and overlapping commitments side by 
   await expect(cupSlot).toBeVisible();
 });
 
+test('calendar settings hold filters and subscriptions, while Add opens the event actions', { tag: '@description' }, async ({ page }) => {
+  await page.goto('/?calendar=week&date=2026-10-19');
+  const settings = await openCalendarSettings(page);
+  const groups = settings.getByRole('group', { name: 'Calendar categories' });
+  await expect(groups.getByRole('button')).toHaveText(['All', 'Sports', 'Work', 'School', 'Other']);
+  await expect(settings.locator('.sheet-body button')).toHaveCount(6);
+  await settings.getByRole('button', { name: /^Calendar subscriptions/ }).click();
+  await expect(page.getByRole('dialog', { name: 'Calendar subscriptions', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(settings).toBeVisible();
+  await page.goBack();
+  await expect(settings).toBeHidden();
+  await expect(page.locator('.time-planner[data-period=week]')).toBeVisible();
+
+  const sheet = await openAdd(page);
+  await expect(sheet.getByLabel('What’s happening?')).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Enter details', exact: true })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: 'Import an image', exact: true })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Possible events', exact: true }).click();
+  await expect(sheet.getByRole('button', { name: 'Export selected (.ics)' })).toBeVisible();
+  await page.goBack();
+  await expect(sheet.getByLabel('What’s happening?')).toBeVisible();
+});
+
 test('calendar categories have compact labels, full touch targets and wrap at large text sizes', async ({ page }) => {
   await page.setViewportSize({ width: 393, height: 800 });
   await page.goto('/?calendar=week');
-  const tools = await openCalendarTools(page);
-  const categories = tools.getByRole('group', { name: 'Calendar categories' });
+  const settings = await openCalendarSettings(page);
+  const categories = settings.getByRole('group', { name: 'Calendar categories' });
   const choices = categories.getByRole('button');
   await expect(choices).toHaveText(['All', 'Sports', 'Work', 'School', 'Other']);
   const sizes = await choices.evaluateAll(buttons => buttons.map(button => {
@@ -523,7 +559,7 @@ test('one calendar isolates or combines sports and work, preserves filters and i
   const sunday = week.locator('.planner-day-column[data-date="2026-10-18"]');
   expect((await monday.boundingBox()).y).toBe((await sunday.boundingBox()).y);
   expect((await monday.boundingBox()).x).toBeLessThan((await sunday.boundingBox()).x);
-  const icon = page.getByRole('button', { name: 'Calendar tools', exact: true });
+  const icon = page.getByRole('button', { name: 'Calendar settings', exact: true });
   await expect(icon).toHaveCount(1);
   const box = await icon.boundingBox();
   expect(box.width).toBeGreaterThanOrEqual(48);
@@ -534,9 +570,9 @@ test('one calendar isolates or combines sports and work, preserves filters and i
   await expect(week.locator('.kind-school').first()).toBeVisible();
   const saturdayPractice = week.locator('[data-id="r:r-northside-sat:2026-10-17"]');
   await expect(saturdayPractice).toBeVisible();
-  const tools = await openCalendarTools(page);
-  await expect(tools.getByRole('checkbox', { name: /weekly practices/i })).toHaveCount(0);
-  const categories = tools.getByRole('group', { name: 'Calendar categories' });
+  const settings = await openCalendarSettings(page);
+  await expect(settings.getByRole('checkbox', { name: /weekly practices/i })).toHaveCount(0);
+  const categories = settings.getByRole('group', { name: 'Calendar categories' });
   const category = (name) => categories.getByRole('button', { name, exact: true });
   await expect(category('All')).toHaveAttribute('aria-pressed', 'true');
   await category('Work').click();
@@ -545,7 +581,7 @@ test('one calendar isolates or combines sports and work, preserves filters and i
   await expect(icon).toHaveAccessibleDescription(/Work/);
   await expect(week.locator('.kind-work').first()).toBeVisible();
   await expect(week.locator('.kind-school,.routine,.events')).toHaveCount(0);
-  await openCalendarTools(page);
+  await openCalendarSettings(page);
   await category('Sports').click();
   await expect(category('Work')).toHaveAttribute('aria-pressed', 'true');
   await expect(category('Sports')).toHaveAttribute('aria-pressed', 'true');
@@ -554,7 +590,7 @@ test('one calendar isolates or combines sports and work, preserves filters and i
   await expect(week.locator('.routine').first()).toBeVisible();
   await expect(week.locator('.kind-school')).toHaveCount(0);
   await page.reload();
-  await openCalendarTools(page);
+  await openCalendarSettings(page);
   await expect(category('Work')).toHaveAttribute('aria-pressed', 'true');
   await expect(category('Sports')).toHaveAttribute('aria-pressed', 'true');
   await category('Work').click();
@@ -565,7 +601,7 @@ test('one calendar isolates or combines sports and work, preserves filters and i
   const day = page.locator('.time-planner[data-period="day"]');
   await expect(day.locator('[data-id="ev-20261018-hoops-match"]')).toBeVisible();
   await expect(page.locator('.time-planner[data-period="week"]')).toHaveCount(0);
-  await openCalendarTools(page);
+  await openCalendarSettings(page);
   await expect(category('Sports')).toHaveAttribute('aria-pressed', 'true');
   await category('Sports').click();
   await expect(category('All')).toHaveAttribute('aria-pressed', 'true');
@@ -581,16 +617,16 @@ test('month filters school meetings, holidays and family events, and restores a 
   const date = page.locator('.month-cell[data-id="2026-10-22"]');
   await expect(alva).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.planner-agenda')).not.toContainText("Parents' evening");
-  const tools = await openCalendarTools(page);
-  const categories = tools.getByRole('group', { name: 'Calendar categories' });
+  const settings = await openCalendarSettings(page);
+  const categories = settings.getByRole('group', { name: 'Calendar categories' });
   for (const name of ['Sports', 'Work', 'Other'])
     await expect(categories.getByRole('button', { name, exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(categories.getByRole('button', { name: 'School' })).toHaveAttribute('aria-pressed', 'false');
-  await expect(tools.getByLabel('Include school in All')).toHaveCount(0);
+  await expect(settings.getByLabel('Include school in All')).toHaveCount(0);
   await categories.getByRole('button', { name: 'All', exact: true }).click();
   await closeSheet(page);
   await expect(page.locator('.planner-agenda')).toContainText("Parents' evening");
-  await openCalendarTools(page);
+  await openCalendarSettings(page);
   await categories.getByRole('button', { name: 'School' }).click();
   await closeSheet(page);
   await expect(date.locator('i').first()).toBeVisible();
@@ -598,19 +634,19 @@ test('month filters school meetings, holidays and family events, and restores a 
   await page.locator('.month-cell[data-id="2026-10-26"]').click();
   await expect(page.locator('.planner-agenda')).toContainText('Autumn break');
   await expect(page.locator('.planner-agenda .event-row')).toHaveCount(1);
-  await openCalendarTools(page);
+  await openCalendarSettings(page);
   await categories.getByRole('button', { name: 'All', exact: true }).click();
   await categories.getByRole('button', { name: 'Other' }).click();
   await closeSheet(page);
   await expect(page.locator('.planner-agenda')).not.toContainText('Autumn break');
 });
 
-test('entering a shift from calendar tools keeps the title, selected date and Work filter', async ({ page }) => {
+test('entering a shift from Add keeps the title, selected date and Work filter', async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-19');
-  const tools = await openCalendarTools(page);
-  await tools.getByRole('button', { name: 'Work', exact: true }).click();
-  await tools.getByRole('button', { name: 'Describe an event', exact: true }).click();
-  const sheet = page.getByRole('dialog');
+  const settings = await openCalendarSettings(page);
+  await settings.getByRole('button', { name: 'Work', exact: true }).click();
+  await closeSheet(page);
+  const sheet = await openAdd(page);
   await sheet.getByRole('button', { name: 'Enter details', exact: true }).click();
   await expect(sheet.getByLabel('Entry type')).toHaveValue('events');
   await expect(sheet.getByLabel('Place', { exact: true })).toBeHidden();
@@ -629,14 +665,12 @@ test('entering a shift from calendar tools keeps the title, selected date and Wo
   await expect(sheet.locator('[data-action=edit][data-value=timetable]')).toBeVisible();
 });
 
-test('calendar tools open the description or photo and a practice still has a weekday and category', async ({ page }) => {
+test('adding a weekly practice keeps the selected weekday and shows it alongside the Work calendar', async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-20');
-  const tools = await openCalendarTools(page);
-  await tools.getByRole('button', { name: 'Work', exact: true }).click();
-  const sheet = page.getByRole('dialog');
-  await expect(tools.locator('.link-row')).toHaveText(['Possible events', 'Describe an event', 'Import an image']);
+  const settings = await openCalendarSettings(page);
+  await settings.getByRole('button', { name: 'Work', exact: true }).click();
   await closeSheet(page);
-  await page.locator('#content [data-action=add]').click();
+  const sheet = await openAdd(page);
   await sheet.getByRole('button', { name: 'Enter details', exact: true }).click();
   await sheet.getByLabel('Entry type').selectOption('routine');
   await expect(sheet.getByLabel('Weekday')).toHaveValue('2');
@@ -646,9 +680,9 @@ test('calendar tools open the description or photo and a practice still has a we
   await sheet.getByLabel('End', { exact: true }).fill('20:00');
   await sheet.locator('button[type=submit]').click();
   await expect(page.locator('.planner-day-column[data-date="2026-10-21"] .planner-block.routine').filter({ hasText: 'Midweek training' })).toBeVisible();
-  await openCalendarTools(page);
-  await expect(tools.getByRole('button', { name: 'Sports', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(tools.getByRole('button', { name: 'Work', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await openCalendarSettings(page);
+  await expect(settings.getByRole('button', { name: 'Sports', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings.getByRole('button', { name: 'Work', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('a calendar screenshot saves without typing and the original photo reopens offline', async ({ page, context }) => {
@@ -657,9 +691,8 @@ test('a calendar screenshot saves without typing and the original photo reopens 
   await waitForOfflineShell(page);
   const screenshot = await page.screenshot();
   const secondImage = await page.locator('.planner-block').first().screenshot();
-  const tools = await openCalendarTools(page);
-  await tools.getByRole('button', { name: 'Import an image', exact: true }).click();
-  const sheet = page.getByRole('dialog');
+  const sheet = await openAdd(page);
+  await sheet.getByRole('button', { name: 'Import an image', exact: true }).click();
   await context.setOffline(true);
   await sheet.getByLabel('Photos or screenshots').setInputFiles([
     { name: 'Monday-agenda.png', mimeType: 'image/png', buffer: screenshot },
@@ -698,9 +731,7 @@ test('a school holiday entered with the same form pauses lessons only for the se
   const theo = timetable.locator('.planner-block[data-id*="tt-theo-1"]');
   await expect(alva).toBeVisible();
   await expect(theo).toBeVisible();
-  const tools = await openCalendarTools(page);
-  await tools.getByRole('button', { name: 'Describe an event', exact: true }).click();
-  const sheet = page.getByRole('dialog');
+  const sheet = await openAdd(page);
   await sheet.getByRole('button', { name: 'Enter details', exact: true }).click();
   await sheet.getByLabel('Entry type').selectOption('breaks');
   await sheet.getByLabel('Holiday name').fill('Teacher training day');
@@ -714,9 +745,8 @@ test('a school holiday entered with the same form pauses lessons only for the se
 
 test('returning to the image picker shows the selected file and an invalid replacement clears it', async ({ page }) => {
   await page.goto('/?calendar=day');
-  const tools = await openCalendarTools(page);
-  await tools.getByRole('button', { name: 'Import an image', exact: true }).click();
-  const sheet = page.getByRole('dialog');
+  const sheet = await openAdd(page);
+  await sheet.getByRole('button', { name: 'Import an image', exact: true }).click();
   const file = sheet.getByLabel('Photos or screenshots');
   const submit = sheet.locator('form[data-form=import] button[type=submit]');
   await expect(submit).toBeDisabled();
@@ -748,8 +778,8 @@ test('all-day entries and midnight continuations stay on the correct dates', asy
   await page.goto('/?calendar=week');
   const allDay = page.locator('.planner-all-day [data-id="break"]');
   await expect(allDay).toHaveCount(2);
-  const tools = await openCalendarTools(page);
-  await tools.getByRole('button', { name: 'Work', exact: true }).click();
+  const settings = await openCalendarSettings(page);
+  await settings.getByRole('button', { name: 'Work', exact: true }).click();
   await closeSheet(page);
   const saturday = page.locator('.planner-day-column[data-date="2026-10-17"]');
   await expect(saturday.locator('.kind-work')).toHaveCount(1);

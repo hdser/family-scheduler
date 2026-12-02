@@ -499,11 +499,11 @@ function planner(s, u) {
         });
   const summary = scopes.map((id) => calendarCategories[id]).join(', ');
   const description = summary ? rangeLabel + ' · ' + summary : rangeLabel;
-  const tools = '<button type="button" class="icon-button calendar-tools' + (summary ? ' is-filtered' : '') +
-    '" data-action="calendar-tools" aria-label="Calendar tools" title="Calendar tools" aria-haspopup="dialog"' +
+  const settings = '<button type="button" class="icon-button calendar-settings' + (summary ? ' is-filtered' : '') +
+    '" data-action="calendar-settings" aria-label="Calendar settings" title="Calendar settings" aria-haspopup="dialog"' +
     (summary ? ' aria-describedby="page-description"' : '') + '>' + icon('sliders') + '</button>';
   return (
-    header('Calendar', description, canEdit(s) ? 'add' : '', tools) +
+    header('Calendar', description, canEdit(s) ? 'add' : '', settings) +
     filters(s, u) +
     controls(u, 'calendar') +
     '<div class="visual-planner">' +

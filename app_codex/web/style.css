@@ -347,13 +347,13 @@ select {
   align-items: center;
   gap: 12px;
 }
-.page-head:has(.calendar-tools) {
+.page-head:has(.calendar-settings) {
   flex-wrap: wrap;
 }
-.page-head:has(.calendar-tools) .title-stack {
+.page-head:has(.calendar-settings) .title-stack {
   flex: 1 1 min-content;
 }
-.calendar-tools {
+.calendar-settings {
   flex: 0 0 48px;
   width: 48px;
   height: 48px;
@@ -362,7 +362,7 @@ select {
   color: var(--ink);
   background: var(--surface);
 }
-.calendar-tools.is-filtered {
+.calendar-settings.is-filtered {
   border-color: var(--accent);
   color: var(--accent-ink);
   background: var(--accent-soft);
@@ -1407,7 +1407,7 @@ body:has(dialog[open]) {
   .page-head {
     align-items: flex-end;
   }
-  .page-head .calendar-tools {
+  .page-head .calendar-settings {
     align-self: flex-start;
   }
   .title-stack h1 {

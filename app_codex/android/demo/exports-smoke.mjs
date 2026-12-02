@@ -66,7 +66,7 @@ try {
   const screenshot = stem + '-agenda.png';
   await device.push(await page.screenshot(), '/sdcard/Download/' + screenshot);
   await shell('am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/' + screenshot);
-  await page.getByRole('button', { name: 'Calendar tools', exact: true }).click();
+  await page.getByRole('button', { name: 'Add to the schedule', exact: true }).click();
   await sheet.getByRole('button', { name: 'Import an image', exact: true }).click();
   await sheet.getByLabel('Photos or screenshots').click();
   await nativeControl(node => node.includes(screenshot));
@@ -93,7 +93,7 @@ try {
   await sheet.getByRole('button', { name: 'Add event' }).click();
   await expect(sheet.getByRole('heading', { name: 'Class museum visit' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
-  await page.getByRole('button', { name: 'Calendar tools', exact: true }).click();
+  await page.getByRole('button', { name: 'Add to the schedule', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Possible events', exact: true }).click();
   await page.getByRole('button', { name: 'Export selected (.ics)' }).click();
   const possible = (await acceptSave('ics', stem + '-possible')).toString();

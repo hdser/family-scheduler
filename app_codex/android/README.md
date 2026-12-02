@@ -4,7 +4,9 @@ The Play package opens the scheduler’s HTTPS site in a Trusted Web Activity, h
 
 ## Open the offline demo on your phone
 
-On Android 8 or newer, tap the downloaded APK in **Downloads**, choose **Install** or **Update**, then open **Family Team Sheet Demo**. Today opens to Alva’s Autumn Cup. Tap **+** and describe an event in your own words. Tap **Fill in details**, review the suggested fields, then tap **Add event** for a one-off or **Save series** for a weekly activity. A weekly review shows the person, times, date range and final occurrence. **Enter details** and **Import an image** are available on the same screen. The offline demo can save the image itself on the selected calendar date. Tap **Add event** to keep it on this phone. The **Calendar tools** icon beside the Calendar heading also gives access to these actions, category filters and **Possible events**. Family profiles, club symbols and attendance edits stay on the phone. [Download family-team-sheet-demo.apk](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.5/family-team-sheet-demo.apk)
+On Android 8 or newer, open the APK from **Downloads**, tap **Install** or **Update**, then open **Family Team Sheet Demo**. Today opens to Alva’s Autumn Cup. Family profiles, club symbols and attendance edits stay on this phone. [Download family-team-sheet-demo.apk](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.6/family-team-sheet-demo.apk)
+
+Tap **+** to describe an event. Choose **Fill in details**, review it, then tap **Add event** or **Save series**. The same menu offers **Enter details**, **Import an image** and **Possible events**. The sliders beside **Calendar** open the category filters and **Calendar subscriptions**. To remove an event, open its details.
 
 The `demo` module bundles the fictional web interface inside the APK. Build it from `app_codex` with `npm run android:demo`. To test shared households or the home-screen widget, use the connected package below.
 

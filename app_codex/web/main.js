@@ -161,8 +161,8 @@ function dismiss() {
   sheetVersion = '';
   if (sheet.open) sheet.close();
   if (focusReturn?.isConnected) focusReturn.focus({ preventScroll: true });
-  else if (focusReturn?.dataset.action === 'calendar-tools')
-    app.querySelector('[data-action="calendar-tools"]')?.focus({ preventScroll: true });
+  else if (focusReturn?.dataset.action === 'calendar-settings')
+    app.querySelector('[data-action="calendar-settings"]')?.focus({ preventScroll: true });
 }
 function close(clear = true) {
   const depth = pageDepth();

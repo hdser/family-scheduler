@@ -99,7 +99,7 @@ test('a connected household can keep a screenshot offline and review its import 
   await newHousehold(page, 'Screenshot family ' + run.slice(0, 6));
   const sheet = dialog(page);
   await page.locator('.bottom-nav [data-id="calendar"]').click();
-  await button(page, 'Calendar tools').click();
+  await button(page, 'Add to the schedule').click();
   await button(sheet, 'Import an image').click();
   await expect(sheet.getByLabel('Content', { exact: true })).toHaveCount(0);
   const notice = 'Fixture: Winter Cup, 2026-12-17 at 09:00 at North Arena.';

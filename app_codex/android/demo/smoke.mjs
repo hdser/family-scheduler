@@ -104,12 +104,21 @@ try {
   await page.locator('.bottom-nav [data-id="calendar"]').click();
   await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Day', exact: true }).click();
+  const settingsButton = page.getByRole('button', { name: 'Calendar settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Calendar settings', exact: true });
+  await settingsButton.click();
+  await expect(settings.getByRole('button', { name: /possible events|describe an event|import an image|enter details|remove|delete/i })).toHaveCount(0);
+  await settings.getByRole('button', { name: 'Calendar subscriptions', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Calendar subscriptions' })).toBeVisible();
+  await shell('input keyevent KEYCODE_BACK');
+  await expect(settings).toBeVisible();
+  await shell('input keyevent KEYCODE_BACK');
+  await expect(settings).toBeHidden();
   async function chooseCategories(...names) {
-    await page.getByRole('button', { name: 'Calendar tools', exact: true }).click();
-    const sheet = page.getByRole('dialog');
-    const categories = sheet.getByRole('group', { name: 'Calendar categories' });
+    await settingsButton.click();
+    const categories = settings.getByRole('group', { name: 'Calendar categories' });
     for (const name of names) await categories.getByRole('button', { name, exact: true }).click();
-    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
   }
   await chooseCategories('All');
   const day = page.locator('.time-planner[data-period=day]');
@@ -122,11 +131,10 @@ try {
   if (imageDir) {
     await page.evaluate(() => window.scrollTo(0, 0));
     await capture(page, join(imageDir, 'calendar.png'));
-    await page.getByRole('button', { name: 'Calendar tools', exact: true }).click();
-    const sheet = page.getByRole('dialog');
-    await expect(sheet.getByRole('group', { name: 'Calendar categories' })).toBeVisible();
-    await capture(page, join(imageDir, 'calendar-tools.png'));
-    await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+    await settingsButton.click();
+    await expect(settings.getByRole('group', { name: 'Calendar categories' })).toBeVisible();
+    await capture(page, join(imageDir, 'calendar-settings.png'));
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
     await day.evaluate((grid) => grid.scrollIntoView({ block: 'start' }));
     await capture(page, join(imageDir, 'calendar-day-offline-apk.png'));
   }
@@ -162,6 +170,8 @@ try {
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Add to the schedule' }).click();
   const sheet = page.getByRole('dialog');
+  for (const name of ['Enter details', 'Import an image', 'Possible events'])
+    await expect(sheet.getByRole('button', { name, exact: true })).toBeVisible();
   await sheet.getByLabel('What’s happening?').fill('Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik');
   if (imageDir) {
     await sheet.getByLabel('What’s happening?').blur();

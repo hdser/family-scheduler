@@ -70,6 +70,7 @@ function describeEvent(m) {
     '</form><div class="description-options">' +
       btn('Import an image', 'import', { cls: 'text-button', glyph: 'upload' }) +
       btn('Enter details', 'calendar-entry', { cls: 'text-button', glyph: 'edit' }) +
+      btn('Possible events', 'fixtures', { cls: 'text-button', glyph: 'calendar' }) +
     '</div>',
   ];
 }
@@ -1265,11 +1266,12 @@ export function feedTeamOptions(s, club) {
   return options([['', 'All teams'], ...[...teams].sort().map((team) => [team, team])], '');
 }
 function feeds(s) {
+  const exportPossible = rowButton('Export possible events', '', 'fixtures', '', 'calendar');
   if (s.mode === 'demo')
     return [
       'Calendar subscriptions',
       '<p>Calendar subscriptions are available in a connected household. You can export possible events from this demo.</p>' +
-        rowButton('Export possible events', 'Choose dates for your calendar.', 'fixtures', '', 'calendar'),
+        exportPossible,
     ];
   const cfg = s.settings || {};
   const clubs = new Map(s.clubs.map((club) => [club.id, club.name || club.id]));
@@ -1329,7 +1331,7 @@ function feeds(s) {
       submit('Create private link') +
       '</form>',
   );
-  return ['Calendar subscriptions', b];
+  return ['Calendar subscriptions', b + exportPossible];
 }
 function devices(s) {
   const cfg = s.settings || {},
@@ -1540,22 +1542,18 @@ export function modalContent(s, u, m) {
               '</div>',
           ),
       ];
-    case 'calendar-tools': {
+    case 'calendar-settings': {
       const scopes = u.calendarScopes || [];
       const choices = Object.entries({ all: 'All', ...calendarCategories }).map(([id, name]) =>
         '<button type="button" data-action="calendar-scope" data-id="' + id + '" aria-pressed="' +
         (id === 'all' ? scopes.length === 0 : scopes.includes(id)) + '"><span>' + H(name) + '</span></button>',
       ).join('');
       return [
-        'Calendar tools',
-        rowButton('Possible events', '', 'fixtures') +
-          section(
-            'Show on calendar',
-            '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' + choices + '</div>',
-          ) +
-          (canEdit(s) ? section('Add to calendar',
-            rowButton('Describe an event', '', 'add', '', 'edit') +
-            rowButton('Import an image', '', 'import', '', 'upload')) : ''),
+        'Calendar settings',
+        section(
+          'Show on calendar',
+          '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' + choices + '</div>',
+        ) + rowButton('Calendar subscriptions', '', 'feeds'),
       ];
     }
     case 'holidays':
