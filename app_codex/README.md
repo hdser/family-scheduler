@@ -4,7 +4,7 @@ A private shared household agenda with an Android home-screen widget. The same i
 
 ## Try the app
 
-On Android 8 or later, download the APK, tap **Install** or **Update**, then open **Family Team Sheet Demo**. The demo opens offline with the fictional Autumn Cup schedule and saves edits on that phone. Android may ask you to allow the browser or file manager to install the APK. To build the demo locally, run `npm run android:demo` and look in `build/artifacts/`. [Download the Android phone demo](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.2.0/family-team-sheet-demo.apk)
+On Android 8 or later, download the APK, tap **Install** or **Update**, then open **Family Team Sheet Demo**. The demo opens offline with the fictional Autumn Cup schedule and saves edits on that phone. Android may ask you to allow the browser or file manager to install the APK. To build the demo locally, run `npm run android:demo` and look in `build/artifacts/`. [Download the Android phone demo](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.0/family-team-sheet-demo.apk)
 
 - **Add a family member.** Open **Add → Family member → Add family member**. Choose Child or Adult and a color. To give someone access on a second phone, a connected household owner opens **Settings → Family members → Invite an adult** and shares the invitation link.
 - **Manage club symbols.** Open **Settings → Club directory**. Add a club or choose an existing one to upload a crest or pick one from the symbol library. Owners can import the original board’s `logos.json`. Search by name or sport, save a single image, or use **Export all icons (.zip)** for every image and its manifest. **Export logos.json** creates a pack that another phone can import. In a connected household, assigned crests sync with the club. The complete imported library stays on the importing device. The demo includes six fictional symbols.
@@ -13,7 +13,7 @@ On Android 8 or later, download the APK, tap **Install** or **Update**, then ope
 
 On this Mac, double-click **Open Family Team Sheet.command** in Finder. It opens Today in your browser and starts the preview if needed. If it starts a server, keep its Terminal window open while you use the app. Double-click the launcher again after a restart.
 
-Open [Day](http://127.0.0.1:4173/?calendar=day) for person lanes on an hourly timeline or [Week](http://127.0.0.1:4173/?calendar=week) for seven aligned days. Tap a date heading to expand that day, or tap an activity to open its details. **Include school and work** overlays school hours and booked shifts.
+The **+** button sits in the lower-right corner on phones. In **Calendar**, tap **Sports** to see sports alone. Tap **Work** as well to see both, then tap **Sports** again to leave only work. **All** brings the household calendar back. Your selection carries across Day, Week and Month. Tap a time slot to see its details or use **Calendar tools** to manage timetables. [Day preview](http://127.0.0.1:4173/?calendar=day) · [Week preview](http://127.0.0.1:4173/?calendar=week)
 
 From this directory, use Node 22 and npm.
 
@@ -96,7 +96,7 @@ The Android project produces an APK and a Play App Bundle. The widget and app li
 
 ## Architecture and data
 
-- **web/** contains Today, Calendar, School & work, To-dos, import review, sign-in and household settings. The service worker caches versioned public assets. On a trusted device, the web adapter stores a household-scoped agenda and pending edits in IndexedDB. A rejected edit remains available for resolution. The browser never receives an AI key or the mail relay secret.
+- **web/** contains Today, the shared calendar for sports, work, school and other activities, To-dos, import review, sign-in and household settings. The service worker caches versioned public assets. On a trusted device, the web adapter stores a household-scoped agenda and pending edits in IndexedDB. A rejected edit remains available for resolution. The browser never receives an AI key or the mail relay secret.
 - **shared/** expands dated events, routine preferences and one-date exceptions in household wall time, derives practical meeting times, and generates reminder instants and stable calendar entries. Daylight-saving transitions and exclusive all-day end dates have regression fixtures.
 - **functions/** implements the authenticated HTTP API, Firestore import processing and reminder planning and dispatch. All public client writes pass through role and field checks. Original model input is temporary. The database holds proposed and accepted changes, per-household monthly usage, and event-source metadata.
 - **email-worker/** receives the actual mail envelope at Cloudflare, parses MIME, and signs the relay to the backend. Matching trusted authenticated sources can update the schedule automatically. Other imports go to review. A household adult sees their own provider verification instructions under Forwarded email.

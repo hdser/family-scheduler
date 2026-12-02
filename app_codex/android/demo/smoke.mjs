@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 const pkg = 'app.family.teamsheet.demo';
 const apk = fileURLToPath(new URL('../../build/artifacts/family-team-sheet-demo.apk', import.meta.url));
 const serial = process.env.ANDROID_SERIAL;
+const previousApk = process.env.ANDROID_PREVIOUS_DEMO_APK;
 if (!serial?.startsWith('emulator-')) throw Error('Set ANDROID_SERIAL to a running test emulator.');
 const devices = await android.devices({ omitDriverInstall: true });
 const device = devices.find((candidate) => candidate.serial() === serial);
@@ -23,6 +24,35 @@ const start = async () => {
   await expect(page.locator('.sync-banner[role=alert]')).toHaveCount(0);
   return page;
 };
+const forceStop = async () => {
+  await shell('am force-stop ' + pkg);
+  await expect.poll(() => device.webViews().some((view) => view.pkg() === pkg)).toBe(false);
+};
+
+async function changeVenue(page, venue) {
+  const dialog = page.getByRole('dialog');
+  await dialog.locator('[data-action=edit][data-value=events]').click();
+  const place = dialog.getByLabel('Place', { exact: true });
+  const before = await place.inputValue();
+  await place.fill(venue);
+  await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
+  await expect(dialog).toContainText(venue);
+  return before;
+}
+
+async function prepareUpgrade() {
+  await device.installApk(resolve(previousApk));
+  await forceStop();
+  const page = await start();
+  await page.locator('[data-action=person][data-id=alva]').click();
+  await page.locator('.hero').getByRole('button', { name: 'Details', exact: true }).click();
+  const maybe = page.getByRole('button', { name: 'Maybe', exact: true });
+  await maybe.click();
+  await expect(maybe).toHaveAttribute('aria-pressed', 'true');
+  const originalVenue = await changeVenue(page, 'East gate on the test phone');
+  await forceStop();
+  return originalVenue;
+}
 
 async function capture(page, path) {
   await mkdir(dirname(path), { recursive: true });
@@ -41,10 +71,31 @@ try {
   if (priorNightMode) await shell('cmd uimode night no');
   await shell('cmd connectivity airplane-mode enable');
   if (await shell('settings get global airplane_mode_on') !== '1') throw Error('Airplane mode was not enabled.');
+  const previousVenue = previousApk ? await prepareUpgrade() : null;
   await device.installApk(apk);
-  await shell('am force-stop ' + pkg);
+  await forceStop();
   let page = await start();
+  if (previousApk) {
+    await expect(page.locator('[data-action=person][data-id=alva]')).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.hero')).toContainText('East gate on the test phone');
+    await page.locator('.hero').getByRole('button', { name: 'Details', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Maybe', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await changeVenue(page, previousVenue);
+    if (await page.getByRole('dialog').isVisible()) await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.locator('.bottom-nav [data-id="today"]').click();
+    await page.locator('[data-action=person][data-id=all]').click();
+    console.log('An in-place Android update retained the selected person, offline venue change and attendance.');
+  }
   await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(247, 248, 250)');
+  await expect(page.locator('.bottom-nav [data-action=nav]')).toHaveCount(3);
+  const [add, navigation] = await Promise.all([
+    page.locator('#content .add-main').boundingBox(),
+    page.locator('.bottom-nav').boundingBox(),
+  ]);
+  expect(add.width).toBeGreaterThanOrEqual(48);
+  expect(add.height).toBeGreaterThanOrEqual(48);
+  expect(add.y + add.height).toBeLessThanOrEqual(navigation.y);
+  await expect(page.locator('.hero-states [data-event-state=clash]')).toContainText('Clash');
   if (process.argv[2]) {
     const path = resolve(process.argv[2]);
     await capture(page, path);
@@ -52,8 +103,8 @@ try {
   await page.locator('.bottom-nav [data-id="calendar"]').click();
   await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Day', exact: true }).click();
-  const layers = page.getByRole('checkbox', { name: 'Include school and work' });
-  await layers.uncheck();
+  const scope = (name) => page.locator('[data-action=calendar-scope][data-id="' + name + '"]');
+  await scope('all').click();
   const day = page.locator('.time-planner[data-period=day]');
   const saturday = '[data-date="2026-10-17"]';
   const cup = day.locator('.planner-day-column' + saturday + ' .planner-block[data-id="ev-20261017-northside-cup"]');
@@ -70,16 +121,18 @@ try {
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(week.locator('.planner-day-column')).toHaveCount(7);
+  await expect(week.locator('.planner-state-key')).toContainText('Clash');
   await expect(week.locator('[data-action=planner-day][data-id="2026-10-12"]')).toBeVisible();
-  await expect(week.locator('.school-band, .work-band')).toHaveCount(0);
   if (imageDir) {
     await week.evaluate((grid) => window.scrollTo(0, grid.getBoundingClientRect().top + scrollY - 54));
     await capture(page, join(imageDir, 'calendar-week-offline-apk.png'));
   }
-  await layers.check();
-  await expect(week.locator('.school-band').first()).toBeAttached();
-  await expect(week.locator('.work-band').first()).toBeAttached();
-  await layers.uncheck();
+  await scope('school').click();
+  await expect(week.locator('.planner-block.kind-school').first()).toBeAttached();
+  await scope('all').click();
+  await scope('work').click();
+  await expect(week.locator('.planner-block.kind-work').first()).toBeAttached();
+  await scope('all').click();
   await week.locator('[data-action=planner-day][data-id="2026-10-17"]').click();
   await expect(cup).toBeVisible();
   await page.locator('.bottom-nav [data-id="today"]').click();
@@ -89,20 +142,18 @@ try {
   const chosen = page.getByRole('button', { name: answer, exact: true });
   await chosen.click();
   await expect(chosen, 'The edit is acknowledged on the first launch').toHaveAttribute('aria-pressed', 'true');
-  await shell('am force-stop ' + pkg);
-  await expect.poll(() => device.webViews().some((view) => view.pkg() === pkg)).toBe(false);
+  await forceStop();
   page = await start();
   await page.locator('.hero').getByRole('button', { name: 'Details', exact: true }).click();
   await expect(page.getByRole('button', { name: answer, exact: true }), 'Acknowledged attendance survives process restart').toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   if (priorNightMode) {
-    await shell('am force-stop ' + pkg);
-    await expect.poll(() => device.webViews().some((view) => view.pkg() === pkg)).toBe(false);
+    await forceStop();
     await shell('cmd uimode night yes');
     page = await start();
     await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(14, 17, 23)');
   }
-  console.log('Offline launch, durable RSVP, Day/Week slots and interactions, optional layers and system themes passed on ' + serial + '.');
+  console.log('Offline launch, durable RSVP, Day/Week slots, calendar categories and system themes passed on ' + serial + '.');
 } finally {
   if (priorNightMode) await shell('cmd uimode night ' + priorNightMode);
   if (airplane !== '1') await shell('cmd connectivity airplane-mode disable');

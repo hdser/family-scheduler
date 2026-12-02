@@ -151,6 +151,7 @@ export function agenda(data, from, to, person = 'all') {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return [];
   const events = data.events || [];
   const result = datedEvents(events, from, to, person);
+  const shiftsByDate = new Map();
   const marks = events.filter((r) => !r.hidden && (r.cancelsRoutine || r.overrideRoutine));
   for (let date = from; date <= to; date = addDays(date, 1)) {
     const weekday = new Date(date + 'T12:00Z').getUTCDay() || 7;
@@ -195,27 +196,32 @@ export function agenda(data, from, to, person = 'all') {
           ),
         );
     }
+    const shifts = [];
     for (const slot of data.timetable || []) {
-      if (!slot.start || !fallsOn(slot, date, weekday) || !applies(slot, person)) continue;
+      const visible = applies(slot, person);
+      if (!slot.start || !fallsOn(slot, date, weekday) || (!visible && slot.kind !== 'work')) continue;
       if (
         slot.kind === 'school' &&
         !slot.date &&
         breaks.some((b) => !(b.who || b.personIds)?.length || (b.who || b.personIds).includes(slot.person))
       )
         continue;
-      result.push(scheduledSlot(slot, 'timetable', date, person));
+      const row = scheduledSlot(slot, 'timetable', date, person);
+      if (visible) result.push(row);
+      if (row.eligible && row.kind === 'work') shifts.push(row);
     }
+    if (shifts.length) shiftsByDate.set(date, shifts);
   }
   const byDate = new Map();
   for (const row of result) {
     if (!byDate.has(row.date)) byDate.set(row.date, []);
     byDate.get(row.date).push(row);
   }
-  for (const rows of byDate.values()) {
+  for (const [date, rows] of byDate) {
     const commitments = rows.filter(
       (r) => r.eligible && !r.allDay && ['routine', 'events'].includes(r.collection),
     );
-    const shifts = rows.filter((r) => r.eligible && r.collection === 'timetable' && r.kind === 'work');
+    const shifts = shiftsByDate.get(date) || [];
     for (const row of commitments) {
       row.clashes = commitments
         .filter(

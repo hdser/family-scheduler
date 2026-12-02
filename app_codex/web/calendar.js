@@ -1,3 +1,4 @@
+import { compactState, stateChips } from './event-states.js';
 import { clubBadge } from './club-symbols.js';
 import { H, dateLabel, shortDate, displayTime, atLocal, hm, ids, itemKey, personName, who } from './ui.js';
 
@@ -27,7 +28,7 @@ function rangeOnDate(row) {
 function percent(number) {
   return (number * 100).toFixed(4) + '%';
 }
-function personColor(s, id) {
+export function personColor(s, id) {
   const i = s.people.findIndex((p) => p.id === id);
   if (i < 0) return 'var(--family-color)';
   const color = s.people[i].color || s.people[i].colour;
@@ -43,16 +44,28 @@ function laneName(s, id) {
 function related(a, b) {
   return a.start < b.end && a.end > b.start;
 }
-function lanesFor(s, person, days, slots) {
+export const calendarCategories = { sports: 'Sports', work: 'Work', school: 'School', other: 'Other' };
+const sportsKinds = new Set(['match', 'training', 'tournament', 'team', 'meet', 'camp', 'fan', 'game', 'practice']);
+
+export function calendarCategory(row, clubs) {
+  const sport = String(clubs.get(row.club)?.sport || '').trim().toLowerCase();
+  if (row.kind === 'work') return 'work';
+  if (row.collection === 'breaks' || row.kind === 'school' || sport === 'school' || row.club === 'school')
+    return 'school';
+  if (row.collection === 'routine' || sportsKinds.has(row.kind)) return 'sports';
+  if (sport && !['other', 'family', 'work', 'none'].includes(sport)) return 'sports';
+  return 'other';
+}
+function lanesFor(s, person, days) {
   if (person !== 'all') return [person];
   const visible = new Set(
     days
-      .flatMap((day) => [...day.items, ...day.school])
+      .flatMap((day) => day.items)
       .map((x) => personLane(x.row))
       .filter((x) => x !== familyLane),
   );
   const people = s.people
-    .filter((p) => visible.has(p.id) || (!slots && ['kid', 'child'].includes(p.kind)))
+    .filter((p) => visible.has(p.id))
     .map((p) => p.id);
   for (const id of visible) if (!people.includes(id)) people.push(id);
   const sharedOverlaps = days.some((day) =>
@@ -90,33 +103,20 @@ function positions(items) {
   finish();
   return result;
 }
-function dayItems(date, rows, slots) {
-  const day = { date, items: [], school: [], work: [], allDay: [] };
-  const schoolByPerson = new Map();
+function dayItems(date, rows, workContext) {
+  const day = { date, items: [], work: [], allDay: [] };
   for (const row of rows.filter((r) => r.date === date)) {
     if (row.allDay) {
       day.allDay.push(row);
       continue;
     }
-    const item = rangeOnDate(row);
-    if (!slots && row.collection === 'timetable' && row.kind === 'work') {
-      day.work.push(item);
-      continue;
-    }
-    if (!slots && row.collection === 'timetable' && row.kind === 'school') {
-      const key = personLane(row),
-        old = schoolByPerson.get(key);
-      if (old) {
-        old.start = Math.min(old.start, item.start);
-        old.end = Math.max(old.end, item.end);
-      } else schoolByPerson.set(key, item);
-    } else day.items.push(item);
+    day.items.push(rangeOnDate(row));
   }
-  day.school = [...schoolByPerson.values()];
+  day.work = workContext.filter((row) => row.date === date).map(rangeOnDate);
   return day;
 }
 function hoursFor(days, period, today, now) {
-  const shown = days.flatMap((day) => [...day.items, ...day.school, ...day.work]);
+  const shown = days.flatMap((day) => [...day.items, ...day.work]);
   const starts = shown.map((x) => x.start),
     ends = shown.map((x) => x.end);
   if (period === 'week' || !shown.length) {
@@ -153,7 +153,7 @@ function eventAction(row) {
     '"'
   );
 }
-function eventTitle(s, row, status) {
+function eventTitle(s, row, states) {
   const began = row.occurrenceDate || row.date;
   const start = (began !== row.date ? shortDate(began) + ' ' : '') + displayTime(row.start);
   const endDate = row.end.slice(0, 10);
@@ -172,18 +172,16 @@ function eventTitle(s, row, status) {
     shortDate(row.date),
     timing,
     row.place,
-    status,
-    row.clashes?.length ? 'Clash' : '',
-    row.workOverlap?.length ? 'Work overlap' : '',
+    ...states.map((value) => value.text),
   ]
     .filter(Boolean)
     .join(' · ');
 }
 function block(s, item, range, status, position, compact, laneIndex, laneCount) {
   const r = item.row,
-    label = status(r),
+    states = status(r),
     key = personLane(r);
-  const long = eventTitle(s, r, label),
+  const long = eventTitle(s, r, states),
     time = clockAt(item.start) + '–' + clockAt(item.end);
   const col = (laneIndex + position.column / position.total) / laneCount,
     w = 1 / (laneCount * position.total);
@@ -191,10 +189,10 @@ function block(s, item, range, status, position, compact, laneIndex, laneCount) 
     'planner-block',
     r.collection,
     'kind-' + String(r.kind || '').replace(/[^a-z-]/g, ''),
-    r.status === 'tentative' ? 'tentative' : '',
+    ['possible', 'tentative'].includes(r.status) ? 'tentative' : '',
     r.optional ? 'optional' : '',
     r.eligible === false ? 'uncommitted' : '',
-    r.status === 'cancelled' || r.status === 'skipped' || label === 'Not going' ? 'inactive' : '',
+    states.some((v) => ['cancelled', 'skipped', 'not-going'].includes(v.key)) ? 'inactive' : '',
     r.clashes?.length ? 'has-clash' : '',
     item.end - item.start < 46 ? 'short-block' : '',
   ]
@@ -233,17 +231,20 @@ function block(s, item, range, status, position, compact, laneIndex, laneCount) 
     H(long) +
     '" aria-label="' +
     H(long) +
-    '"><strong class="block-title">' +
+    '"><span class="block-heading">' +
+    compactState(states) +
+    '<strong class="block-title">' +
     clubBadge(s, r.club, 'grid-crest') +
     H(r.title) +
     '</strong><strong class="block-initials" aria-hidden="true">' +
     H(initials) +
-    '</strong><span class="block-time">' +
+    '</strong></span>' +
+    stateChips(states, 'grid-states') +
+    '<span class="block-time">' +
     H((meet ? 'Meet ' : '') + time) +
     '</span>' +
     (meet ? '<span class="block-actual">Starts ' + H(displayTime(r.start)) + '</span>' : '') +
     (r.place ? '<span class="block-place">' + H(r.place) + '</span>' : '') +
-    (label ? '<span class="block-status">' + H(label) + '</span>' : '') +
     '</button>'
   );
 }
@@ -259,7 +260,8 @@ function allDayRow(s, days, status) {
           '">' +
           day.allDay
             .map((r) => {
-              const title = eventTitle(s, r, status(r));
+              const states = status(r),
+                title = eventTitle(s, r, states);
               return (
                 '<button type="button" class="all-day-block' +
                 (r.eligible === false ? ' uncommitted' : '') +
@@ -271,9 +273,12 @@ function allDayRow(s, days, status) {
                 H(title) +
                 '" title="' +
                 H(title) +
-                '">' +
+                '"><span class="all-day-title">' +
+                compactState(states) +
                 clubBadge(s, r.club, 'grid-crest') +
                 H(r.title) +
+                '</span>' +
+                stateChips(states, 'grid-states') +
                 '</button>'
               );
             })
@@ -300,28 +305,6 @@ function dayColumn({ s, day, lanes, range, today, now, status }) {
   let out = '';
   const laneFor = (item) => (lanes.length === 1 ? 0 : lanes.indexOf(personLane(item.row)));
   const workIds = [...new Set(day.work.flatMap((x) => ids(x.row)))];
-  for (const x of day.school) {
-    const idx = laneFor(x),
-      name = who(s, x.row),
-      time = clockAt(x.start) + '–' + clockAt(x.end),
-      legend = H(name + ' · School ' + time);
-    const left = idx < 0 ? 0 : idx / lanes.length,
-      width = idx < 0 ? 1 : 1 / lanes.length;
-    out +=
-      '<div class="school-band" role="img" style="' +
-      topAndHeight(x, range) +
-      ';left:' +
-      percent(left) +
-      ';width:' +
-      percent(width) +
-      '" aria-label="' +
-      legend +
-      '" title="' +
-      legend +
-      '"><span>School ' +
-      H(time) +
-      '</span></div>';
-  }
   for (const x of day.work) {
     const name = who(s, x.row),
       time = clockAt(x.start) + '–' + clockAt(x.end),
@@ -381,12 +364,12 @@ function dayColumn({ s, day, lanes, range, today, now, status }) {
     '</div>'
   );
 }
-export function timePlanner({ s, u, dates, rows, slots, status }) {
+export function timePlanner({ s, u, dates, rows, workContext = [], status }) {
   const local = atLocal(s.now, s.household.timezone),
     today = local.slice(0, 10),
     now = minute(local);
-  const days = dates.map((d) => dayItems(d, rows, slots)),
-    lanes = lanesFor(s, u.person, days, slots);
+  const days = dates.map((d) => dayItems(d, rows, workContext)),
+    lanes = lanesFor(s, u.person, days);
   const range = hoursFor(days, u.period, today, now),
     week = u.period === 'week';
   const headers = days
@@ -426,9 +409,12 @@ export function timePlanner({ s, u, dates, rows, slots, status }) {
   const laneBars = days.map(() => '<div class="lane-captions">' + people + '</div>').join('');
   const hcols = days.map((day) => dayColumn({ s, day, lanes, range, today, now, status })).join('');
   const title = week ? 'Week time grid' : 'Day time grid';
-  const schoolKey = days.some((day) => day.school.length)
-    ? '<span class="school-key">School hours</span>'
-    : '';
+  const statesInView = new Map();
+  for (const day of days) {
+    const visible = [...day.allDay, ...day.items.map((item) => item.row)];
+    for (const row of visible) for (const value of status(row)) statesInView.set(value.key, value);
+  }
+  const stateKey = stateChips([...statesInView.values()], 'planner-state-key', true);
   const workKeys = days
     .flatMap((d) => d.work)
     .filter((x, i, items) => items.findIndex((o) => personLane(o.row) === personLane(x.row)) === i)
@@ -454,7 +440,9 @@ export function timePlanner({ s, u, dates, rows, slots, status }) {
     lanes.length +
     ';--hours:' +
     (range.hi - range.lo) +
-    '"><div class="planner-scroll" tabindex="0" role="region" aria-label="' +
+    '">' +
+    stateKey +
+    '<div class="planner-scroll" tabindex="0" role="region" aria-label="' +
     title +
     '"><div class="planner-inner"><div class="planner-line planner-dates"><span class="ruler-cell">' +
     (week ? 'Week' : 'Day') +
@@ -468,7 +456,7 @@ export function timePlanner({ s, u, dates, rows, slots, status }) {
     hourRuler(range) +
     hcols +
     '</div></div></div>' +
-    (schoolKey || workKeys ? '<div class="planner-key">' + schoolKey + workKeys + '</div>' : '') +
+    (workKeys ? '<div class="planner-key">' + workKeys + '</div>' : '') +
     '</section>'
   );
 }

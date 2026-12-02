@@ -2,6 +2,7 @@ import { loadSymbols, symbolResults, saveSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
 import { addDays, possibleMatch } from '../shared/schedule.js';
 import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
+import { calendarCategories } from './calendar.js';
 import { modalContent, submitFlow, editData, itemFor, feedTeamOptions } from './flows.js';
 import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
@@ -10,7 +11,10 @@ import { H, icon, mark, btn, canEdit, personName, shortDate } from './ui.js';
 const app = document.querySelector('#app'),
   sheet = document.querySelector('#sheet'),
   notice = document.querySelector('#notice');
-const ui = { view: 'today', person: 'all', date: null, period: 'day', todoView: 'open', layers: false, routines: true };
+const ui = {
+  view: 'today', person: 'all', date: null, period: 'day', todoView: 'open',
+  calendarScopes: [], includeSchool: true, routines: true,
+};
 const calendarPeriods = ['day', 'week', 'month'];
 const stack = [];
 const sessionKey = crypto.randomUUID(),
@@ -73,7 +77,10 @@ function remember() {
   try {
     localStorage.setItem(
       'ts-ui:' + s.household.id,
-      JSON.stringify({ person: ui.person, layers: ui.layers, routines: ui.routines, period: ui.period }),
+      JSON.stringify({
+        person: ui.person, calendarScopes: ui.calendarScopes, includeSchool: ui.includeSchool,
+        routines: ui.routines, period: ui.period,
+      }),
     );
   } catch {}
 }
@@ -287,13 +294,16 @@ function draw() {
   }
   if (s.household && s.household.id !== scope) {
     scope = s.household.id;
-    Object.assign(ui, { date: todayOf(s), person: 'all', layers: false, routines: true, period: 'day' });
+    Object.assign(ui, { date: todayOf(s), person: 'all', calendarScopes: [], includeSchool: true, routines: true, period: 'day' });
     try {
       const saved = JSON.parse(localStorage.getItem('ts-ui:' + scope) || '{}');
       Object.assign(ui, {
         ...(calendarPeriods.includes(saved.period) ? { period: saved.period } : {}),
         ...(saved.person ? { person: saved.person } : {}),
-        ...(typeof saved.layers === 'boolean' ? { layers: saved.layers } : {}),
+        calendarScopes: Array.isArray(saved.calendarScopes)
+          ? [...new Set(saved.calendarScopes.filter((key) => Object.hasOwn(calendarCategories, key)))]
+          : [],
+        includeSchool: (saved.includeSchool ?? saved.layers) !== false,
         ...(typeof saved.routines === 'boolean' ? { routines: saved.routines } : {}),
       });
     } catch {}
@@ -357,7 +367,7 @@ function draw() {
   }
   document.title =
     (s.household
-      ? { today: 'Today', calendar: 'Calendar', timetable: 'School & work', tasks: 'To-dos' }[ui.view] + ' · '
+      ? { today: 'Today', calendar: 'Calendar', tasks: 'To-dos' }[ui.view] + ' · '
       : '') + 'Family Team Sheet';
   if (stack.length && s.household) drawSheet();
   applyQuery();
@@ -397,10 +407,20 @@ async function handle(t) {
   }
   if (a === 'nav') {
     close();
-    ui.view = id;
+    ui.view = id === 'timetable' ? 'calendar' : id;
     ui.date = ui.date || todayOf(s);
     draw();
     window.scrollTo(0, 0);
+    return;
+  }
+  if (a === 'calendar-scope') {
+    if (id === 'all') ui.calendarScopes = [];
+    else if (Object.hasOwn(calendarCategories, id))
+      ui.calendarScopes = ui.calendarScopes.includes(id)
+        ? ui.calendarScopes.filter((key) => key !== id)
+        : [...ui.calendarScopes, id];
+    remember();
+    draw();
     return;
   }
   if (a === 'person') {
@@ -764,6 +784,7 @@ document.addEventListener('submit', async (e) => {
   if (button) button.disabled = true;
   try {
     await submitFlow({ store, s, u: ui, m: stack.at(-1) || {}, open, back, close, notify }, form);
+    if (form.dataset.form === 'edit') remember();
     draw();
   } catch (err) {
     fail(err);
@@ -825,7 +846,7 @@ document.addEventListener('change', (e) => {
       tar = el.form.querySelector('[data-target-for="' + n + '"]');
     if (tar) tar.hidden = el.value !== 'update';
   }
-  if (['layers', 'routines'].includes(el.dataset.action)) {
+  if (['includeSchool', 'routines'].includes(el.dataset.action)) {
     ui[el.dataset.action] = el.checked;
     remember();
     draw();

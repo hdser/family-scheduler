@@ -1,3 +1,4 @@
+import { eventStates, stateChips } from './event-states.js';
 import {
   clubBadge,
   teamBadge,
@@ -39,7 +40,8 @@ import {
   empty,
   itemKey,
 } from './ui.js';
-import { todayOf, entries, statusOf, changeLabel, verificationControls } from './screens.js';
+import { todayOf, entries, changeLabel, verificationControls } from './screens.js';
+import { calendarCategory } from './calendar.js';
 import { addDays, possibleMatch } from '../shared/schedule.js';
 import { exportFixtures, fixturePicker, personalCalendarActions } from './match-calendars.js';
 
@@ -105,8 +107,8 @@ function eventDetail(s, id, date) {
     '<div class="toolbar">' +
     clubBadge(s, r.club, 'large-crest') +
     chips(s, r) +
-    (statusOf(r) ? '<span class="state-label">' + H(statusOf(r)) + '</span>' : '') +
     '</div>' +
+    stateChips(eventStates(s, r), 'detail-states') +
     attrs([
       ['Date', shortDate(r.date)],
       ['Meet', displayTime(r.meet)],
@@ -196,7 +198,9 @@ function eventDetail(s, id, date) {
               ]
                 .map(
                   ([key, l]) =>
-                    '<button data-action="attend" data-id="' +
+                    '<button data-action="attend" data-attendance="' +
+                    H(key) +
+                    '" data-id="' +
                     H(r.id) +
                     '" data-person="' +
                     H(p) +
@@ -442,6 +446,11 @@ function editor(s, u, collection, id) {
       textarea('Notes', 'note', r.note);
   } else {
     const routine = collection === 'routine';
+    const onlyCategory = u.calendarScopes?.length === 1 ? u.calendarScopes[0] : '';
+    const slotKind = r.kind || (['work', 'other'].includes(onlyCategory) ? onlyCategory : 'school');
+    const defaultPerson = u.person !== 'all'
+      ? u.person
+      : s.people.find((p) => slotKind === 'work' ? ['adult', 'caregiver'].includes(p.kind) : ['kid', 'child'].includes(p.kind))?.id;
     b = field(routine ? 'Practice name' : 'Slot name', 'label', { value: r.label, required: true });
     b += routine
       ? personCheckboxes(s, assigned) + clubField(s, r.club)
@@ -450,7 +459,7 @@ function editor(s, u, collection, id) {
           'person',
           options(
             s.people.map((p) => [p.id, p.name]),
-            r.person || u.person,
+            r.person || r.personId || defaultPerson,
           ),
         ) +
         selectField(
@@ -462,7 +471,7 @@ function editor(s, u, collection, id) {
               ['work', 'Work'],
               ['other', 'Other'],
             ],
-            r.kind || 'school',
+            slotKind,
           ),
         );
     if (!routine)
@@ -486,7 +495,7 @@ function editor(s, u, collection, id) {
         'day',
         options(
           weekdays.map((n, i) => [String(i + 1), n]),
-          String(r.day || 1),
+          String(r.day || new Date(date + 'T12:00Z').getUTCDay() || 7),
         ),
       ) +
       '</div>';
@@ -1392,6 +1401,27 @@ export function modalContent(s, u, m) {
               '</div>',
           ),
       ];
+    case 'calendar-tools':
+      return [
+        'Calendar tools',
+        section(
+          'Display',
+          '<label class="check-row"><input type="checkbox" data-action="includeSchool"' +
+            (u.includeSchool !== false ? ' checked' : '') + '>Include school in All</label>' +
+            '<label class="check-row"><input type="checkbox" data-action="routines"' +
+            (u.routines !== false ? ' checked' : '') + '>Show weekly practices</label>',
+        ) +
+          section(
+            'Timetables',
+            (canEdit(s)
+              ? rowButton('Add a timetable slot', 'A lesson, shift or other entry', 'slot-add', '', 'plus') +
+                rowButton('Import a school timetable', 'Review a photo or pasted schedule', 'import', '', 'upload', 'school') +
+                rowButton('Import a work roster', 'Review dated shifts or weekly hours', 'import', '', 'upload', 'work') +
+                rowButton('Add a school holiday', 'Choose dates and people', 'break-add', '', 'plus')
+              : '') +
+              rowButton('School holidays', 'View breaks and holiday dates', 'holidays', '', 'calendar'),
+          ),
+      ];
     case 'holidays':
       return [
         'School holidays',
@@ -1523,6 +1553,22 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     } else {
       const result = await store.add(collection, fields);
       recordId = result.id;
+    }
+    if (['events', 'routine', 'timetable', 'breaks'].includes(collection)) {
+      const category = calendarCategory({ ...fields, collection }, new Map(s.clubs.map((club) => [club.id, club])));
+      if (u.calendarScopes?.length && !u.calendarScopes.includes(category))
+        u.calendarScopes = [...u.calendarScopes, category];
+      if (!u.calendarScopes?.length && category === 'school') u.includeSchool = true;
+      if (collection === 'routine') u.routines = true;
+      const targets = fields.who || fields.personIds || (fields.person ? [fields.person] : []);
+      if (u.person !== 'all' && targets.length && !targets.includes(u.person)) u.person = targets[0];
+      u.view = 'calendar';
+      if (fields.date || fields.from) u.date = fields.date || fields.from;
+      else if (fields.day) {
+        const anchor = u.date || todayOf(s);
+        const weekday = new Date(anchor + 'T12:00Z').getUTCDay() || 7;
+        u.date = addDays(anchor, (fields.day - weekday + 7) % 7);
+      }
     }
     if (collection === 'events') {
       u.date = fields.start.slice(0, 10);

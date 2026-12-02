@@ -51,7 +51,6 @@ export function mark() {
 export const navs = [
   ['today', 'Today'],
   ['calendar', 'Calendar'],
-  ['timetable', 'School & work'],
   ['tasks', 'To-dos'],
 ];
 export function btn(label, action, options = {}) {
