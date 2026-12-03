@@ -33,6 +33,7 @@ import {
   displayDateTime,
   otherZone,
   privacyLink,
+  googleSignInButton,
   personName,
   who,
   chips,
@@ -1651,7 +1652,7 @@ export function modalContent(s, u, m) {
     case 'auth':
       return [
         'Sign in',
-        '<form data-form="email-auth">' +
+        '<form data-form="email-auth">' + googleSignInButton +
           field('Email', 'email', { type: 'email', required: true }) +
           field('Password', 'password', {
             type: 'password',

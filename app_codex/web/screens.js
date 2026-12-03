@@ -16,6 +16,7 @@ import {
   heroClock,
   otherZone,
   privacyLink,
+  googleSignInButton,
   colorStyle,
   atLocal,
   who,
@@ -669,7 +670,7 @@ export function onboarding(s, link) {
         ? '<h1>Join a household.</h1><p>Sign in or create an account with the email address from your invitation.</p>'
         : '<h1>Your family’s team sheet.</h1><p>Keep practices, school days, work shifts and replies together in one shared schedule.</p>') +
       '<div class="intro-buttons">' +
-      '<button type="button" class="button google-signin" data-action="signin"><img src="/icons/google-signin.svg" width="20" height="20" alt="">Continue with Google</button>' +
+      googleSignInButton +
       btn('Continue with email', 'auth') +
       (link?.invite ? '' : btn('Explore the demo', 'demo', { cls: 'button' })) +
       '</div>';
@@ -683,7 +684,10 @@ export function onboarding(s, link) {
       invitationControls(s, link.invite);
   else
     card =
-      '<h1>Set up your household.</h1><form data-form="household"><label class="field">Household name<input name="name" required maxlength="70" placeholder="Family name"></label><label class="field">Children’s names<input name="children" placeholder="Names, separated by commas"></label><label class="field">Adults’ names<input name="adults" placeholder="Names, separated by commas"></label><label class="field">Time zone<input name="timezone" required value="' +
+      '<h1>Set up your household.</h1>' + signedInAs(s.user) +
+      '<div class="actions">' + btn('Account settings', 'account', { cls: 'text-button' }) +
+      btn('Sign out', 'signout', { cls: 'text-button' }) + '</div>' +
+      '<form data-form="household"><label class="field">Household name<input name="name" required maxlength="70" placeholder="Family name"></label><label class="field">Children’s names<input name="children" placeholder="Names, separated by commas"></label><label class="field">Adults’ names<input name="adults" placeholder="Names, separated by commas"></label><label class="field">Time zone<input name="timezone" required value="' +
       H(Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC') +
       '"></label><button class="button primary">Create household</button></form>';
   return (
@@ -699,9 +703,13 @@ export function onboarding(s, link) {
   );
 }
 
+function signedInAs(user) {
+  const identity = user.email || user.displayName;
+  return identity ? '<p>Signed in as <strong>' + H(identity) + '</strong>.</p>' : '';
+}
+
 export function invitationControls(s, token) {
-  const identity = s.user.email || s.user.displayName;
-  return (identity ? '<p>Signed in as <strong>' + H(identity) + '</strong>.</p>' : '') +
+  return signedInAs(s.user) +
     (verificationControls(s) || btn('Accept invitation', 'accept-invite', { id: token, cls: 'button primary' })) +
     btn('Use a different account', 'switch-invite-account', { cls: 'text-button' });
 }

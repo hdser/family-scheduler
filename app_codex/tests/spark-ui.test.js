@@ -58,8 +58,20 @@ test('Google and email sign-in are available from the home screen and an invitat
 
 test('a signed-in user can delete their account before creating a household', () => {
   const signedIn = { ...state, household: null, role: null };
+  const setup = onboarding(signedIn, {});
+  assert.match(setup, /parent@example\.com/);
+  assert.ok(hasAction(setup, 'account'));
+  assert.ok(hasAction(setup, 'signout'));
   assert.match(modal(signedIn, 'account'), /Delete my account/);
   assert.equal(hasAction(modal(signedIn, 'account'), 'leave-household'), false);
+});
+
+test('a parent who opened the email form can choose Google without entering credentials', () => {
+  const entry = modal({ ...state, household: null, user: null, role: null }, 'auth');
+  assert.ok(hasAction(entry, 'signin'));
+  assert.match(entry, /Continue with Google/);
+  assert.match(entry, /data-form="email-auth"/);
+  assert.match(entry, /Create account/);
 });
 
 test('account deletion confirmation names the account, and a stale session can verify with its own provider', () => {
