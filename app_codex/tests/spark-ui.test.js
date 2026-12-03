@@ -44,14 +44,33 @@ test('free-plan household screens offer working settings, calendar export and of
   assert.ok(hasAction(shell(full, ui), 'inbox'));
 });
 
-test('email sign-in and deletion requests are available before creating a household', () => {
+test('Google and email sign-in are available from the home screen and an invitation', () => {
   const signedOut = { ...state, user: null, household: null, role: null };
-  const entry = onboarding(signedOut, {});
-  assert.ok(hasAction(entry, 'auth'));
-  assert.equal(hasAction(entry, 'signin'), false);
-  const signedIn = { ...signedOut, user: state.user };
+  for (const link of [{}, { invite: 'example-invite' }]) {
+    const entry = onboarding(signedOut, link);
+    assert.ok(hasAction(entry, 'signin'));
+    assert.match(entry, /Continue with Google/);
+    assert.ok(hasAction(entry, 'auth'));
+    assert.match(entry, /Continue with email/);
+    assert.equal(hasAction(entry, 'accept-invite'), false);
+  }
+});
+
+test('a signed-in user can request account deletion before creating a household', () => {
+  const signedIn = { ...state, household: null, role: null };
   assert.match(modal(signedIn, 'account'), /Request account deletion/);
   assert.equal(hasAction(modal(signedIn, 'account'), 'leave-household'), false);
+});
+
+test('a provider collision asks for the password of the matching account during invitation sign-in', () => {
+  const signedOut = { ...state, user: null, household: null, role: null, googleLinkEmail: 'parent@example.com' };
+  const html = onboarding(signedOut, { invite: 'example-invite' });
+  assert.match(html, /parent@example\.com/);
+  assert.match(html, /data-form="connect-google"/);
+  assert.match(html, /type="password"/);
+  assert.match(html, /<input(?=[^>]+type="email")(?=[^>]+readonly)(?=[^>]+value="parent@example\.com")[^>]*>/);
+  assert.doesNotMatch(html, /Accept invitation<\/button>/);
+  assert.ok(hasAction(html, 'cancel-google-link'));
 });
 
 test('one or four shared photos remain local while the parent enters the event', async () => {

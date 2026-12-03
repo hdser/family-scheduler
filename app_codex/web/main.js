@@ -26,7 +26,8 @@ let undoAction = null;
 let s = store.state,
   scope = '',
   busy = false,
-  switchingInviteAccount = false,
+  signingInWithGoogle = false,
+  signingOut = false,
   focusReturn = null,
   timer,
   openedLink = '',
@@ -240,7 +241,7 @@ function drawSheet(force = false) {
   }
 }
 function applyQuery() {
-  if (stack.at(-1)?.name === 'auth' || pendingLink || switchingInviteAccount || openedLink === location.search || s.loading || !s.user) return;
+  if (stack.at(-1)?.name === 'auth' || pendingLink || signingOut || openedLink === location.search || s.loading || !s.user) return;
   openedLink = location.search;
   const p = new URLSearchParams(location.search),
     hid = p.get('household');
@@ -379,7 +380,7 @@ function draw() {
       ? '<main class="boot" id="content">' +
         mark() +
         '<h1>Family Team Sheet</h1><p>Opening your schedule…</p></main>'
-      : onboarding(s, { invite: params.get('invite'), switchingAccount: switchingInviteAccount });
+      : onboarding(s, { invite: params.get('invite'), switchingAccount: signingOut });
   if (s.error) m = '<div class="sync-banner" role="alert">' + H(s.error) + '</div>' + m;
   // Refreshes from another caregiver should keep the active input, focus and scroll.
   if (m !== lastMarkup) {
@@ -502,7 +503,13 @@ async function handle(t) {
     return;
   }
   if (a === 'signin') {
-    await store.signIn();
+    signingInWithGoogle = true;
+    try { await store.signIn(); }
+    finally { signingInWithGoogle = false; }
+    return;
+  }
+  if (a === 'cancel-google-link') {
+    store.cancelGoogleLink();
     return;
   }
   if (a === 'demo') {
@@ -510,23 +517,20 @@ async function handle(t) {
     close();
     return;
   }
-  if (a === 'signout') {
-    await store.signOut();
-    close();
-    return;
-  }
-  if (a === 'switch-invite-account') {
-    const invitation = location.href;
-    switchingInviteAccount = true;
+  if (a === 'signout' || a === 'switch-invite-account') {
+    const invitation = a === 'switch-invite-account' ? location.href : null;
+    signingOut = true;
     try {
       draw();
       await store.signOut();
-      dismiss();
-      historyModals.clear();
-      history.replaceState({ tsSession: sessionKey, depth: 0 }, '', invitation);
-      openedLink = '';
+      if (invitation) {
+        dismiss();
+        historyModals.clear();
+        history.replaceState({ tsSession: sessionKey, depth: 0 }, '', invitation);
+        openedLink = '';
+      } else close();
     } finally {
-      switchingInviteAccount = false;
+      signingOut = false;
       draw();
     }
     return;
@@ -973,6 +977,10 @@ sheet.addEventListener('click', (e) => {
     const r = sheet.getBoundingClientRect();
     if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
   }
+});
+// Android Back can restore a frozen page whose redirect promise is still pending.
+window.addEventListener('pageshow', event => {
+  if (event.persisted && signingInWithGoogle) location.reload();
 });
 window.addEventListener('popstate', () => {
   rememberEntryDraft();

@@ -1676,8 +1676,13 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     return;
   }
   if (type === 'email-auth') {
-    await store.signIn(v('email'), v('password'), v('mode') === 'create');
+    await store.signIn(v('email'), String(f.get('password')), v('mode') === 'create');
     close();
+    return;
+  }
+  if (type === 'connect-google') {
+    await store.connectGoogle(String(f.get('password')));
+    notify('Google is connected.');
     return;
   }
   if (type === 'edit') {

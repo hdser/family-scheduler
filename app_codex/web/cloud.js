@@ -3,6 +3,9 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  linkWithCredential,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendEmailVerification,
@@ -23,6 +26,52 @@ if (runtime.emulators) {
   connectFirestoreEmulator(db, location.hostname, runtime.spark ? 18089 : 18080);
 }
 export const observeAuth = (callback) => onAuthStateChanged(auth, callback);
+let pendingGoogleLink;
+export function forgetGoogleLink() {
+  pendingGoogleLink = null;
+}
+function googleError(error) {
+  if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request', 'auth/redirect-cancelled-by-user',
+    'auth/user-cancelled'].includes(error.code)) return;
+  if (error.code === 'auth/account-exists-with-different-credential') {
+    const email = error.customData?.email;
+    const credential = GoogleAuthProvider.credentialFromError(error);
+    if (email && credential) {
+      pendingGoogleLink = { email, credential };
+      return { linkEmail: email };
+    }
+    throw Error('This address already has a Team Sheet account. Choose Continue with email to sign in.');
+  }
+  const reason = {
+    'auth/popup-blocked': 'Allow the Google sign-in window in your browser, then try again.',
+    'auth/network-request-failed': 'Connect to the internet, then try Google sign-in again.',
+    'auth/operation-not-allowed': 'Google sign-in is unavailable on this site. You can continue with email.',
+    'auth/unauthorized-domain': 'Google sign-in is unavailable on this site. You can continue with email.',
+  }[error.code];
+  throw Error(reason || 'Google sign-in could not finish. Try again or continue with email.');
+}
+export const completeGoogleRedirect = () => getRedirectResult(auth).catch(googleError);
+export async function connectGoogle(password) {
+  const link = pendingGoogleLink;
+  if (!link) throw Error('Choose Continue with Google again.');
+  let user;
+  try {
+    ({ user } = await signInWithEmailAndPassword(auth, link.email, password));
+  } catch (error) {
+    if (['auth/invalid-credential', 'auth/wrong-password'].includes(error.code))
+      throw Error('Check your existing Team Sheet password and try again.');
+    throw error;
+  }
+  try {
+    if (pendingGoogleLink !== link || auth.currentUser?.uid !== user.uid || user.email?.toLowerCase() !== link.email.toLowerCase())
+      throw Error('The active account changed.');
+    await linkWithCredential(user, link.credential);
+  } catch {
+    throw Error('You signed in with your password. To connect Google, sign out and choose Continue with Google again.');
+  } finally {
+    forgetGoogleLink();
+  }
+}
 export async function login(email, password, create = false) {
   if (email && create) {
     const result = await createUserWithEmailAndPassword(auth, email, password);
@@ -32,7 +81,10 @@ export async function login(email, password, create = false) {
   if (email) return signInWithEmailAndPassword(auth, email, password);
   const provider = new GoogleAuthProvider();
   if (new URLSearchParams(location.search).has('invite')) provider.setCustomParameters({ prompt: 'select_account' });
-  return signInWithPopup(auth, provider);
+  const mobile = navigator.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const sameOrigin = runtime.emulators || location.host === app.options.authDomain;
+  return (mobile && sameOrigin ? signInWithRedirect(auth, provider) : signInWithPopup(auth, provider))
+    .catch(googleError);
 }
 export const refreshUser = async () => {
   await auth.currentUser.reload();

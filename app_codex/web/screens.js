@@ -651,15 +651,22 @@ export function shell(s, u) {
 export function onboarding(s, link) {
   let card = '';
   if (link?.switchingAccount) {
-    card = '<h1>Join a household.</h1><p role="status">Switching accounts…</p>';
+    card = link.invite ? '<h1>Join a household.</h1><p role="status">Switching accounts…</p>' :
+      '<h1 role="status">Signing out…</h1>';
+  } else if (!s.user && s.googleLinkEmail) {
+    card = '<h1>Connect your Google account.</h1><p>Enter your existing Team Sheet password once to keep using this account with Google.</p>' +
+      '<form data-form="connect-google"><label class="field">Email<input type="email" name="username" autocomplete="username" readonly value="' +
+      H(s.googleLinkEmail) + '"></label><label class="field">Password<input type="password" name="password" autocomplete="current-password" required></label>' +
+      '<button class="button primary" type="submit">Connect Google</button>' +
+      btn('Cancel', 'cancel-google-link', { cls: 'text-button' }) + '</form>';
   } else if (!s.user) {
     card =
       (link?.invite
         ? '<h1>Join a household.</h1><p>Sign in or create an account with the email address from your invitation.</p>'
         : '<h1>Your family’s team sheet.</h1><p>Keep practices, school days, work shifts and replies together in one shared schedule.</p>') +
       '<div class="intro-buttons">' +
-      (s.spark ? '' : btn('Sign in with Google', 'signin', { cls: 'button primary', glyph: 'arrow' })) +
-      btn('Continue with email', 'auth', { cls: s.spark ? 'button primary' : 'button' }) +
+      '<button type="button" class="button google-signin" data-action="signin"><img src="/icons/google-signin.svg" width="20" height="20" alt="">Continue with Google</button>' +
+      btn('Continue with email', 'auth') +
       (link?.invite ? '' : btn('Explore the demo', 'demo', { cls: 'button' })) +
       '</div>';
   } else if (link?.invite)
