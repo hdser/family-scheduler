@@ -27,9 +27,11 @@ adb install -r ../build/artifacts/family-team-sheet-local.apk
 adb shell am start -n app.family.teamsheet.local/app.family.teamsheet.BoardActivity
 ```
 
-The app opens `http://localhost:15000` in a browser tab with its address bar. With USB forwarding active, signing up, inviting a caregiver and pairing the widget use the computer’s emulated household data. For an emailed verification link, use the Auth emulator’s verification link printed in the computer’s terminal. Keep the phone connected for live updates. Reapply the forwarding commands after reconnecting it. Use `adb -s SERIAL` for each phone when connecting multiple devices. If the emulator creates a household invitation at `127.0.0.1:15000`, open it at `localhost:15000` with the same invitation query so Chrome uses the signed-in session.
+The app opens `http://localhost:15000` in a browser tab with its address bar. With USB forwarding active, signing up, inviting a caregiver and pairing the widget use the computer’s emulated household data. On the second phone, open the exact invitation link shared by the first adult. It uses the same localhost address as the installed app. For email verification, use the Auth emulator’s verification link printed in the computer’s terminal. Keep the phone connected for live updates. Reapply the forwarding commands after reconnecting it. Use `adb -s SERIAL` for each phone when connecting multiple devices.
 
 Rebuild this APK from this directory with `./gradlew -PlocalEmulators=true :app:assembleDebug`. Only this debug variant permits HTTP to the exact hostname `localhost`. Use the Play internal-track build on a verified HTTPS origin for system share-target and delegated-notification acceptance.
+
+To repeat the installed-app test, start a disposable Android 15 AOSP emulator with its stock WebView Shell browser and forward the three ports above. From `app_codex`, run `npm run android:local`, then `ANDROID_SERIAL=emulator-5554 node android/app/household-smoke.mjs`, substituting your emulator serial. The test creates two accounts in the local Auth emulator, verifies the invited caregiver, and opens the saved event twice through the Android launcher. It uses the Auth emulator’s verification link data.
 
 ## Build for a hosted scheduler
 

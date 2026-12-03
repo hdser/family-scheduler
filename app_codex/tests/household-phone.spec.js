@@ -1,56 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { devices, expect, test } from '@playwright/test';
+import { button, dialog, inviteCaregiver, newHousehold, openSettings, submitAccount, verifyEmail } from './connected-household.js';
 
 test.use({ actionTimeout: 12_000 });
 const origin = process.env.TS_TEST_URL;
-const authOrigin = 'http://127.0.0.1:19099';
-const password = 'Phone-test-password-2026';
-const dialog = (page) => page.getByRole('dialog');
-const button = (page, name) => page.getByRole('button', { name, exact: true });
-
-async function signUp(page, email, invitePath) {
-  await page.goto(invitePath || '/');
+async function signUp(page, email, inviteURL) {
+  await page.goto(inviteURL || '/');
   await button(page, 'Continue with email').click();
-  const sheet = dialog(page);
-  await sheet.getByLabel('Email', { exact: true }).fill(email);
-  await sheet.getByLabel('Password').fill(password);
-  await sheet.getByLabel('Account').selectOption('create');
-  await button(sheet, 'Continue').click();
-  await expect(page.getByRole('heading', { name: invitePath ? 'Join a household.' : 'Set up your household.' })).toBeVisible();
-
-  // Consume the verification message emitted by the local Auth emulator.
-  const codesURL = authOrigin + '/emulator/v1/projects/demo-team-sheet/oobCodes';
-  let code;
-  await expect.poll(async () => {
-    const response = await page.request.get(codesURL);
-    expect(response.ok()).toBeTruthy();
-    const messages = (await response.json()).oobCodes || [];
-    code = messages.find((m) => m.email === email && m.requestType === 'VERIFY_EMAIL')?.oobCode;
-    return Boolean(code);
-  }).toBe(true);
-  const verified = await page.request.post(authOrigin + '/identitytoolkit.googleapis.com/v1/accounts:update?key=demo', {
-    data: { oobCode: code },
-  });
-  expect(verified.ok(), await verified.text()).toBeTruthy();
-}
-
-async function newHousehold(page, name) {
-  const signup = page.locator('form[data-form="household"]');
-  await signup.getByLabel('Household name').fill(name);
-  await signup.locator('[name=children]').fill('Robin');
-  await signup.getByLabel('Time zone').fill('UTC');
-  const response = page.waitForResponse((r) => r.url().endsWith('/api/households') && r.request().method() === 'POST');
-  await button(signup, 'Create household').click();
-  const created = await response;
-  expect(created.ok(), await created.text()).toBeTruthy();
-  await expect(page.locator('.household-name')).toHaveText(name);
-  return (await created.json()).householdId;
-}
-
-async function openSettings(page) {
-  if (await dialog(page).isVisible()) await button(dialog(page), 'Close').click();
-  await button(page, 'Household settings').click();
-  await expect(dialog(page).getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  await submitAccount(page, email, 'create');
+  await expect(page.getByRole('heading', { name: inviteURL ? 'Join a household.' : 'Set up your household.' })).toBeVisible();
+  await verifyEmail(email);
 }
 
 async function editVenue(page, venue) {
@@ -60,9 +19,56 @@ async function editVenue(page, venue) {
   await button(sheet, 'Save changes').click();
 }
 
+for (const hasHousehold of [false, true]) {
+  test('an invitation survives switching from a different account ' + (hasHousehold ? 'with' : 'without') + ' a household', async ({ browser, page }) => {
+    test.setTimeout(60_000);
+    expect(origin).toBe('http://localhost:15000');
+    const run = randomUUID();
+    const invitedEmail = 'invited-' + run + '@example.com';
+    const otherEmail = 'other-' + run + '@example.com';
+    const name = 'Shared family ' + run.slice(0, 6);
+    const phone = await browser.newContext({ ...devices['Pixel 7'], baseURL: origin });
+    try {
+      await signUp(page, 'host-' + run + '@example.com');
+      await newHousehold(page, name);
+      const invitation = await inviteCaregiver(page, invitedEmail);
+      const guest = await phone.newPage();
+      await signUp(guest, otherEmail);
+      if (hasHousehold) await newHousehold(guest, 'Other family ' + run.slice(0, 6));
+      await guest.goto(invitation);
+      const invitationView = hasHousehold ? dialog(guest) : guest.locator('main');
+      await expect(invitationView).toContainText(otherEmail);
+      await button(invitationView, 'Accept invitation').click();
+      await expect(guest.getByText(/invitation is invalid|invitation is unavailable/i)).toBeVisible();
+      await button(invitationView, 'Use a different account').click();
+      await expect(guest).toHaveURL(invitation);
+      await expect(guest.getByRole('heading', { name: 'Join a household.' })).toBeVisible();
+      await button(guest, 'Continue with email').click();
+      await expect(dialog(guest).getByLabel('Password')).toBeVisible();
+      await guest.goBack();
+      await expect(guest).toHaveURL(invitation);
+      await button(guest, 'Continue with email').click();
+      // The invited address initially has no account. A failed sign-in must allow creating it here.
+      await submitAccount(guest, invitedEmail, 'signin');
+      await expect(dialog(guest).locator('.error-line')).not.toBeEmpty();
+      await submitAccount(guest, invitedEmail, 'create');
+      await expect(guest.locator('main')).toContainText(invitedEmail);
+      await verifyEmail(invitedEmail);
+      await button(guest, 'I verified my email').click();
+      await button(guest, 'Accept invitation').click();
+      await expect(guest.locator('.household-name')).toHaveText(name);
+      await expect(guest).not.toHaveURL(/invite=/);
+      await guest.reload();
+      await expect(guest.locator('.household-name')).toHaveText(name);
+    } finally {
+      await phone.close();
+    }
+  });
+}
+
 test('a described weekly series survives a connected save and opens its last occurrence', async ({ page }) => {
   test.skip(process.env.RUN_HOUSEHOLD_PHONE !== '1', 'Uses the local Firebase emulator suite.');
-  expect(origin).toBe('http://127.0.0.1:15000');
+  expect(origin).toBe('http://localhost:15000');
   await signUp(page, 'weekly-' + randomUUID() + '@example.com');
   await newHousehold(page, 'Fictional practice household');
   await page.locator('#content button[data-action=add]').click();
@@ -94,7 +100,7 @@ test('a described weekly series survives a connected save and opens its last occ
 test('a connected household can keep a screenshot offline and review its import after reconnecting', async ({ page, context }) => {
   test.skip(process.env.RUN_HOUSEHOLD_PHONE !== '1', 'Uses the local Firebase emulator suite.');
   test.setTimeout(75_000);
-  expect(origin).toBe('http://127.0.0.1:15000');
+  expect(origin).toBe('http://localhost:15000');
   const run = randomUUID();
   await signUp(page, 'import-' + run + '@example.com');
   await newHousehold(page, 'Screenshot family ' + run.slice(0, 6));
@@ -129,7 +135,7 @@ test('a connected household can keep a screenshot offline and review its import 
 test('two phones share edits and keep an offline conflict until the caregiver resolves it before switching households', async ({ browser, page }) => {
   test.skip(process.env.RUN_HOUSEHOLD_PHONE !== '1', 'Uses the local Firebase emulator suite.');
   test.setTimeout(150_000);
-  expect(origin).toBe('http://127.0.0.1:15000');
+  expect(origin).toBe('http://localhost:15000');
   const second = await browser.newContext({ ...devices['Pixel 7'], baseURL: origin });
   const caregiver = await second.newPage();
   const run = randomUUID();
@@ -154,14 +160,14 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await button(inviteForm, 'Create invitation').click();
     const link = dialog(page).getByRole('textbox', { name: 'Link or address' });
     await expect(link).toBeVisible();
-    const invite = new URL(await link.inputValue());
-    const invitePath = invite.pathname + invite.search;
-    await signUp(caregiver, email, invitePath);
+    const inviteURL = await link.inputValue();
+    expect(new URL(inviteURL).origin).toBe(origin);
+    await signUp(caregiver, email, inviteURL);
     // Both destinations must be legitimate memberships for the blocked switch to exercise the edit guard.
     await caregiver.goto('/');
     const secondHouseId = await newHousehold(caregiver, secondHouse);
     const secondHousePath = '/?household=' + secondHouseId;
-    await caregiver.goto(invitePath);
+    await caregiver.goto(inviteURL);
     await button(dialog(caregiver), 'I verified my email').or(button(dialog(caregiver), 'Accept invitation')).waitFor();
     if (await button(dialog(caregiver), 'I verified my email').isVisible())
       await button(dialog(caregiver), 'I verified my email').click();
@@ -177,8 +183,9 @@ test('two phones share edits and keep an offline conflict until the caregiver re
       await expect(subscription.getByLabel('Team', { exact: true })).toBeVisible();
       await expect(subscription.getByLabel('Whose shifts')).toBeHidden();
       await button(subscription, 'Create private link').click();
-      const cal = new URL(await dialog(caregiver).getByLabel('Link or address').inputValue());
-      const feedBody = await caregiver.request.get(cal.pathname);
+      const calendarURL = await dialog(caregiver).getByLabel('Link or address').inputValue();
+      expect(new URL(calendarURL).origin).toBe(origin);
+      const feedBody = await caregiver.request.get(calendarURL);
       expect(await feedBody.text()).toContain('X-WR-CALNAME:' + name);
       await button(dialog(caregiver), 'Close').click();
     }
@@ -250,6 +257,12 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await secondSheet.locator('[data-action=devices]').click();
     await button(secondSheet, 'Remove saved household data').click();
     await expect(secondSheet.locator('.error-line')).toContainText(/conflict/i);
+
+    await caregiver.goto(inviteURL);
+    await button(secondSheet, 'Use a different account').click();
+    await expect(secondSheet.locator('.error-line')).toContainText(/conflict/i);
+    await expect(caregiver.locator('.household-name')).toHaveText(household);
+    await expect(caregiver).toHaveURL(inviteURL);
 
     await caregiver.goto(secondHousePath);
     await expect(secondSheet).toContainText(/conflict/i);

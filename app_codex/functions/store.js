@@ -105,7 +105,7 @@ export async function createHousehold(user, body) {
   return { householdId: h.id };
 }
 export function siteOrigin() {
-  const raw = process.env.APP_ORIGIN || (process.env.FUNCTIONS_EMULATOR ? 'http://localhost:5000' : null);
+  const raw = process.env.APP_ORIGIN || (process.env.FUNCTIONS_EMULATOR === 'true' ? 'http://localhost:15000' : null);
   requireThat(raw, 503, 'Configure APP_ORIGIN to generate share links.');
   return new URL(raw).origin;
 }

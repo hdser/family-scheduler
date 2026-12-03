@@ -2,11 +2,14 @@ import { localGet, saveDraft } from './local.js';
 // Lists and version are generated from the built client on every production build.
 const CACHE = 'team-sheet-__BUILD_ID__';
 const ASSETS = __PRECACHE_ASSETS__;
-self.addEventListener('install', (event) =>
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => {
-    if (__PREVIEW__) return self.skipWaiting();
-  })),
-);
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    // Stable URLs such as /main.js can still be fresh in the previous release's HTTP cache.
+    await cache.addAll(ASSETS.map((path) => new Request(path, { cache: 'reload' })));
+    if (__PREVIEW__) await self.skipWaiting();
+  })());
+});
 self.addEventListener('activate', (event) =>
   event.waitUntil(
     (async () => {

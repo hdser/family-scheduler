@@ -34,9 +34,9 @@ async function tree(path) {
   }
   return list;
 }
-export async function buildApp({ server = true, output, preview = false } = {}) {
+export async function buildApp({ server = true, output, preview = false, emulatorDir = 'build/emulator' } = {}) {
   const config = configuration();
-  const buildRoot = join(root, config.emulators ? 'build/emulator' : 'build');
+  const buildRoot = join(root, config.emulators ? emulatorDir : 'build');
   const publicDir = output || join(buildRoot, 'public');
   await mkdir(publicDir, { recursive: true });
   // Only rebuild the generated client. Credentials and private legacy data live outside this tree.

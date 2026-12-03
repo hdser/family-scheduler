@@ -11,7 +11,7 @@ test(
   { skip: !enabled, timeout: 140000 },
   async () => {
     const project = 'demo-team-sheet',
-      origin = 'http://127.0.0.1:15000',
+      origin = 'http://localhost:15000',
       authOrigin = 'http://127.0.0.1:19099';
     process.env.GCLOUD_PROJECT = project;
     process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:19099';
@@ -72,6 +72,7 @@ test(
     await api(prefix + 'invite', parent.token, { email: second.email, role: 'owner' }, 400);
     const earlier = await api(prefix + 'invite', parent.token, { email: second.email, role: 'adult' });
     const invite = await api(prefix + 'invite', parent.token, { email: second.email, role: 'viewer' });
+    assert.equal(invite.url, origin + '/?invite=' + invite.token);
     await api('invites/accept', second.token, { token: earlier.token }, 403);
     await api('invites/accept', outsider.token, { token: invite.token }, 403);
     await api('invites/accept', second.token, { token: invite.token });
@@ -313,13 +314,13 @@ test(
         fields: { title, kind: 'match', club, team, start, status: 'tentative' },
       });
     const matchesFeed = await api(prefix + 'feeds', parent.token, { type: 'matches', club: 'river', team: 'Blue' });
-    const matchesURL = origin + new URL(matchesFeed.url).pathname;
     const readCalendar = async (url) => {
+      assert.equal(new URL(url).origin, origin);
       const response = await fetch(url);
       assert.equal(response.status, 200);
       return (await response.text()).replace(/\r\n /g, '');
     };
-    const tentative = await readCalendar(matchesURL);
+    const tentative = await readCalendar(matchesFeed.url);
     assert.match(tentative, /X-WR-CALNAME:Matches · River Club · Blue/);
     assert.match(tentative, /SUMMARY:Season final/);
     assert.match(tentative, /STATUS:TENTATIVE/);
@@ -328,18 +329,18 @@ test(
     const uid = tentative.match(/^UID:(.+)$/m)[1];
     for (const [status, sequence] of [['confirmed', 2], ['cancelled', 3]]) {
       await api(prefix + 'records/events/season', parent.token, { fields: { status }, base: { status: sequence === 2 ? 'tentative' : 'confirmed' } });
-      const next = await readCalendar(matchesURL);
+      const next = await readCalendar(matchesFeed.url);
       assert.equal(next.match(/^UID:(.+)$/m)[1], uid);
       assert(next.includes('STATUS:' + status.toUpperCase()));
       assert(next.includes('SEQUENCE:' + sequence));
     }
     const allTeamsFeed = await api(prefix + 'feeds', second.token, { type: 'matches', club: 'river' });
-    const allTeams = await readCalendar(origin + new URL(allTeamsFeed.url).pathname);
+    const allTeams = await readCalendar(allTeamsFeed.url);
     assert.match(allTeams, /SUMMARY:Early fixture/);
     assert.match(allTeams, /SUMMARY:Season final/);
     assert.doesNotMatch(allTeams, /SUMMARY:Other club fixture/);
     const allClubsFeed = await api(prefix + 'feeds', second.token, { type: 'matches', team: 'Blue' });
-    const allClubs = await readCalendar(origin + new URL(allClubsFeed.url).pathname);
+    const allClubs = await readCalendar(allClubsFeed.url);
     assert.match(allClubs, /SUMMARY:Other club fixture/);
     assert.doesNotMatch(allClubs, /SUMMARY:Early fixture/);
     // Already-stored possible events must appear before a parent edits them.
@@ -350,8 +351,7 @@ test(
       fields: { title: 'Established family plan', start: addDays(today, 5), status: 'confirmed' },
     });
     const proposalsFeed = await api(prefix + 'feeds', parent.token, { type: 'possible' });
-    const proposalsURL = origin + new URL(proposalsFeed.url).pathname;
-    const allProposals = await readCalendar(proposalsURL);
+    const allProposals = await readCalendar(proposalsFeed.url);
     assert.match(allProposals, /X-WR-CALNAME:Possible events/);
     assert.match(allProposals, /SUMMARY:Museum visit/);
     assert.match(allProposals, /SUMMARY:Other club fixture/);
@@ -361,30 +361,29 @@ test(
     assert.match(tripEntry(allProposals), /STATUS:TENTATIVE/);
     for (const [status, date] of [['confirmed', addDays(today, 31)], ['cancelled', addDays(today, 31)]]) {
       await api(prefix + 'records/events/school-trip', parent.token, { fields: { status, start: date } });
-      const updates = await readCalendar(proposalsURL);
+      const updates = await readCalendar(proposalsFeed.url);
       assert.match(tripEntry(updates), new RegExp('STATUS:' + status.toUpperCase()));
       assert(tripEntry(updates).includes('DTSTART;VALUE=DATE:' + date.replaceAll('-', '')));
       assert.doesNotMatch(updates, /SUMMARY:Established family plan/);
-      assert.doesNotMatch(await readCalendar(matchesURL), /SUMMARY:Museum visit/);
+      assert.doesNotMatch(await readCalendar(matchesFeed.url), /SUMMARY:Museum visit/);
     }
     await api(prefix + 'feeds/revoke', parent.token, { id: proposalsFeed.id });
-    assert.equal((await fetch(proposalsURL)).status, 404);
+    assert.equal((await fetch(proposalsFeed.url)).status, 404);
     await api(prefix + 'feeds/revoke', second.token, { id: matchesFeed.id }, 403);
     await api(prefix + 'feeds/revoke', parent.token, { id: matchesFeed.id });
-    assert.equal((await fetch(matchesURL)).status, 404);
+    assert.equal((await fetch(matchesFeed.url)).status, 404);
     const feed = await api(prefix + 'feeds', parent.token, { type: 'family' });
-    const feedPath = new URL(feed.url).pathname;
-    const familyEvents = await readCalendar(origin + feedPath);
+    const familyEvents = await readCalendar(feed.url);
     assert.match(familyEvents, /BEGIN:VCALENDAR/);
     assert.doesNotMatch(familyEvents, /SUMMARY:Early fixture/);
     await api(prefix + 'feeds/revoke', parent.token, { id: feed.id });
-    assert.equal((await fetch(origin + feedPath)).status, 404);
+    assert.equal((await fetch(feed.url)).status, 404);
     await api(prefix + 'records/people/worker', parent.token, { fields: { name: 'Shift worker', kind: 'adult' } });
     await api(prefix + 'records/timetable/shift', parent.token, {
       fields: { label: 'Test work shift', kind: 'work', person: 'worker', date: addDays(today, 3), start: '08:00', end: '12:00' },
     });
     const workFeed = await api(prefix + 'feeds', parent.token, { type: 'work', personId: 'worker' });
-    const workEvents = await readCalendar(origin + new URL(workFeed.url).pathname);
+    const workEvents = await readCalendar(workFeed.url);
     assert.match(workEvents, /SUMMARY:Test work shift/);
     assert.doesNotMatch(workEvents, /SUMMARY:(Early fixture|Season final|Other club fixture)/);
     const pair = await api('widget/pair', null, {});

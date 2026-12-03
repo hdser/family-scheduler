@@ -26,6 +26,7 @@ let undoAction = null;
 let s = store.state,
   scope = '',
   busy = false,
+  switchingInviteAccount = false,
   focusReturn = null,
   timer,
   openedLink = '',
@@ -238,7 +239,7 @@ function drawSheet(force = false) {
   }
 }
 function applyQuery() {
-  if (pendingLink || openedLink === location.search || s.loading || !s.user) return;
+  if (pendingLink || switchingInviteAccount || openedLink === location.search || s.loading || !s.user) return;
   openedLink = location.search;
   const p = new URLSearchParams(location.search),
     hid = p.get('household');
@@ -263,7 +264,8 @@ function applyQuery() {
     return;
   }
   if (p.has('invite')) {
-    open({ name: 'invite', id: p.get('invite') }, false, false);
+    if (s.household) open({ name: 'invite', id: p.get('invite') }, false, false);
+    else openedLink = ''; // Onboarding shows it inline until the signed-in household loads.
     return;
   }
   if (hid && hid !== s.household?.id) {
@@ -376,7 +378,7 @@ function draw() {
       ? '<main class="boot" id="content">' +
         mark() +
         '<h1>Family Team Sheet</h1><p>Opening your schedule…</p></main>'
-      : onboarding(s, { invite: params.get('invite') });
+      : onboarding(s, { invite: params.get('invite'), switchingAccount: switchingInviteAccount });
   if (s.error) m = '<div class="sync-banner" role="alert">' + H(s.error) + '</div>' + m;
   // Refreshes from another caregiver should keep the active input, focus and scroll.
   if (m !== lastMarkup) {
@@ -510,6 +512,22 @@ async function handle(t) {
   if (a === 'signout') {
     await store.signOut();
     close();
+    return;
+  }
+  if (a === 'switch-invite-account') {
+    const invitation = location.href;
+    switchingInviteAccount = true;
+    try {
+      draw();
+      await store.signOut();
+      dismiss();
+      historyModals.clear();
+      history.replaceState({ tsSession: sessionKey, depth: 0 }, '', invitation);
+      openedLink = '';
+    } finally {
+      switchingInviteAccount = false;
+      draw();
+    }
     return;
   }
   if (a === 'verify-email') {
