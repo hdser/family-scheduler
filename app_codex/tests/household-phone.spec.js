@@ -44,6 +44,7 @@ for (const hasHousehold of [false, true]) {
       await expect(guest).toHaveURL(invitation);
       await expect(guest.getByRole('heading', { name: 'Join a household.' })).toBeVisible();
       await button(guest, 'Continue with email').click();
+      await expect(dialog(guest).getByLabel('Password')).toBeVisible();
       await guest.goBack();
       await expect(guest).toHaveURL(invitation);
       await button(guest, 'Continue with email').click();

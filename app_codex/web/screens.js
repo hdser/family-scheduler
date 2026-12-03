@@ -651,7 +651,9 @@ export function shell(s, u) {
 }
 export function onboarding(s, link) {
   let card = '';
-  if (!s.user) {
+  if (link?.switchingAccount) {
+    card = '<h1>Join a household.</h1><p role="status">Switching accounts…</p>';
+  } else if (!s.user) {
     card =
       (link?.invite
         ? '<h1>Join a household.</h1><p>Sign in or create an account with the email address from your invitation.</p>'

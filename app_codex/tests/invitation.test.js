@@ -10,6 +10,18 @@ test('a signed-out invite opens account sign-in before household setup', () => {
   assert.doesNotMatch(html, /Create household|Accept invitation|Use a different account/);
 });
 
+test('sign-in becomes available only after switching accounts has finished', () => {
+  const invite = 'example-invite';
+  const previous = { email: 'previous@example.com', emailVerified: true };
+  for (const user of [previous, null]) {
+    const pending = onboarding({ mode: 'firebase', user }, { invite, switchingAccount: true });
+    assert.match(pending, /Switching accounts/);
+    assert.doesNotMatch(pending, /Continue with email|Sign in with Google|Accept invitation|Use a different account/);
+  }
+  const ready = onboarding({ mode: 'firebase', user: null }, { invite, switchingAccount: false });
+  assert.match(ready, /Continue with email/);
+});
+
 for (const verified of [false, true]) {
   test('an invitation shows account switching and the next step for a ' + (verified ? 'verified' : 'new') + ' caregiver', () => {
     const user = { email: 'parent@example.com', emailVerified: verified };
