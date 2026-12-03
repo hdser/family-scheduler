@@ -6,3 +6,4 @@ dependencyResolutionManagement {
 rootProject.name = "FamilyTeamSheet"
 include(":app")
 include(":demo")
+include(":localOnly")
