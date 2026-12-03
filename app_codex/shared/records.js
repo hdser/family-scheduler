@@ -90,7 +90,7 @@ export function cleanFields(collection, fields, imported = false) {
                 g &&
                 Object.keys(g).every(
                   (key) =>
-                    ['time', 'home', 'away', 'place'].includes(key) &&
+                    ['time', 'home', 'away', 'place', 'team'].includes(key) &&
                     typeof g[key] === 'string' &&
                     g[key].length <= 180,
                 ),

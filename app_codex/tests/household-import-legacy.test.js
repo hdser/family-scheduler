@@ -111,3 +111,9 @@ test('a matching club keeps an intentionally empty crest and only a missing cres
   assert.equal(fill.records[0].expectedName, 'NORTHSIDE HK');
   assert.doesNotThrow(() => validateScheduleRecords(fill.records));
 });
+
+test('club programmes may label individual games with the team taking part', () => {
+  const games = [{ time: '10:00', home: 'North', away: 'South', place: 'Hall', team: 'North U10' }];
+  const plan = previewHouseholdImport({events:{cup:{title:'Cup',start:'2027-01-02',games}}});
+  assert.deepEqual(plan.records[0].fields.games, games);
+});
