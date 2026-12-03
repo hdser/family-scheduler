@@ -20,6 +20,7 @@ const state = {
   spark: Boolean(runtime.spark),
   mode: runtime.firebase ? 'firebase' : 'demo',
   user: null,
+  googleLinkEmail: null,
   household: null,
   households: [],
   role: null,
@@ -323,6 +324,13 @@ async function boot() {
       errorNotice(e);
     }
   });
+  showGoogleLink(await cloud.completeGoogleRedirect());
+}
+function showGoogleLink(result) {
+  if (result?.linkEmail) {
+    state.googleLinkEmail = result.linkEmail;
+    notify();
+  }
 }
 function writable() {
   if (!state.household || !['owner', 'adult'].includes(state.role))
@@ -589,10 +597,27 @@ export const store = {
   demo: setDemo,
   async signIn(...args) {
     if (!cloud) throw Error('Configure Firebase for shared household accounts.');
-    return cloud.login(...args);
+    if (state.error) { state.error = null; notify(); }
+    const result = await cloud.login(...args);
+    showGoogleLink(result);
+    return result;
+  },
+  cancelGoogleLink() {
+    cloud.forgetGoogleLink();
+    state.googleLinkEmail = null;
+    notify();
+  },
+  async connectGoogle(password) {
+    try { await cloud.connectGoogle(password); }
+    finally {
+      if (state.user) state.googleLinkEmail = null;
+      notify();
+    }
   },
   async signOut() {
     requireSavedEdits('signing out');
+    cloud?.forgetGoogleLink();
+    state.googleLinkEmail = null;
     if (state.mode === 'firebase' && scope) {
       await unlinkInstallation();
       localStorage.removeItem('ts-trust:' + scope);

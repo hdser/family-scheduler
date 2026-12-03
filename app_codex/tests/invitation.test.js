@@ -16,7 +16,10 @@ test('sign-in becomes available only after switching accounts has finished', () 
   for (const user of [previous, null]) {
     const pending = onboarding({ mode: 'firebase', user }, { invite, switchingAccount: true });
     assert.match(pending, /Switching accounts/);
-    assert.doesNotMatch(pending, /Continue with email|Sign in with Google|Accept invitation|Use a different account/);
+    assert.doesNotMatch(pending, /Continue with email|Continue with Google|Accept invitation|Use a different account/);
+    const signingOut = onboarding({ mode: 'firebase', spark: true, user }, { switchingAccount: true });
+    assert.match(signingOut, /Signing out/);
+    assert.doesNotMatch(signingOut, /Continue with email|Continue with Google/);
   }
   const ready = onboarding({ mode: 'firebase', user: null }, { invite, switchingAccount: false });
   assert.match(ready, /Continue with email/);

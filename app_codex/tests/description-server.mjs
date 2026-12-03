@@ -13,7 +13,7 @@ for (const [directory, prefix] of [['web/', '/'], ['web/icons/', '/icons/'], ['s
 const fixture = '/tests/fixtures/autumn-cup.json';
 assets.set(fixture, new URL(fixture.slice(1), root));
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
-  '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
+  '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 const cachePaths = [...assets.keys()].filter(path => path !== '/sw.js');
 createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');

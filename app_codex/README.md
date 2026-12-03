@@ -6,15 +6,15 @@ A private household agenda for Android and the web. The original board runs inde
 
 Open [Family Team Sheet staging](https://phoneapp-bf45e.web.app/) in Chrome on each phone. In Chrome’s menu, choose **Install app** or **Add to Home screen**. The previously distributed standalone demo opens its own local example. The staging installation uses the shared Firebase schedule.
 
-1. Choose **Continue with email**, select **Create account** and create a household. Add the people whose schedules you want to track and confirm the household time zone.
+1. Tap **Continue with Google**, choose your Google account, and create a household. You can also use **Continue with email**. Add the people whose schedules you want to track and confirm the household time zone.
 2. Open **Settings → Family members → Invite an adult**. Choose whether the person can edit or view, enter the email they will sign in with, and share the invitation link privately.
-3. On the second phone, open that link and sign in with the invited address. New users receive a verification email. After following its link, return to the invitation, choose **I verified my email**, then **Accept invitation**.
+3. On the second phone, open the link, choose the Google account or email login matching the invitation, then tap **Accept invitation**. If the app asks you to verify your email, open the verification message, return to the invitation and tap **I verified my email**.
 4. Add an event with **+**. Try changing its venue on one phone and marking the child **Going** on the other. On a personal phone, **Settings → Offline access → Trust this device** enables offline agenda access and queues changes. On reconnect, competing edits to the same field appear for review.
 5. The three entry choices let you describe an activity, enter its fields, or consult a photo while filling in the event. The text reader runs on-device. In this edition, household members see the saved fields. The original photo is only visible during entry.
 
 ### Develop and deploy the Spark edition
 
-This edition uses Firebase Authentication (email/password), Cloud Firestore and Hosting. Its security rules and build directory are separate from the Functions edition. The staging project is `phoneapp-bf45e` with its default Firestore database in `europe-west1`. Widget pairing, push reminders, email forwarding, AI extraction and continuously updating calendar subscriptions require the full-service backend. A one-time calendar file export is available for possible events.
+This edition uses Firebase Authentication (Google and email/password), Cloud Firestore and Hosting. Its security rules and build directory are separate from the Functions edition. The staging project is `phoneapp-bf45e` with its default Firestore database in `europe-west1`. Widget pairing, push reminders, email forwarding, AI extraction and continuously updating calendar subscriptions require the full-service backend. A one-time calendar file export is available for possible events.
 
 From this directory, install dependencies with `npm ci`. With Java 21 and Playwright Chromium installed, run:
 
@@ -25,7 +25,7 @@ npm run test:spark
 
 The Spark suite starts isolated Auth and Firestore emulators, exercises the access rules with separate users, then builds the client and runs the two-phone browser journey. The test data is fictional. For an interactive session, run `npm run dev:spark` and open `http://localhost:15010`. It uses a separate build directory from staging.
 
-To deploy the Spark edition, select a Firebase project with email/password sign-in enabled, a default Firestore database and a registered web app. Put its browser SDK configuration JSON in `FIREBASE_WEB_CONFIG`. For an Android package, set `ANDROID_SHA256` to its signing certificate fingerprint. Build and deploy only the Spark rules and Hosting:
+To deploy the Spark edition, select a Firebase project with Google and email/password enabled in **Authentication → Sign-in method**, a default Firestore database and a registered web app. In the Google provider setup, choose the public app name and a support email you want sign-in users to see. Use the project’s registered Google OAuth web client and authorize the app’s hosting domain in Firebase Authentication. Put its browser SDK configuration JSON in `FIREBASE_WEB_CONFIG`. For a same-tab Google sign-in on phones, register the hosting origin’s `/__/auth/handler` redirect URI on the Google OAuth web client and set the SDK’s `authDomain` to that hostname. Keep Firebase’s default handler registered. For an Android package, set `ANDROID_SHA256` to its signing certificate fingerprint. Build and deploy only the Spark rules and Hosting:
 
 ```sh
 npm run build:spark
