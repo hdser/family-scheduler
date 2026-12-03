@@ -21,7 +21,10 @@
     "test:backend": "TS_BACKEND_EMULATOR_TEST=1 node --test tests/backend-firebase.test.js tests/migration-emulator.test.js",
     "test:connected": "node tools/emulators.mjs --test",
     "test:household-phone": "RUN_HOUSEHOLD_PHONE=1 TS_TEST_URL=http://localhost:15000 playwright test --config tests/playwright.config.js",
-    "android:local": "cd android && ./gradlew :app:assembleDebug -PlocalEmulators=true && mkdir -p ../build/artifacts && cp app/build/outputs/apk/debug/app-debug.apk ../build/artifacts/family-team-sheet-local.apk"
+    "android:local": "cd android && ./gradlew :app:assembleDebug -PlocalEmulators=true && mkdir -p ../build/artifacts && cp app/build/outputs/apk/debug/app-debug.apk ../build/artifacts/family-team-sheet-local.apk",
+    "build:spark": "node tools/build.mjs --spark",
+    "test:spark": "node tools/spark-test.mjs",
+    "dev:spark": "node tools/spark-test.mjs --serve"
   },
   "dependencies": {
     "firebase": "12.10.0"

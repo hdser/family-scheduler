@@ -1068,13 +1068,17 @@ function settings(s) {
         'users',
       ),
   );
+  if (s.spark && s.households?.length > 1)
+    body += section('Switch household', s.households.filter(h => h.id !== s.household.id)
+      .map(h => rowButton(h.name, h.role, 'select-household', h.id, 'users')).join(''));
   if (s.mode === 'demo')
     body = '<p class="demo-info">This is a fictional household. Demo edits stay in this browser.</p>' + body;
   body += section(
     'Clubs',
     rowButton('Club directory', s.clubs.length + ' clubs and organisations', 'clubs', '', 'flag'),
   );
-  body += section(
+  if (s.spark) body += section('Calendars', rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar'));
+  else body += section(
     'Imports and calendars',
     (canEdit(s)
       ? rowButton('Forwarded email', a || 'Create your private forwarding address.', 'forwarding', '', 'mail')
@@ -1087,19 +1091,19 @@ function settings(s) {
   body += section(
     'This phone',
     rowButton(
-      'Reminders and offline access',
-      'Manage notifications and what stays on this device.',
+      s.spark ? 'Offline access' : 'Reminders and offline access',
+      s.spark ? 'Choose whether to keep the schedule on this phone.' : 'Manage notifications and what stays on this device.',
       'devices',
       '',
       'bell',
     ) +
-      rowButton(
+      (s.spark ? '' : rowButton(
         'Home screen widget',
         'Approve an Android widget or revoke its access.',
         'widgets',
         '',
         'layers',
-      ) +
+      )) +
       selectField(
         'Appearance',
         'theme',
@@ -1334,7 +1338,7 @@ function devices(s) {
     p = cfg.preferences || cfg,
     trust = s.trustedDevice ?? cfg.trustedDevice,
     active = cfg.deviceEnabled ?? s.deviceEnabled ?? false;
-  let b = section(
+  let b = s.spark ? '' : section(
     'Notifications',
     '<p>Receive reminders on this phone when the browser and device allow them.</p><div class="actions">' +
       btn(active ? 'Disable on this device' : 'Enable on this device', 'device', {
@@ -1343,7 +1347,7 @@ function devices(s) {
       }) +
       '</div>',
   );
-  b += section(
+  if (!s.spark) b += section(
     'Reminder preferences',
     '<form data-form="preferences"><label class="check-row"><input type="checkbox" name="enabled" ' +
       (p.reminders !== false && p.enabled !== false ? 'checked' : '') +
@@ -1376,7 +1380,7 @@ function devices(s) {
       }) +
       '</div>',
   );
-  return ['Reminders and offline access', b];
+  return [s.spark ? 'Offline access' : 'Reminders and offline access', b];
 }
 function widgets(s, code = '') {
   return [
@@ -1542,8 +1546,8 @@ export function modalContent(s, u, m) {
           section(
             'Membership',
             '<div class="actions">' +
-              btn('Leave household', 'leave-household', { cls: 'button danger' }) +
-              btn('Delete my account', 'delete-account', { cls: 'button danger' }) +
+              (s.spark && (!s.household || isOwner(s)) ? '' : btn('Leave household', 'leave-household', { cls: 'button danger' })) +
+              btn(s.spark ? 'Request account deletion' : 'Delete my account', 'delete-account', { cls: 'button danger' }) +
               '</div>',
           ),
       ];
@@ -1568,7 +1572,7 @@ export function modalContent(s, u, m) {
         section(
           'Show on calendar',
           '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' + choices + '</div>' + visibility,
-        ) + rowButton('Calendar subscriptions', '', 'feeds'),
+        ) + (s.spark ? rowButton('Export possible events', '', 'fixtures') : rowButton('Calendar subscriptions', '', 'feeds')),
       ];
     }
     case 'holidays':

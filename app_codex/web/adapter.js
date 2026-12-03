@@ -17,9 +17,11 @@ const empty = () => Object.fromEntries(collections.map((k) => [k, []]));
 const state = {
   ...empty(),
   canConnect: Boolean(runtime.firebase),
+  spark: Boolean(runtime.spark),
   mode: runtime.firebase ? 'firebase' : 'demo',
   user: null,
   household: null,
+  households: [],
   role: null,
   settings: {},
   pending: [],
@@ -91,12 +93,13 @@ function clearView() {
   epoch++;
   scope = null;
   remote = empty();
-  Object.assign(state, empty(), { household: null, role: null, settings: {}, pending: [], conflicts: [] });
+  Object.assign(state, empty(), { household: null, households: [], role: null, settings: {}, pending: [], conflicts: [] });
   notify();
 }
 async function setDemo() {
   clearView();
   state.mode = 'demo';
+  state.spark = false;
   const openedAt = epoch;
   const data = await readDemo();
   if (epoch !== openedAt) return;
@@ -196,9 +199,13 @@ async function attach(hid) {
   const fail = (err) => {
     if (epoch !== active) return;
     if (err.code === 'permission-denied') {
-      void clearLocal();
+      localStorage.removeItem('ts-trust:' + scope);
       localStorage.removeItem('ts-active:' + state.user?.uid);
       clearView();
+      const uid = state.user?.uid;
+      void clearLocal().then(async () => {
+        if (state.spark && state.online && state.user?.uid === uid) await cloud.request('me', {}, 'GET');
+      }).catch(errorNotice);
     }
     errorNotice(err);
   };
@@ -241,7 +248,15 @@ async function attach(hid) {
       fail,
     ),
   );
+  if (state.spark) {
+    stops.push(cloud.watchList(['users', state.user.uid, 'households'], (rows) => {
+      if (epoch !== active) return;
+      state.households = rows;
+      notify();
+    }, fail));
+  }
   for (const key of collections) {
+    if (runtime.spark && key === 'inbox') continue;
     stops.push(
       cloud.watchList(
         [...h, key],
@@ -259,7 +274,7 @@ async function attach(hid) {
 async function boot() {
   if (!runtime.firebase) return setDemo();
   cloud = await import('./cloud.js');
-  void cloud.foregroundNotifications().catch(() => {});
+  if (!runtime.spark) void cloud.foregroundNotifications().catch(() => {});
   cloud.observeAuth(async (user) => {
     try {
       stopUser?.();
@@ -271,6 +286,7 @@ async function boot() {
       clearView();
       state.user = user;
       state.mode = 'firebase';
+      state.spark = Boolean(runtime.spark);
       state.now = null;
       if (identityChanged) {
         await clearLocal();
@@ -479,6 +495,7 @@ async function action(name, p = {}) {
     if (data.householdId) await attach(data.householdId);
     return data;
   }
+  if (name === 'requestDeletion' && state.spark) return cloud.request('deletion-request', {});
   if (name === 'deleteAccount') {
     requireSavedEdits('deleting your account');
     const result = await cloud.request('delete-account', p);
@@ -513,8 +530,16 @@ async function action(name, p = {}) {
     notify();
     return;
   }
-  if (name === 'removeRecord')
-    return live('records/' + encode(p.collection) + '/' + encode(p.id), {}, 'DELETE');
+  if (name === 'removeRecord') {
+    const row = state[p.collection]?.find(item => item.id === p.id);
+    if (!row) throw Error('This item has already been removed.');
+    return live('records/' + encode(p.collection) + '/' + encode(p.id),
+      state.spark ? { revision: p.revision ?? row.revision ?? 0, idempotencyKey: idOf() } : {}, 'DELETE');
+  }
+  if (state.spark && name === 'export') {
+    if (state.role !== 'owner') throw Error('Only the household owner can export its data.');
+    return cloud.exportAgenda(state.household.id);
+  }
   if (name === 'trustSource' && !('trusted' in p)) p = { ...p, trusted: true };
   const paths = {
     member: 'members',
@@ -593,7 +618,11 @@ export const store = {
   patch: (c, id, fields, base) => queue(c, id, fields, false, base),
   async add(collection, fields, photos, shareId) {
     const id = idOf();
-    if (!photos?.length) return queue(collection, id, fields, true, null, shareId);
+    if (state.spark || !photos?.length) {
+      const result = await queue(collection, id, fields, true, null, shareId);
+      if (state.spark && shareId) await localDelete('draft:' + shareId);
+      return result;
+    }
     writable();
     if (state.mode !== 'demo' || !['events', 'timetable', 'routine', 'breaks', 'todos'].includes(collection))
       throw Error('Photo attachments are available in the device demo.');

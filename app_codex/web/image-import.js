@@ -18,6 +18,7 @@ function validateImages(files) {
 export function canFillImport(state, modal, text) {
   if (!text || importImages(modal).length || modal.value || ['work', 'school'].includes(modal.draft?.kind))
     return false;
+  if (state.spark) return true;
   // Shared notices in a connected household go through matching, deduplication and review.
   if (state.mode === 'firebase' && modal.shareId) return false;
   if (correctionTargets(text, state.events).length) return false;
@@ -34,7 +35,7 @@ export function canFillImport(state, modal, text) {
 
 function importSubmitLabel(state, modal, text) {
   const files = importImages(modal);
-  if (state.mode === 'demo' && files.length) return 'Enter details';
+  if ((state.mode === 'demo' && files.length) || (state.spark && (files.length || !text))) return 'Enter details';
   if (canFillImport(state, modal, text)) return 'Fill in details';
   return state.online === false ? 'Save draft on this device' : 'Read and review';
 }
@@ -53,13 +54,13 @@ export function imageImportView(s, u, m) {
     text && !importImages(m).length ? 'Import a message' : 'Import an image',
     '<form data-form="import">' +
       field('Photos or screenshots', 'files', { type: 'file', attrs: 'multiple accept="' + formats.join(',') + '"' }) +
-      '<p class="hint">' + (s.mode === 'demo'
+      '<p class="hint">' + (s.spark ? 'Read the image alongside the form, then save the details to your family calendar. The photo stays on this device during entry.' : s.mode === 'demo'
         ? 'Save a photo on the selected calendar date. You can edit its name, date and time.'
         : 'You can review the entries before adding them to the calendar.') + '</p>' +
       '<div class="source-images" data-source-images></div>' +
       '<details class="review-edits"' + (text ? ' open' : '') + '><summary>Paste a message</summary>' +
       textarea('Message', 'text', text, s.mode === 'demo' ? 'Try “Autumn Cup meet 08:15”.' : '') + '</details>' +
-      (s.mode === 'firebase' ? selectField('Person', 'personId', personOptions(s, person)) +
+      (s.mode === 'firebase' && !s.spark ? selectField('Person', 'personId', personOptions(s, person)) +
         '<p class="hint">The import service sends your submission and relevant household context to Anthropic to extract schedule details. ' + privacyLink + '</p>' : '') +
       '<div class="form-footer">' + submit(importSubmitLabel(s, m, text.trim())) + '</div></form>',
   ];
@@ -141,7 +142,7 @@ export async function submitImageImport({ store, s, u, m, open, notify }, form) 
   const text = form.elements.text.value.trim();
   if (!text && !files.length) throw Error('Choose an image or paste a message.');
   validateImages(files);
-  if (s.mode === 'demo' && files.length) {
+  if ((s.mode === 'demo' || s.spark) && files.length) {
     openImageEntry(m, u, form, open);
     return;
   }

@@ -6,13 +6,15 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 function configuration() {
   const emulators = process.env.TS_EMULATORS === '1';
+  const spark = process.argv.includes('--spark') || process.env.TS_SPARK === '1';
+  const projectId = spark ? 'demo-team-sheet-spark' : 'demo-team-sheet';
   const firebase = emulators
     ? {
         apiKey: 'demo',
-        projectId: 'demo-team-sheet',
+        projectId,
         appId: '1:123:web:demo',
         messagingSenderId: '123',
-        authDomain: 'demo-team-sheet.firebaseapp.com',
+        authDomain: projectId + '.firebaseapp.com',
       }
     : process.env.FIREBASE_WEB_CONFIG
       ? JSON.parse(process.env.FIREBASE_WEB_CONFIG)
@@ -24,7 +26,8 @@ function configuration() {
     (!firebase || emulators || !process.env.WEB_PUSH_VAPID_KEY || !process.env.ANDROID_SHA256)
   )
     throw Error('Release requires Firebase web configuration, WEB_PUSH_VAPID_KEY and ANDROID_SHA256.');
-  return { firebase, emulators, vapidKey: process.env.WEB_PUSH_VAPID_KEY || '' };
+  if (spark && !firebase) throw Error('A Spark build needs FIREBASE_WEB_CONFIG or TS_EMULATORS=1.');
+  return { firebase, emulators, spark, vapidKey: process.env.WEB_PUSH_VAPID_KEY || '' };
 }
 async function tree(path) {
   const list = [];
@@ -34,9 +37,12 @@ async function tree(path) {
   }
   return list;
 }
-export async function buildApp({ server = true, output, preview = false, emulatorDir = 'build/emulator' } = {}) {
+export async function buildApp({ server = true, output, preview = false, emulatorDir } = {}) {
   const config = configuration();
-  const buildRoot = join(root, config.emulators ? emulatorDir : 'build');
+  const buildRoot = join(root, config.emulators
+    ? emulatorDir || (config.spark ? 'build/spark-emulator' : 'build/emulator')
+    : config.spark ? 'build/spark' : 'build');
+  if (config.spark) server = false;
   const publicDir = output || join(buildRoot, 'public');
   await mkdir(publicDir, { recursive: true });
   // Only rebuild the generated client. Credentials and private legacy data live outside this tree.
@@ -68,13 +74,15 @@ export async function buildApp({ server = true, output, preview = false, emulato
       },
     ],
   });
-  for (const file of ['index.html', 'style.css', 'manifest.webmanifest', 'icons', 'delete-account.html']) {
+  for (const file of ['index.html', 'style.css', 'manifest.webmanifest', 'icons']) {
     await cp(join(root, 'web', file), join(publicDir, file), { recursive: true });
   }
   const contact = process.env.PRIVACY_CONTACT || '';
   if (contact && !/^[^<>\s@]+@[a-z\d.-]+\.[a-z]+$/i.test(contact))
     throw Error('PRIVACY_CONTACT must be a contact email.');
-  const privacy = await readFile(join(root, 'web/privacy.html'), 'utf8');
+  const policyDir = join(root, config.spark ? 'web/spark' : 'web');
+  await cp(join(policyDir, 'delete-account.html'), join(publicDir, 'delete-account.html'));
+  const privacy = await readFile(join(policyDir, 'privacy.html'), 'utf8');
   await writeFile(
     join(publicDir, 'privacy.html'),
     privacy.replace('__PRIVACY_CONTACT__', contact ? 'Privacy contact: ' + contact : ''),
@@ -173,7 +181,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const config = await buildApp({ server: !process.argv.includes('--web-only') });
   console.log(
     'Built Family Team Sheet (' +
-      (config.emulators ? 'emulators' : config.firebase ? 'Firebase' : 'fictional demo') +
+      (config.emulators ? 'emulators' : config.spark ? 'Firebase Spark' : config.firebase ? 'Firebase' : 'fictional demo') +
       ').',
   );
 }

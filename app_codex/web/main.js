@@ -89,7 +89,8 @@ function remember() {
 }
 function routeURL(m = null) {
   const url = new URL(location.href);
-  if (m?.name === 'auth' && url.searchParams.has('invite')) return url;
+  // Email authentication is an intermediate screen for inbound Android and web links.
+  if (m?.name === 'auth') return url;
   for (const k of detailKeys) url.searchParams.delete(k);
   if (m && ['event', 'task'].includes(m.name)) {
     url.searchParams.set(m.name, m.id);
@@ -239,7 +240,7 @@ function drawSheet(force = false) {
   }
 }
 function applyQuery() {
-  if (pendingLink || switchingInviteAccount || openedLink === location.search || s.loading || !s.user) return;
+  if (stack.at(-1)?.name === 'auth' || pendingLink || switchingInviteAccount || openedLink === location.search || s.loading || !s.user) return;
   openedLink = location.search;
   const p = new URLSearchParams(location.search),
     hid = p.get('household');
@@ -294,7 +295,7 @@ function applyQuery() {
     return;
   }
   if (p.has('pair')) {
-    open({ name: 'widgets', id: p.get('pair') }, false, false);
+    open(s.spark ? { name: 'unavailable', message: 'Widget pairing requires the full-service edition. You can install the shared agenda from your browser menu.' } : { name: 'widgets', id: p.get('pair') }, false, false);
     return;
   }
   if (p.has('share')) {
@@ -543,6 +544,17 @@ async function handle(t) {
       notify('Verification is still pending. Open the link in your email, then check again.');
     return;
   }
+  if (a === 'select-household') {
+    await act('selectHousehold', { id });
+    dismiss();
+    const url = new URL(location.href);
+    for (const key of [...detailKeys, 'household']) url.searchParams.delete(key);
+    historyModals.clear();
+    history.replaceState({ tsSession: sessionKey, depth: 0 }, '', url);
+    openedLink = url.search;
+    draw();
+    return;
+  }
   if (a === 'accept-invite') {
     await act('acceptInvite', { token: id });
     close();
@@ -622,8 +634,9 @@ async function handle(t) {
     return;
   }
   if (a === 'remove') {
+    const revision = s[value]?.find(row => row.id === id)?.revision;
     confirm('Remove this item?', 'This change affects the shared household schedule.', 'Remove', async () => {
-      await act('removeRecord', { collection: value, id });
+      await act('removeRecord', { collection: value, id, revision });
       close();
       notify('Item removed.');
     });
@@ -788,7 +801,10 @@ async function handle(t) {
         'Leave household',
         'leaveHousehold',
       ],
-      'delete-account': [
+      'delete-account': s.spark ? [
+        'Request account deletion?', 'The staging administrator will review your request and remove your account and personal access.',
+        'Send request', 'requestDeletion',
+      ] : [
         'Delete your account?',
         'This permanently deletes your account and its membership data. An owner may need to transfer ownership before deletion.',
         'Delete account',
@@ -799,7 +815,7 @@ async function handle(t) {
     confirm(title, msg, button, async () => {
       await act(name, id ? { id } : {});
       close();
-      notify('Done.');
+      notify(name === 'requestDeletion' ? 'Account deletion requested.' : 'Done.');
     });
     return;
   }
