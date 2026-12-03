@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { householdImportView, submitHouseholdImport } from '../web/household-import.js';
+import { mergeSymbols } from '../web/club-symbols.js';
+import icons from '../web/icons/fictional-clubs.json' with { type: 'json' };
 
 const state = { mode: 'firebase', online: true, role: 'owner', user: { uid: 'owner' },
   household: { id: 'my-family', name: 'Fictional family', timezone: 'Europe/Stockholm' } };
@@ -12,6 +14,29 @@ const preview = (file, s = state) => {
   }).then(() => modal);
 };
 const json = value => new File([JSON.stringify(value)], 'board.json', { type: 'application/json' });
+test('separate catalog entries with the same badge and overlapping aliases survive export, replay and the size limit', () => {
+  const image = icons.l[0][2];
+  const row = (...names) => ({sport: 'Handball', names, image});
+  const incoming = [row('East juniors','United'), row('West juniors','United'), row('United'), row('United')];
+  const first = mergeSymbols([], incoming);
+  assert.equal(first.added, 4);
+  assert.deepEqual(first.rows, incoming);
+  const replay = mergeSymbols(first.rows, incoming.toReversed());
+  assert.deepEqual([replay.added, replay.updated], [0, 0]);
+  assert.deepEqual(replay.rows, first.rows);
+  const expanded=mergeSymbols(first.rows,[row('East juniors','East under 12','United'),row('West juniors','United')]);
+  assert.equal(expanded.added, 0);
+  assert.equal(expanded.updated, 1);
+  assert.equal(expanded.rows.length, 4);
+  const mixed = mergeSymbols(first.rows.slice(0, 2),
+    [row('West under 12','United'), row('East juniors','United')]);
+  assert.deepEqual(mixed.rows[0], first.rows[0]);
+  assert.ok(mixed.rows[1].names.includes('West under 12'));
+  const smallImage = 'data:image/png;base64,iVBORw0KGgo=';
+  const full = Array.from({length:1800}, (_,i) => ({sport:'Handball', names:['Club '+i], image:smallImage}));
+  assert.equal(mergeSymbols(full, full).rows.length, 1800);
+  assert.throws(() => mergeSymbols(full,[{...full[0], names:['Another club']}]), /1–1,800/);
+});
 test('board and calendar files show a destination, item preview and a separate confirm action', async () => {
   const calendar = new File([['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:meal@teamsheet',
     'DTSTART;TZID=Europe/Stockholm:20261017T073000','SUMMARY:Family breakfast','END:VEVENT','END:VCALENDAR'].join('\r\n')], 'day.ics');
