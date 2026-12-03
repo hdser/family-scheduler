@@ -21,7 +21,7 @@ async function createHousehold(page, name) {
   await expect(page.locator('.household-name')).toHaveText(name);
 }
 
-test('a parent can review copied event text directly from the free household settings', async ({ page }) => {
+test('a parent can read a whole forwarded email and cancel before saving in the free household', async ({ page }) => {
   await signUp(page, 'paste-' + randomUUID() + '@example.com');
   await createHousehold(page, 'Fictional mail family');
   await openSettings(page);
@@ -30,14 +30,24 @@ test('a parent can review copied event text directly from the free household set
   await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
   await expect(sheet).toContainText('This household has no forwarding address.');
   await expect(button(sheet, 'Paste')).toBeVisible();
-  await sheet.getByRole('textbox', { name: 'Event text', exact: true })
-    .fill('Basketball practice for Robin on 2031-02-04 from 16:00 to 18:00 at Maple Hall');
+  await sheet.getByRole('textbox', { name: 'Email message', exact: true }).fill([
+    'From: The coach <coach@example.org>',
+    'Date: 1 February 2031 at 09:00',
+    'Subject: Basketball practice',
+    '',
+    'Hi parents,',
+    'Basketball practice for Robin on 2031-02-04 from 16:00 to 18:00 at Maple Hall.',
+    'Thanks, the coach',
+  ].join('\n'));
   await expect(button(sheet, 'Paste')).toBeHidden();
-  await button(sheet, 'Review event').click();
-  await expect(sheet.getByLabel('Date', { exact: true })).toHaveValue('2031-02-04');
-  await expect(sheet.getByLabel('Start time', { exact: true })).toHaveValue('16:00');
-  await expect(sheet.getByLabel('Place', { exact: true })).toHaveValue('Maple Hall');
-  await expect(button(sheet, 'Add event')).toBeVisible();
+  await button(sheet, 'Find events and to-dos').click();
+  const item = sheet.locator('.email-item');
+  await expect(item).toHaveCount(1);
+  await item.getByText('Edit details', { exact: true }).click();
+  await expect(item.getByLabel('Date', { exact: true })).toHaveValue('2031-02-04');
+  await expect(item.getByLabel('Start time', { exact: true })).toHaveValue('16:00');
+  await expect(item.getByLabel('Place', { exact: true })).toHaveValue('Maple Hall');
+  await expect(button(sheet, 'Add selected')).toBeVisible();
   await button(sheet, 'Close').click();
   await page.goto('/?calendar=day&date=2031-02-04');
   await expect(page.locator('.planner-agenda')).not.toContainText('Basketball practice');

@@ -28,7 +28,8 @@
   },
   "dependencies": {
     "firebase": "12.10.0",
-    "ical.js": "2.2.1"
+    "ical.js": "2.2.1",
+    "postal-mime": "2.7.6"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

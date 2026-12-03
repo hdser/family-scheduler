@@ -88,6 +88,7 @@ public final class DemoActivity extends Activity {
                     for (String value : accepted.toLowerCase(Locale.ROOT).split(",")) {
                         switch (value.trim()) {
                             case ".json": case "application/json": types.add("application/json"); break;
+                            case ".eml": case "message/rfc822": types.add("message/rfc822"); break;
                             case ".jpg": case ".jpeg": case "image/jpeg": types.add("image/jpeg"); break;
                             case ".png": case "image/png": types.add("image/png"); break;
                             case ".webp": case "image/webp": types.add("image/webp"); break;

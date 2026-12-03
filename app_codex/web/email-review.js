@@ -1,0 +1,199 @@
+import { parseEmailEvents } from '../shared/email-events.js';
+import { cleanFields, complete } from '../shared/records.js';
+import { dayKey } from '../shared/schedule.js';
+import { calendarCategory, normalizeCalendarScopes } from './calendar.js';
+import { H, btn, canEdit, dateLabel, displayTime, field, hm, who } from './ui.js';
+
+function itemDate(row) {
+  return row.collection === 'todos' ? row.fields.due : row.fields.start;
+}
+
+async function emailItemId(candidate) {
+  const { fields, collection, source } = candidate;
+  const canonical = JSON.stringify([collection, fields.title, itemDate(candidate), fields.end || '',
+    fields.place || '', [...(fields.personIds || [])].sort(), itemDate(candidate) ? '' : [source, candidate.startTime, candidate.endTime]])
+    .normalize('NFC').toLowerCase().replace(/\s+/gu, ' ');
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
+  return 'email-' + Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export async function openEmailReview(s, entry, text, open) {
+  if (!canEdit(s)) throw Error('A household editor can add events from email.');
+  const original = text.trim();
+  if (!original) throw Error('Paste the email or open an email file first.');
+  if (original.length > 200000) throw Error('This message is too long. Open the latest message in the email thread and try again.');
+  const household = s.household.id, user = s.user?.uid;
+  entry.text = original;
+  if (entry.emailReview?.text !== original) {
+    const timezone = s.household.timezone;
+    const candidates = parseEmailEvents(original, { today: dayKey(s.now || new Date(), timezone), people: s.people, timezone });
+    const rows = await Promise.all(candidates.map(async candidate => ({
+      ...candidate, id: await emailItemId(candidate),
+      selected: !candidate.needsReview.length && Boolean(itemDate(candidate)) &&
+        !candidate.fields.optional && candidate.fields.status !== 'tentative',
+    })));
+    for (const row of rows.filter(candidate => candidate.relatedTitle)) {
+      const related = rows.filter(event => {
+        if (event.collection !== 'events') return false;
+        const title = event.fields.title, year = event.fields.start?.slice(0, 4);
+        return [title, title + ' ' + year].some(name =>
+          name.localeCompare(row.relatedTitle, undefined, { sensitivity: 'base' }) === 0);
+      });
+      if (related.length === 1) row.relatedEventId = related[0].id;
+    }
+    if (s.household?.id !== household || s.user?.uid !== user) return;
+    entry.emailReview = { name: 'email-review', household, user, rows: [...new Map(rows.map(row => [row.id, row])).values()],
+      text: original, shareId: entry.shareId };
+  }
+  for (const row of entry.emailReview.rows) {
+    if (s[row.collection]?.some(record => record.id === row.id)) {
+      row.saved = true;
+      row.selected = false;
+    }
+  }
+  open(entry.emailReview);
+}
+
+function summary(row) {
+  const { fields } = row, start = itemDate(row), end = fields.end;
+  if (!start) return [row.collection === 'todos' ? 'Due date unclear' : 'Date unclear',
+    [displayTime(row.startTime), displayTime(row.endTime)].filter(Boolean).join(' – ')].filter(Boolean).join(' · ');
+  const dateAndTime = stamp => [dateLabel(stamp, { day: 'numeric', month: 'short', year: 'numeric' }), displayTime(stamp)].filter(Boolean).join(' · ');
+  const when = dateAndTime(start);
+  if (!end || end === start) return when;
+  const finish = start.slice(0, 10) === end.slice(0, 10) ? displayTime(end) : dateAndTime(end);
+  return finish ? when + ' – ' + finish : when;
+}
+
+function reviewRow(row, i, s) {
+  const { fields, selected, saved } = row, task = row.collection === 'todos';
+  const start = itemDate(row) || '', end = fields.end || '';
+  const input = (label, key, type, value) => field(label, key + '-' + i, { type, value });
+  const recipients = fields.personIds || [];
+  const options = row.dateOptions || [];
+  const dateChoice = !saved && options.length ? '<label class="field">Choose a date<select data-email-date-choice>' +
+    '<option value="">Select a date</option>' + options.map(date =>
+      '<option value="' + H(date) + '"' + (date === start.slice(0, 10) ? ' selected' : '') + '>' +
+      H(dateLabel(date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })) + '</option>').join('') +
+    '</select></label>' : '';
+  const people = s.people.length ? '<fieldset class="people-field"><legend>Who</legend>' +
+    s.people.map(person => '<label class="check-row"><input type="checkbox" name="people-' + i +
+      '" value="' + H(person.id) + '"' + (recipients.includes(person.id) ? ' checked' : '') + '>' + H(person.name) + '</label>').join('') + '</fieldset>' : '';
+  return '<section class="email-item" data-index="' + i + '"><label class="email-choice">' +
+    '<input type="checkbox" name="pick-' + i + '"' + (selected ? ' checked' : '') + (saved ? ' disabled' : '') + '>' +
+    '<span><small>' + (task ? 'To-do' : 'Event') + (saved ? ' · Already added' : '') + '</small><strong data-email-title>' + H(fields.title) +
+    '</strong><span data-email-when>' + H(summary(row)) + '</span>' +
+    '<span data-email-meta>' + H(itemMeta(s, row)) + '</span></span></label>' +
+    (saved ? '' : (row.needsReview.length ? '<p class="email-check">' + H(row.needsReview.join(' ')) + '</p>' : '') + dateChoice +
+      '<details><summary>Edit details</summary><div class="email-fields">' +
+      input('Title', 'title', 'text', fields.title) +
+      (task ? input('Due date', 'date', 'date', start.slice(0, 10)) + input('Due time', 'start', 'time', row.startTime || hm(start)) :
+        '<div class="form-grid">' + input('Date', 'date', 'date', start.slice(0, 10)) +
+        input('Last date', 'through', 'date', end.slice(0, 10) !== start.slice(0, 10) ? end.slice(0, 10) : '') + '</div>' +
+        '<div class="form-grid">' + input('Start time', 'start', 'time', row.startTime || hm(start)) + input('End time', 'end', 'time', row.endTime || hm(end)) + '</div>' +
+        input('Place', 'place', 'text', fields.place || '')) +
+      people + (row.source ? '<blockquote>' + H(row.source) + '</blockquote>' : '') + '</div></details>') + '</section>';
+}
+
+export function emailReviewView(s, m) {
+  if (!m.rows.length) return ['Review email', '<h3>No schedule items found</h3>' +
+    '<p>Team Sheet couldn’t identify an event or deadline in this message.</p>' + btn('Back to email', 'back')];
+  return ['Review email', '<form data-form="email-selection"><p>Choose what to add to your household schedule.</p>' +
+    m.rows.map((row, i) => reviewRow(row, i, s)).join('') +
+    '<div class="form-footer"><button class="button primary" type="submit"' +
+    (m.rows.some(row => row.selected && !row.saved) ? '' : ' disabled') + '>Add selected</button></div></form>'];
+}
+
+function readRow(item, row) {
+  const i = item.dataset.index;
+  const val = key => item.querySelector('[name="' + key + '-' + i + '"]')?.value.trim() || '';
+  row.selected = item.querySelector('[name="pick-' + i + '"]').checked;
+  if (row.saved) return;
+  row.fields.title = val('title');
+  row.fields.personIds = [...item.querySelectorAll('[name="people-' + i + '"]:checked')].map(input => input.value);
+  const date = val('date'), time = val('start');
+  row.startTime = time;
+  row.endTime = val('end');
+  const start = date && date + (time ? 'T' + time : '');
+  if (row.collection === 'todos') row.fields.due = start;
+  else {
+    row.fields.start = start;
+    row.fields.place = val('place');
+    const last = val('through'), endTime = val('end');
+    row.fields.end = date && (last || endTime) ? (last || date) + (endTime ? 'T' + endTime : '') : null;
+  }
+}
+
+function itemMeta(s, { fields }) {
+  return [fields.personIds?.length ? who(s, fields) : '', fields.place, fields.optional && 'Optional',
+    fields.status === 'tentative' && 'Possible'].filter(Boolean).join(' · ');
+}
+
+export function updateEmailSelection(s, form, m, target) {
+  const item = target.closest('.email-item');
+  if (!item) return;
+  const row = m.rows[Number(item.dataset.index)];
+  if (target.hasAttribute('data-email-date-choice') && target.value) {
+    item.querySelector('[name="date-' + item.dataset.index + '"]').value = target.value;
+    item.querySelector('[name="pick-' + item.dataset.index + '"]').checked = true;
+  }
+  readRow(item, row);
+  item.querySelector('[data-email-title]').textContent = row.fields.title;
+  item.querySelector('[data-email-when]').textContent = summary(row);
+  item.querySelector('[data-email-meta]').textContent = itemMeta(s, row);
+  form.querySelector('[type=submit]').disabled = !m.rows.some(value => value.selected && !value.saved);
+}
+
+export async function saveEmailSelection({ s, m, u, store, form, open, close, notify }) {
+  const inHousehold = () => s.household?.id === m.household && s.user?.uid === m.user && canEdit(s);
+  if (!inHousehold()) throw Error('Open the email again in the household where you want to save it.');
+  const chosen = [];
+  for (const item of form.querySelectorAll('.email-item')) {
+    const i = Number(item.dataset.index), row = m.rows[i];
+    readRow(item, row);
+    if (row.saved || !row.selected) continue;
+    const value = name => form.elements[name + '-' + i]?.value;
+    try {
+      if (!row.fields.title) throw Error('Enter a title.');
+      if (!itemDate(row)) throw Error('Choose a date.');
+      if (value('end') && !value('start')) throw Error('Choose a start time or clear the end time.');
+      if (value('start') && value('through') && !value('end'))
+        throw Error('Choose an end time for the last date, or clear the start time for an all-day event.');
+      const fields = complete(row.collection, cleanFields(row.collection, row.fields, true));
+      chosen.push({ row, fields, item, i });
+    } catch (error) {
+      item.querySelector('details').open = true;
+      item.querySelector('input[name="' + (!row.fields.title ? 'title' : 'date') + '-' + i + '"]').focus();
+      throw Error((row.fields.title ? row.fields.title + ' — ' : '') + error.message);
+    }
+  }
+  if (!chosen.length) throw Error('Choose at least one event or to-do.');
+  // Save an event before any deadline that links to it, including on a partial retry.
+  chosen.sort((a, b) => Number(a.row.collection === 'todos') - Number(b.row.collection === 'todos'));
+  for (const { row, fields, item, i } of chosen) {
+    if (!inHousehold()) throw Error('The active household changed.');
+    if (row.relatedEventId && m.rows.some(event => event.id === row.relatedEventId && event.saved))
+      fields.eventId = row.relatedEventId;
+    await store.addEmailItem(row.collection, row.id, fields);
+    row.saved = true;
+    row.selected = false;
+    item.outerHTML = reviewRow(row, i, s);
+  }
+  if (!inHousehold()) return;
+  if (m.shareId) await store.removeDraft(m.shareId);
+  const first = chosen[0];
+  const people = first.fields.personIds || [];
+  if (u.person !== 'all' && people.length && !people.includes(u.person)) u.person = people[0];
+  if (first.row.collection === 'events') {
+    u.view = 'calendar'; u.period = 'day'; u.date = first.fields.start.slice(0, 10);
+    const category = calendarCategory({ ...first.fields, collection: 'events' }, new Map(s.clubs.map(club => [club.id, club])));
+    if (u.calendarScopes?.length && !u.calendarScopes.includes(category))
+      u.calendarScopes = normalizeCalendarScopes([...u.calendarScopes, category]);
+  } else {
+    u.view = 'tasks'; u.todoView = 'open';
+    if (!people.length) u.person = 'all';
+  }
+  if (chosen.length === 1) open({ name: first.row.collection === 'events' ? 'event' : 'task', id: first.row.id }, true);
+  else close();
+  notify(chosen.length === 1 ? 'Added to your household schedule.' : 'Added ' + chosen.length + ' items to your household schedule.');
+}

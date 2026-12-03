@@ -1,10 +1,12 @@
 import { loadSymbols, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
+import { readEmailFile } from './email-file.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
 import { calendarCategories, normalizeCalendarPreferences, normalizeCalendarScopes } from './calendar.js';
 import { modalContent, submitFlow, editData, changeEntryType, itemFor, feedTeamOptions } from './flows.js';
 import { updateSeriesPreview } from './weekly-event.js';
+import { openEmailReview, updateEmailSelection } from './email-review.js';
 import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
 import { exportHouseholdSchedule } from './household-import.js';
@@ -111,7 +113,7 @@ function rememberEntryDraft() {
     (m.entryDrafts ||= {})[form.dataset.collection] = editData(s, form, false);
 }
 function open(m, replace = false, writeRoute = true) {
-  if (s.household && !canEdit(s) && ['edit', 'add', 'describe', 'calendar-entry', 'import'].includes(m.name)) {
+  if (s.household && !canEdit(s) && ['edit', 'add', 'describe', 'calendar-entry', 'email-review', 'import'].includes(m.name)) {
     m = { name: 'unavailable', message: 'A caregiver with edit access can add or change household items.' };
   }
   const parent = stack.at(-1);
@@ -241,6 +243,18 @@ function drawSheet(force = false) {
     focus?.focus({ preventScroll: true });
   }
 }
+async function openSharedDraft(id, writeRoute = true) {
+  const household = s.household?.id, user = s.user?.uid;
+  const draft = await store.sharedDraft(id);
+  if (s.household?.id !== household || s.user?.uid !== user) return;
+  if (draft.kind === 'email' && canEdit(s)) {
+    const source = { name: 'describe', value: 'email', shareId: id, text: draft.text };
+    open(source, false, writeRoute);
+    await openEmailReview(s, source, draft.text, next => {
+      if (stack.at(-1) === source) open(next, false, writeRoute);
+    });
+  } else open({ name: 'import', shareId: id, draft }, false, writeRoute);
+}
 function applyQuery() {
   if (stack.at(-1)?.name === 'auth' || pendingLink || signingOut || s.deletingAccount || openedLink === location.search || s.loading || !s.user) return;
   openedLink = location.search;
@@ -258,8 +272,7 @@ function applyQuery() {
     open(
       {
         name: 'unavailable',
-        message:
-          'The shared file could not be saved. Share up to four JPEG, PNG or WebP images up to 6 MB combined, or paste the message.',
+        message: 'The share could not be saved. Share one .eml, plain text, or up to four JPEG, PNG or WebP images. Files can total up to 6 MB.',
       },
       false,
       false,
@@ -303,9 +316,7 @@ function applyQuery() {
   if (p.has('share')) {
     const id = p.get('share');
     pendingLink = true;
-    store
-      .sharedDraft(id)
-      .then((draft) => open({ name: 'import', shareId: id, draft }, false, false))
+    openSharedDraft(id, false)
       .catch((e) => open({ name: 'unavailable', message: e.message }, false, false))
       .finally(() => {
         pendingLink = false;
@@ -739,7 +750,7 @@ async function handle(t) {
     return;
   }
   if (a === 'draft-resume') {
-    open({ name: 'import', shareId: id, draft: await store.sharedDraft(id) });
+    await openSharedDraft(id);
     return;
   }
   if (a === 'draft-discard') {
@@ -940,7 +951,9 @@ document.addEventListener('input', (e) => {
     stack.at(-1).sender = e.target.value;
   if (e.target.form?.hasAttribute('data-weekly-review')) updateSeriesPreview(e.target.form, s);
   if (e.target.name === 'symbolSearch') currentSymbolSearch(e.target);
-  if (e.target.form?.dataset.form === 'description') {
+  if (e.target.form?.dataset.form === 'email-selection')
+    updateEmailSelection(s, e.target.form, stack.at(-1), e.target);
+  if (e.target.name === 'description' && ['description', 'email-message'].includes(e.target.form?.dataset.form)) {
     stack.at(-1).text = e.target.value;
     e.target.form.querySelector('[type="submit"]').disabled = !e.target.value.trim();
     const paste = e.target.form.querySelector('[data-action="paste-email"]');
@@ -958,8 +971,24 @@ document.addEventListener('invalid', (e) => {
   const fields = e.target.closest('details[data-series-fields]');
   if (fields) fields.open = true;
 }, true);
-document.addEventListener('change', (e) => {
+document.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.name === 'emailFile' && el.files?.length) {
+    const modal = stack.at(-1), file = el.files[0], input = el.form.elements.description;
+    const previousText = input.value;
+    try {
+      const text = await readEmailFile(file);
+      if (!el.isConnected || modal !== stack.at(-1) || file !== el.files[0] || previousText !== input.value) return;
+      input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      await openEmailReview(s, modal, text, next => {
+        if (el.isConnected && modal === stack.at(-1) && file === el.files[0]) open(next);
+      });
+    } catch (error) {
+      if (el.isConnected && modal === stack.at(-1)) fail(error);
+    } finally { if (file === el.files[0]) el.value = ''; }
+    return;
+  }
   if (stack.at(-1)?.name === 'calendar-settings' && Object.hasOwn(ui.calendarPreferences, el.name)) {
     ui.calendarPreferences = normalizeCalendarPreferences({
       ...ui.calendarPreferences, [el.name]: el.type === 'checkbox' ? el.checked : el.value,

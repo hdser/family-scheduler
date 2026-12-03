@@ -1,3 +1,5 @@
+import { isEmailFile } from './email-share.js';
+
 const db = () =>
   new Promise((resolve, reject) => {
     const request = indexedDB.open('team-sheet-device-v1', 1);
@@ -88,16 +90,18 @@ export async function listDrafts(scope) {
   });
 }
 export async function saveDraft({ text = '', files = [], kind = null, personId = null }, scope = null) {
+  const emailFile = kind === 'email' && files.length === 1 && isEmailFile(files[0]);
   if (
     files.length > 4 ||
     files.some(
-      (f) => !['image/png', 'image/jpeg', 'image/webp'].includes(f.type) || f.size > 6 * 1024 * 1024,
+      (f) => !emailFile && !['image/png', 'image/jpeg', 'image/webp'].includes(f.type),
     ) ||
     files.reduce((total, f) => total + f.size, 0) > 6 * 1024 * 1024
   ) {
-    throw Error('Share up to four JPEG, PNG or WebP images, up to 6 MB in total.');
+    throw Error('Share one .eml file or up to four JPEG, PNG or WebP images, up to 6 MB in total.');
   }
-  if (String(text).length > 30000) throw Error('Shorten the message to 30,000 characters.');
+  if (String(text).length > (kind === 'email' ? 200000 : 30000))
+    throw Error(kind === 'email' ? 'Share the latest email from this thread.' : 'Shorten the message to 30,000 characters.');
   const id = crypto.randomUUID();
   await localSet('draft:' + id, { text, files, kind, personId, scope, created: Date.now() });
   return id;

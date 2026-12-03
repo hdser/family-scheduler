@@ -51,6 +51,8 @@ import { calendarCategories, calendarCategory, calendarLegend, normalizeCalendar
 import { validDate } from '../shared/records.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription } from '../shared/event-description.js';
+import { emailReviewView, openEmailReview, saveEmailSelection } from './email-review.js';
+import { looksLikeEmail } from './email-share.js';
 import { seriesSummary, weekdays, weeklyRecap, weeklySpan } from './weekly-event.js';
 import { exportPossibleEvents, possibleEventPicker, personalCalendarActions } from './match-calendars.js';
 import { householdImportView, submitHouseholdImport } from './household-import.js';
@@ -82,12 +84,14 @@ function manualEmailOnly(s) {
 function emailEntry(s, m) {
   const text = m.text || '';
   return ['Add from email',
-    '<form data-form="description"><p>In your mail app, copy the lines with one event’s name, date and time. Paste them here to review the calendar entry.</p>' +
-      '<div class="field"><div class="email-field-heading"><label for="email-event-text">Event text</label>' +
+    '<form data-form="email-message"><p>Paste the whole email or open the original email file.</p>' +
+      '<div class="field"><div class="email-field-heading"><label for="email-event-text">Email message</label>' +
         '<button type="button" class="text-button" data-action="paste-email"' + (text ? ' hidden' : '') + '>Paste</button></div>' +
-        '<textarea id="email-event-text" name="description" aria-describedby="email-paste-help" placeholder="Handball practice on Friday, 16:00–17:30 at North Arena">' + H(text) + '</textarea>' +
+        '<textarea id="email-event-text" name="description" aria-describedby="email-paste-help" placeholder="Paste your email here">' + H(text) + '</textarea>' +
         '<span class="hint" id="email-paste-help" role="status"></span></div>' +
-      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Review event</button></form>' +
+      '<label class="email-file-picker">' + icon('upload') + 'Open an email file (.eml)' +
+      '<input type="file" name="emailFile" accept=".eml,message/rfc822"></label>' +
+      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Find events and to-dos</button></form>' +
     (manualEmailOnly(s) ? '<p class="hint">This household has no forwarding address.</p>' : '')];
 }
 
@@ -1118,7 +1122,7 @@ function settings(s) {
   body += section(
     'Imports and calendars',
     (canEdit(s) ? (manualEmailOnly(s)
-      ? rowButton('Add from email', 'Copy event details from your mail app.', 'forwarding', '', 'mail')
+      ? rowButton('Add from email', 'Paste a whole email or open an email file.', 'forwarding', '', 'mail')
       : rowButton('Email forwarding', '', 'forwarding', '', 'mail')) : '') +
       (s.spark ? rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar')
         : rowButton('Calendar subscriptions', 'Subscribe on another calendar app.', 'feeds', '', 'calendar')) +
@@ -1492,6 +1496,8 @@ export function modalContent(s, u, m) {
       ];
     case 'describe':
       return m.value === 'email' ? emailEntry(s, m) : describeEvent(m);
+    case 'email-review':
+      return emailReviewView(s, m);
     case 'import':
       return imageImportView(s, u, m);
     case 'inbox':
@@ -1714,8 +1720,11 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
       notify('Filter file ready to import in Gmail.');
     return;
   }
+  if (type === 'email-message') return openEmailReview(s, m, v('description'), open);
+  if (type === 'email-selection') return saveEmailSelection({ s, m, u, store, form, open, close, notify });
   if (type === 'description' || (type === 'import' && canFillImport(s, m, v('text')))) {
     const text = v(type === 'description' ? 'description' : 'text');
+    if (looksLikeEmail(text)) return openEmailReview(s, m, text, open);
     reviewDescription(s, u, m, text, open, v('personId') || m.draft?.personId || u.person);
     return;
   }

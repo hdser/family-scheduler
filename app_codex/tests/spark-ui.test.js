@@ -47,7 +47,6 @@ test('free-plan household screens offer working settings, calendar export and of
     { ...full, settings: { forwardingAvailable: false } }]) {
     const settings = modal(local, 'settings');
     assert.match(settings, />Add from email</);
-    assert.match(settings, /Copy event details from your mail app\./);
     assert.doesNotMatch(settings, />Email forwarding</);
   }
   assert.ok(hasAction(modal(full, 'settings'), 'feeds'));
@@ -62,7 +61,8 @@ test('email setup exposes only actions that the current member and service suppo
     const form = modal(s, 'forwarding');
     assert.match(form, /<textarea\b/);
     assert.match(form, /This household has no forwarding address\./);
-    assert.match(form, />Review event</);
+    assert.match(form, />Email message</);
+    assert.match(form, />Find events and to-dos</);
     assert.equal(hasAction(form, 'alias'), false);
     assert.equal(hasAction(form, 'gmail-forwarding'), false);
   }

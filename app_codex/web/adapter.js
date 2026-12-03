@@ -1,5 +1,6 @@
 import { runtime } from './firebase-config.js';
 import { clearLocal, localGet, localSet, localDelete, saveDraft, listDrafts } from './local.js';
+import { readEmailFile } from './email-file.js';
 import { readDemo, updateDemo, demoJSON, demoKey, demoImport, applyDemoReview } from './demo.js';
 import { editBase, reviewedEdit } from './edits.js';
 import { applyScheduleRecords, importCounts, scheduleChunkSize, validateScheduleRecords } from '../shared/schedule-persistence.js';
@@ -398,7 +399,7 @@ async function refreshSettings(hid = state.household?.id, active = epoch) {
 async function live(path, body, method) {
   return cloud.request('households/' + encode(state.household.id) + '/' + path, body, method);
 }
-async function queue(collection, recordId, fields, isNew = false, base = null, shareId = null) {
+async function queue(collection, recordId, fields, isNew = false, base = null, { shareId, ifAbsent } = {}) {
   writable();
   if (collection === 'people' && state.role !== 'owner')
     throw Error('Only the household owner can manage family profiles.');
@@ -406,9 +407,11 @@ async function queue(collection, recordId, fields, isNew = false, base = null, s
     throw Error('This item cannot be edited.');
   if (state.mode === 'demo')
     return mutateDemo((data) => {
-      applyPending(data, { collection, recordId, fields });
+      if (!ifAbsent || !data[collection].some(row => row.id === recordId))
+        applyPending(data, { collection, recordId, fields });
       return { id: recordId };
     }, shareId);
+  if (ifAbsent && state[collection].some(row => row.id === recordId)) return { id: recordId };
   if (!state.online && !trusted())
     throw Error('Enable trusted-device offline storage before editing offline.');
   const old = state[collection].find((r) => r.id === recordId);
@@ -419,6 +422,7 @@ async function queue(collection, recordId, fields, isNew = false, base = null, s
     fields,
     base: base || editBase(old, fields),
     isNew,
+    ...(ifAbsent ? { ifAbsent: true } : {}),
   };
   state.pending.push(p);
   await snapshot();
@@ -441,6 +445,7 @@ async function drain() {
           base: p.base,
           idempotencyKey: p.id,
           create: p.isNew,
+          ...(p.ifAbsent ? { revision: 0 } : {}),
         });
         if (epoch !== active) break;
         applyPending(remote, p);
@@ -448,7 +453,9 @@ async function drain() {
       } catch (e) {
         if (epoch !== active || !e.status || e.status >= 500 || e.status === 429) break;
         state.pending.shift();
-        state.conflicts.push({
+        // Two adults can select the same email item while offline. Its stable ID
+        // and create precondition let the first saved copy keep any later edits.
+        if (!(p.ifAbsent && e.status === 409)) state.conflicts.push({
           ...p,
           current:
             e.data?.current ||
@@ -737,10 +744,14 @@ export const store = {
     return result;
   },
   patch: (c, id, fields, base) => queue(c, id, fields, false, base),
+  async addEmailItem(collection, id, fields) {
+    if (!['events', 'todos'].includes(collection)) throw Error('Unsupported email item.');
+    return queue(collection, id, fields, true, null, { ifAbsent: true });
+  },
   async add(collection, fields, photos, shareId) {
     const id = idOf();
     if (state.spark || !photos?.length) {
-      const result = await queue(collection, id, fields, true, null, shareId);
+      const result = await queue(collection, id, fields, true, null, { shareId });
       if (state.spark && shareId) await localDelete('draft:' + shareId);
       return result;
     }
@@ -786,14 +797,21 @@ export const store = {
   listDrafts: () => listDrafts(scope),
   enqueueDraft: (p) => saveDraft(p, scope),
   async sharedDraft(id) {
+    const openedAt = epoch;
     const draft = await localGet('draft:' + id);
-    if (!draft || (draft.scope && draft.scope !== scope))
+    if (!draft || openedAt !== epoch || (draft.scope && draft.scope !== scope))
       throw Error('This shared draft is unavailable for this account.');
     if (Date.now() - draft.created > 86400000) {
       await localDelete('draft:' + id);
       throw Error('This shared draft expired. Share it again.');
     }
-    if (!draft.scope && scope) {
+    const emailFile = draft.kind === 'email' && draft.files[0];
+    if (emailFile) {
+      draft.text = await readEmailFile(emailFile);
+      if (openedAt !== epoch) throw Error('This shared draft is unavailable for this account.');
+      draft.files = [];
+    }
+    if (emailFile || (!draft.scope && scope)) {
       draft.scope = scope;
       await localSet('draft:' + id, draft);
     }

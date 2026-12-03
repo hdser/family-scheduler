@@ -5,7 +5,8 @@ import { extname } from 'node:path';
 
 const root = new URL('../', import.meta.url);
 const assets = new Map();
-for (const [directory, prefix] of [['web/', '/'], ['web/icons/', '/icons/'], ['shared/', '/shared/']]) {
+for (const [directory, prefix] of [['web/', '/'], ['web/icons/', '/icons/'], ['shared/', '/shared/'],
+  ['node_modules/postal-mime/src/', '/vendor/postal-mime/']]) {
   for (const file of await readdir(new URL(directory, root), { withFileTypes: true })) {
     if (file.isFile()) assets.set(prefix + file.name, new URL(directory + file.name, root));
   }
@@ -25,6 +26,8 @@ createServer(async (req, res) => {
   }
   try {
     let bytes = await readFile(file);
+    if (path === '/index.html')
+      bytes = bytes.toString().replace('<script type="module"', '<script type="importmap">{"imports":{"postal-mime":"/vendor/postal-mime/postal-mime.js"}}</script><script type="module"');
     if (path === '/firebase-config.js')
       bytes = bytes.toString().replace('__TEAM_SHEET_RUNTIME__', JSON.stringify({ firebase: null, emulators: false, vapidKey: '' }));
     if (path === '/sw.js')
