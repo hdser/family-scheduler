@@ -47,7 +47,8 @@ import {
   itemKey,
 } from './ui.js';
 import { todayOf, entries, changeLabel, invitationControls, verificationControls } from './screens.js';
-import { calendarCategories, calendarCategory, normalizeCalendarPreferences, normalizeCalendarScopes } from './calendar.js';
+import { calendarCategories, calendarCategory, calendarLegend, normalizeCalendarPreferences, normalizeCalendarScopes, schoolDaySlots } from './calendar.js';
+import { validDate } from '../shared/records.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription } from '../shared/event-description.js';
 import { seriesSummary, weekdays, weeklyRecap, weeklySpan } from './weekly-event.js';
@@ -66,15 +67,28 @@ const linkTypes = {
   todos: 'To-do',
 };
 function describeEvent(m) {
-  const text = m.text || '', fromEmail = m.value === 'email';
+  const text = m.text || '';
   return [
-    fromEmail ? 'Paste an email' : 'Describe an event',
+    'Describe an event',
     '<form data-form="description">' +
-      (fromEmail ? '<p>Paste the part about one event, including its date and time. You can edit the details before saving.</p>' : '') +
-      textarea(fromEmail ? 'Event text from the email' : 'What’s happening?', 'description', text, 'Birthday party tomorrow from 5pm to 8pm at Maple Hall') +
+      textarea('What’s happening?', 'description', text, 'Birthday party tomorrow from 5pm to 8pm at Maple Hall') +
       '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Fill in details</button>' +
     '</form>',
   ];
+}
+function manualEmailOnly(s) {
+  return s.spark || s.mode === 'demo' || s.settings?.forwardingAvailable === false;
+}
+function emailEntry(s, m) {
+  const text = m.text || '';
+  return ['Add from email',
+    '<form data-form="description"><p>In your mail app, copy the lines with one event’s name, date and time. Paste them here to review the calendar entry.</p>' +
+      '<div class="field"><div class="email-field-heading"><label for="email-event-text">Event text</label>' +
+        '<button type="button" class="text-button" data-action="paste-email"' + (text ? ' hidden' : '') + '>Paste</button></div>' +
+        '<textarea id="email-event-text" name="description" aria-describedby="email-paste-help" placeholder="Handball practice on Friday, 16:00–17:30 at North Arena">' + H(text) + '</textarea>' +
+        '<span class="hint" id="email-paste-help" role="status"></span></div>' +
+      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Review event</button></form>' +
+    (manualEmailOnly(s) ? '<p class="hint">This household has no forwarding address.</p>' : '')];
 }
 
 function reviewDescription(s, u, m, text, open, person) {
@@ -104,6 +118,11 @@ function reviewDescription(s, u, m, text, open, person) {
 }
 const nameOf = (r) => r?.title || r?.label || r?.name || '';
 export function itemFor(s, id, date) {
+  const schoolDay = id.match(/^school-day:([A-Za-z0-9_-]+):(\d{4}-\d{2}-\d{2})$/);
+  if (schoolDay && validDate(schoolDay[2])) {
+    const [, person, day] = schoolDay;
+    return schoolDaySlots(entries(s, day, day, person), s.timetable || [], person).find(row => row.id === id);
+  }
   const dated = id.match(/^[rsb]:.+:(\d{4}-\d{2}-\d{2})$/);
   const ev = s.events.find((e) => e.id === id);
   const d = dated?.[1] || ev?.start?.slice(0, 10) || date || todayOf(s);
@@ -149,6 +168,15 @@ function eventDetail(s, id, date) {
       'Item unavailable',
       empty('This item is unavailable', 'It may have been removed or belong to another household.'),
     ];
+  if (r.schoolLessons) {
+    const lessons = r.schoolLessons.map(lesson => rowButton(lesson.title,
+      [displayTime(lesson.start) + '–' + displayTime(lesson.end), lesson.place].filter(Boolean).join(' · '),
+      'event', itemKey(lesson), 'chevron', lesson.date)).join('');
+    return ['School day', chips(s, r) + attrs([
+      ['Date', shortDate(r.date)], ['Time', displayTime(r.start) + '–' + displayTime(r.end)],
+      ['Time zone', otherZone(s.household.timezone)],
+    ]) + section('Timetable', lessons)];
+  }
   const original = s[r.collection]?.find((x) => x.id === r.id) || r;
   const can = canEdit(s),
     isRoutine = r.collection === 'routine',
@@ -1089,7 +1117,9 @@ function settings(s) {
   );
   body += section(
     'Imports and calendars',
-    (canEdit(s) ? rowButton('Email forwarding', '', 'forwarding', '', 'mail') : '') +
+    (canEdit(s) ? (manualEmailOnly(s)
+      ? rowButton('Add from email', 'Copy event details from your mail app.', 'forwarding', '', 'mail')
+      : rowButton('Email forwarding', '', 'forwarding', '', 'mail')) : '') +
       (s.spark ? rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar')
         : rowButton('Calendar subscriptions', 'Subscribe on another calendar app.', 'feeds', '', 'calendar')) +
       (!s.spark && usage
@@ -1205,9 +1235,8 @@ function inviteAdult(s) {
 function forwarding(s, m) {
   const title = 'Email forwarding', cfg = s.settings || {};
   if (!canEdit(s)) return [title, '<p>A household editor can add events from email.</p>'];
-  const paste = btn('Paste an email', 'describe', { value: 'email' });
-  if (s.spark || s.mode === 'demo' || cfg.forwardingAvailable === false)
-    return [title, '<p>This version has no receiving email address. Copy the event details from a message to add it to the calendar.</p>' + paste];
+  if (manualEmailOnly(s)) return emailEntry(s, m);
+  const paste = btn('Add from email', 'describe', { value: 'email' });
   const addr = cfg.address || cfg.forwardingAddress || cfg.alias?.address;
   if (!addr && !Object.hasOwn(cfg, 'address') && !Object.hasOwn(cfg, 'forwardingAvailable'))
     return [title, '<p>' + (s.online === false ? 'Connect to check your forwarding address.' : 'Checking your forwarding settings…') + '</p>' +
@@ -1462,7 +1491,7 @@ export function modalContent(s, u, m) {
         '</div>',
       ];
     case 'describe':
-      return describeEvent(m);
+      return m.value === 'email' ? emailEntry(s, m) : describeEvent(m);
     case 'import':
       return imageImportView(s, u, m);
     case 'inbox':
@@ -1580,7 +1609,9 @@ export function modalContent(s, u, m) {
       const layout = selectField('Week starts on', 'weekStartsOn',
         options([['monday', 'Monday'], ['sunday', 'Sunday']], prefs.weekStartsOn)) +
         selectField('Timeline hours', 'timelineHours',
-          options([['fit', 'Fit schedule'], ['full', 'Full day']], prefs.timelineHours));
+          options([['fit', 'Fit schedule'], ['full', 'Full day']], prefs.timelineHours)) +
+        selectField('School schedule', 'schoolSchedule',
+          options([['slot', 'School-day slot'], ['lessons', 'Individual lessons']], prefs.schoolSchedule));
       const visibility = [
         ['showPossible', 'Show possible events'], ['showCancelled', 'Show cancelled or skipped events'],
       ].map(([key, label]) => '<label class="calendar-check">' + label +
@@ -1591,7 +1622,8 @@ export function modalContent(s, u, m) {
         section(
           'Show on calendar',
           '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' + choices + '</div>' + visibility,
-        ) + (s.spark ? rowButton('Export possible events', '', 'fixtures') : rowButton('Calendar subscriptions', '', 'feeds')),
+        ) + (s.spark ? rowButton('Export possible events', '', 'fixtures') : rowButton('Calendar subscriptions', '', 'feeds')) +
+        calendarLegend(s),
       ];
     }
     case 'holidays':

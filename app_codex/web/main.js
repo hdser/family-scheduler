@@ -658,6 +658,22 @@ async function handle(t) {
     });
     return;
   }
+  if (a === 'paste-email') {
+    const form = t.form, input = form.elements.description, help = form.querySelector('#email-paste-help');
+    let text;
+    try { text = await navigator.clipboard.readText(); } catch { /* Use the system paste menu below. */ }
+    if (!input.isConnected || input.value) return;
+    if (text?.trim()) {
+      input.value = text;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      form.querySelector('[type="submit"]').focus();
+    } else {
+      help.textContent = text === '' ? 'Your clipboard is empty. Copy the event text in your mail app first.'
+        : 'Use your keyboard or the Paste command in the text field.';
+      input.focus();
+    }
+    return;
+  }
   if (a === 'refresh-forwarding') {
     const current = stack.at(-1), household = s.household?.id, user = s.user?.uid;
     await act('refreshForwarding');
@@ -927,6 +943,11 @@ document.addEventListener('input', (e) => {
   if (e.target.form?.dataset.form === 'description') {
     stack.at(-1).text = e.target.value;
     e.target.form.querySelector('[type="submit"]').disabled = !e.target.value.trim();
+    const paste = e.target.form.querySelector('[data-action="paste-email"]');
+    if (paste) {
+      paste.hidden = Boolean(e.target.value);
+      e.target.form.querySelector('#email-paste-help').textContent = '';
+    }
   }
   if (e.target.name === 'text' && e.target.form?.dataset.form === 'import') {
     stack.at(-1).text = e.target.value;

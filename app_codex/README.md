@@ -14,7 +14,9 @@ On a computer, open the same staging link in your browser. The signed-out welcom
 4. Add an event with **+**. Try changing its venue on one phone and marking the child **Going** on the other. On a personal phone, **Settings → Offline access → Trust this device** enables offline agenda access and queues changes. On reconnect, competing edits to the same field appear for review.
 5. The three entry choices let you describe an activity, enter its fields, or consult a photo while filling in the event. The text reader runs on-device. In this edition, household members see the saved fields. The original photo is only visible during entry.
 
-**Email notices.** Open **Settings → Email forwarding**. In the free staging app, choose **Paste an email**, paste the event details, review them and save. For an installation with the receiving service enabled, choose **Create forwarding address** and **Set up a Gmail filter**. Verify the address once from Gmail on a computer. Choose each club or school sender you want forwarded. The household owner can add a sender to **Trusted senders** to let clear notices update the schedule automatically. [Gmail forwarding](https://support.google.com/mail/answer/10957?hl=en) · [Sender filters](https://support.google.com/mail/answer/6579?hl=en)
+**Add from email.** In the free staging app, copy the lines about one event in your mail app. Open **Settings → Add from email**, tap **Paste**, then **Review event**. Check the date and time and tap **Add event** to save. This installation has no receiving email address.
+
+**Automatic email forwarding.** On an installation with a receiving service, open **Settings → Email forwarding → Create forwarding address**. To forward future messages, choose **Set up a Gmail filter**. Verify the address once from Gmail on a computer and choose the club or school senders to forward. The household owner can add a sender to **Trusted senders** to let clear notices update the schedule automatically. [Gmail forwarding](https://support.google.com/mail/answer/10957?hl=en) · [Sender filters](https://support.google.com/mail/answer/6579?hl=en)
 
 ### Develop and deploy the Spark edition
 
@@ -70,7 +72,9 @@ Use **Settings → Export schedule and logos** to make a portable backup of the 
 
 On this Mac, double-click **Open Family Team Sheet.command** in Finder. It opens Today in your browser and starts the preview if needed. If it starts a server, keep its Terminal window open while you use the app. Double-click the launcher again after a restart.
 
-The **+** button sits in the lower-right corner on phones. Tap the sliders beside **Calendar** to open **Calendar settings**. Choose the first weekday, fit the timeline to scheduled hours or show a full day, and choose whether to show possible, cancelled or skipped events. These display preferences are saved for this household on this device. **Sports** includes weekly practices. Select **Work** alongside it to see shifts on the same calendar, or choose **All** to show every category. Your selection carries across Day, Week and Month. Tap a time slot to open its details. To delete an event, choose **Remove** there and confirm. [Day preview](http://127.0.0.1:4173/?calendar=day) · [Week preview](http://127.0.0.1:4173/?calendar=week)
+Tap the sliders beside **Calendar** to open **Calendar settings**. Under **School schedule**, choose **School-day slot** for one block per child or **Individual lessons** for the full timetable. Tap a school-day block to see its lessons. The **Calendar legend** in settings explains the status symbols.
+
+Calendar settings also controls the first weekday, timeline hours and visibility of possible, cancelled or skipped events. These choices are saved for this household on this device. **Sports** includes weekly practices. Select **Work** alongside it to see shifts on the same calendar, or choose **All** to show every category. Your selection carries across Day, Week and Month. Use the **+** button in the lower-right corner to add an event. To delete an event, open its details, choose **Remove** and confirm. [Day preview](http://127.0.0.1:4173/?calendar=day) · [Week preview](http://127.0.0.1:4173/?calendar=week)
 
 From this directory, use Node 22 and npm.
 

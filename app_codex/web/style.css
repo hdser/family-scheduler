@@ -983,7 +983,8 @@ body:has(dialog[open]) {
   display: grid;
   gap: 13px;
 }
-.entry-details > summary {
+.entry-details > summary,
+.calendar-legend > summary {
   min-height: 48px;
   padding-block: 13px;
   border-top: 1px solid var(--line);
@@ -994,6 +995,17 @@ body:has(dialog[open]) {
 .sheet-body [data-form="description"] textarea {
   min-height: 7rem;
   line-height: 1.5;
+}
+.email-field-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.email-field-heading [hidden] {
+  display: none;
+}
+.email-field-heading .text-button {
+  padding-inline: 12px;
 }
 .entry-methods {
   display: grid;
@@ -2056,14 +2068,11 @@ body:has(dialog[open]) {
   background: var(--person-color);
   border-radius: 2px;
 }
-.planner-key {
+.work-keys {
   display: flex;
   flex-wrap: wrap;
   gap: 5px 13px;
-  border-top: 1px solid var(--line);
-  padding: 7px 12px;
-  font-size: 0.75rem;
-  color: var(--muted);
+  font-size: 0.9rem;
 }
 .work-key:before {
   border-radius: 2px;
@@ -2461,15 +2470,39 @@ body:has(dialog[open]) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.row-states,
 .hero-states {
   margin-top: 6px;
 }
 .detail-states {
   margin: 6px 0 12px;
 }
-.event-row .event-title {
+.event-row {
+  container: event-line / inline-size;
+}
+.event-body {
+  display: flex;
+  align-items: center;
+  gap: 5px 10px;
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.event-body .event-title {
+  flex: 1;
+}
+.event-body .row-states {
+  max-width: 50%;
+  margin-inline-start: auto;
+  justify-content: flex-end;
+}
+@container event-line (max-width: 19em) {
+  .event-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .event-body .row-states {
+    max-width: 100%;
+  }
 }
 .event-row > .icon {
   flex: none;
@@ -2537,12 +2570,9 @@ body:has(dialog[open]) {
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.planner-state-key {
-  padding: 6px 9px;
-  border-bottom: 1px solid var(--line);
-}
-.planner-state-key .event-state {
-  font-size: 0.69rem;
+.calendar-legend dl {
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+  gap: 10px 12px;
 }
 @container compact-block (max-width: 90px) or (max-height: 65px) {
   .planner-block .grid-states {

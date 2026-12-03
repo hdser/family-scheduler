@@ -40,6 +40,60 @@ async function readCalendarDownload(page, button) {
   for await (const chunk of await download.createReadStream()) chunks.push(chunk);
   return { filename: download.suggestedFilename(), ics: Buffer.concat(chunks).toString('utf8') };
 }
+for (const allowPaste of [true, false]) {
+  const scenario = allowPaste ? 'reads the clipboard on request' : 'allows manual paste when clipboard access is denied';
+  test('Add from email ' + scenario + ' and preserves the text through review', { tag: '@description' }, async ({ page }) => {
+    const text = 'Basketball practice for Alva on 2031-02-04 from 16:00 to 18:00 at Maple Hall';
+    await page.addInitScript(({ allowPaste, text }) => {
+      window.emailClipboardReads = 0;
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        async readText() {
+          window.emailClipboardReads++;
+          if (!allowPaste) throw new DOMException('Clipboard access denied', 'NotAllowedError');
+          return text;
+        },
+      } });
+    }, { allowPaste, text });
+    await page.goto('/?calendar=day&date=2031-02-04');
+    await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+    const sheet = page.getByRole('dialog');
+    await sheet.getByRole('button', { name: /^Add from email/ }).click();
+    await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
+    const field = sheet.getByRole('textbox', { name: 'Event text', exact: true });
+    const paste = sheet.getByRole('button', { name: 'Paste', exact: true });
+    const review = sheet.getByRole('button', { name: 'Review event', exact: true });
+    await expect(field).toBeEmpty();
+    await expect(paste).toBeVisible();
+    expect(await page.evaluate(() => window.emailClipboardReads)).toBe(0);
+    await paste.click();
+    if (!allowPaste) {
+      await expect(field).toBeEmpty();
+      await field.fill(text);
+    }
+    await expect(field).toHaveValue(text);
+    await expect(paste).toBeHidden();
+    await review.click();
+    await expect(sheet.getByLabel('Date', { exact: true })).toHaveValue('2031-02-04');
+    await expect(sheet.getByLabel('Place', { exact: true })).toHaveValue('Maple Hall');
+    await page.goBack();
+    await expect(field).toHaveValue(text);
+    await expect(paste).toBeHidden();
+    expect(await page.evaluate(() => window.emailClipboardReads)).toBe(1);
+    await review.click();
+    const title = await sheet.getByLabel('Event name', { exact: true }).inputValue();
+    const entry = page.locator('.planner-agenda .event-row').filter({ hasText: title });
+    await expect(entry).toHaveCount(0);
+    if (allowPaste) {
+      await sheet.getByRole('button', { name: 'Add event', exact: true }).click();
+      await expect(sheet.getByRole('heading', { name: title, exact: true })).toBeVisible();
+      await closeSheet(page);
+      await expect(entry).toHaveCount(1);
+    } else {
+      await closeSheet(page);
+      await expect(entry).toHaveCount(0);
+    }
+  });
+}
 test('calendar slots and title-only match details display the two club crests', async ({ page }) => {
   const id = 'ev-20261018-hoops-match';
   for (const [period, width] of [['day', 1200], ['week', 390]]) {
@@ -294,6 +348,10 @@ test('a school description previews just the lessons that appear around autumn b
   await expect(recap).toContainText('Maple Hall');
   await sheet.getByRole('button', { name: 'Save series' }).click();
   await expect(page).toHaveURL(url => /^s:.+:2026-10-19$/.test(url.searchParams.get('event') || ''));
+  await closeSheet(page);
+  const settings = await openCalendarSettings(page);
+  await settings.getByRole('combobox', { name: 'School schedule' }).selectOption('lessons');
+  await closeSheet(page);
   for (const [date, count] of [['2026-10-26', 0], ['2026-11-02', 1], ['2026-11-09', 0]]) {
     await page.goto('/?calendar=day&date=' + date);
     await expect(page.locator('.planner-day-column[data-date="' + date + '"]')).toBeAttached();
@@ -843,6 +901,50 @@ test('a calendar screenshot saves without typing and the original photo reopens 
   await expect(page.locator('.planner-agenda')).toContainText('Monday agenda');
 });
 
+test('a school-day slot opens each original lesson and the preferred view survives reload', async ({ page }) => {
+  await page.addInitScript(() => {
+    const monday = { person: 'alva', kind: 'school', day: 1 };
+    localStorage.setItem('teamsheet-demo-v1', JSON.stringify({
+      household: { id: 'example', name: 'School family', timezone: 'Europe/Stockholm' },
+      people: [{ id: 'alva', name: 'Alva', kind: 'child' }],
+      timetable: [
+        { ...monday, id: 'bus', label: 'Bus to school', start: '07:25', end: '07:55' },
+        { ...monday, id: 'art', label: 'Art', start: '08:15', end: '09:00' },
+        { ...monday, id: 'music', label: 'Music', start: '12:00', end: '14:20' },
+      ], events: [], routine: [], todos: [], breaks: [], clubs: [], inbox: [], members: [], settings: {},
+    }));
+  });
+  const day = '2026-10-19';
+  await page.goto('/?calendar=day&date=' + day);
+  const slot = page.locator('.planner-block[data-id="school-day:alva:' + day + '"]');
+  await expect(slot).toHaveAttribute('data-start-minute', '495');
+  await expect(slot).toHaveAttribute('data-end-minute', '860');
+  await expect(page.locator('.planner-agenda .event-row')).toHaveCount(2);
+  await slot.click();
+  await expect(page.getByRole('dialog', { name: 'School day' })).toBeVisible();
+  await page.reload();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { name: 'School day' })).toBeVisible();
+  await sheet.getByRole('button', { name: /Music/ }).click();
+  await expect(page).toHaveURL(url => url.searchParams.get('event') === 's:music:' + day);
+  await expect(sheet.getByRole('heading', { name: 'Music' })).toBeVisible();
+  await page.goBack();
+  await expect(sheet.getByRole('heading', { name: 'School day' })).toBeVisible();
+  await closeSheet(page);
+  await page.getByRole('button', { name: 'Week', exact: true }).click();
+  await expect(slot).toBeVisible();
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  const selected = page.locator('.month-cell[aria-pressed=true]');
+  await expect(selected).toHaveAttribute('aria-label', /2 items$/);
+  const settings = await openCalendarSettings(page);
+  await settings.getByRole('combobox', { name: 'School schedule' }).selectOption('lessons');
+  await closeSheet(page);
+  await expect(selected).toHaveAttribute('aria-label', /3 items$/);
+  await page.goto('/?calendar=day&date=' + day);
+  await expect(page.locator('.planner-agenda .event-row')).toHaveCount(3);
+  await expect(page.locator('.planner-block[data-id="s:art:' + day + '"]')).toBeVisible();
+});
+
 test('a school holiday entered with the same form pauses lessons only for the selected child', async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-19');
   const timetable = page.locator('.time-planner');
@@ -1083,9 +1185,19 @@ test('calendar and agenda retain readable event state labels on a 320px phone in
     item = grid.locator('.planner-block[data-id="' + cup + '"]');
   await expect(item).toHaveAccessibleName(/Clash/);
   await expect(item.locator('.grid-state-mark')).toBeVisible();
+  await expect(grid.locator('.planner-state-key, .planner-key, .calendar-legend')).toHaveCount(0);
+  const settings = await openCalendarSettings(page);
+  const legend = settings.locator('.calendar-legend');
+  await expect(legend.locator('dl')).toBeHidden();
+  await settings.getByText('Calendar legend', { exact: true }).click();
+  await expect(legend.locator('.state-word')).toHaveText([
+    'Confirmed', 'Possible', 'Optional', 'Cancelled', 'Skipped', 'Clash', 'Work overlap',
+    'Going', 'Maybe', 'Not going', 'Mixed attendance',
+  ]);
+  await expect(legend.locator('.work-key').first()).toBeVisible();
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme });
-    const chip = grid.locator('.planner-state-key [data-event-state="clash"]');
+    const chip = legend.locator('[data-event-state="clash"]');
     await expect(chip.locator('.state-word')).toHaveText('Clash');
     const contrast = await chip.evaluate((el) => {
       const { color, backgroundColor } = getComputedStyle(el);
@@ -1102,6 +1214,7 @@ test('calendar and agenda retain readable event state labels on a 320px phone in
     });
     expect(contrast).toBeGreaterThanOrEqual(4.5);
   }
+  await closeSheet(page);
   const row = page.locator('.event-row[data-id="' + cup + '"]');
   await expect(row.locator('[data-event-state="clash"] .state-word')).toHaveText('Clash');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -1111,10 +1224,7 @@ test('calendar and agenda retain readable event state labels on a 320px phone in
   ).toHaveText('Clash');
 });
 
-test('today distinguishes cancellation, clash and possible with readable text in each theme', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 320, height: 740 });
+async function seedEventStates(page) {
   await page.addInitScript(() => {
     const date = '2026-10-17',
       event = { kid: 'alva', start: date + 'T10:00', end: date + 'T11:00' };
@@ -1129,6 +1239,7 @@ test('today distinguishes cancellation, clash and possible with readable text in
         events: [
           { ...event, id: 'match', title: 'Match', kind: 'match', attend: 'going' },
           { ...event, id: 'class', title: 'Lesson', start: date + 'T10:30' },
+          { ...event, id: 'practice', title: 'Swimming', start: date + 'T12:15', end: date + 'T13:15' },
           { ...event, id: 'cancel', title: 'Trip', status: 'cancelled' },
           { ...event, id: 'maybe', title: 'Camp', status: 'tentative', attend: 'maybe', optional: true },
         ],
@@ -1145,6 +1256,41 @@ test('today distinguishes cancellation, clash and possible with readable text in
       }),
     );
   });
+}
+
+test('calendar slots omit work-overlap boxes and agenda rows put the information on the right', async ({ page }) => {
+  await seedEventStates(page);
+  for (const period of ['day', 'week']) {
+    await page.goto('/?calendar=' + period + '&date=2026-10-17');
+    const slot = page.locator('.planner-block[data-id="practice"]');
+    await expect(slot).toHaveAccessibleName(/Swimming.*Work overlap · Robin/);
+    await expect(slot.locator('[data-event-state="work-overlap"]')).toHaveCount(0);
+    await expect(page.locator('.planner-block[data-id="cancel"] [data-event-state="cancelled"]').first()).toBeAttached();
+  }
+  const row = page.locator('.event-row[data-id="practice"]');
+  const badge = row.locator('[data-event-state="work-overlap"]');
+  await expect(badge).toHaveText(/Work overlap · Robin/);
+  for (const [width, fontSize] of [[420, 16], [320, 24]]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(size => { document.documentElement.style.fontSize = size + 'px'; }, fontSize);
+    const title = await row.locator('.event-title').boundingBox();
+    const status = await badge.boundingBox();
+    const chevron = await row.locator(':scope > .icon').boundingBox();
+    expect(chevron.x - (status.x + status.width)).toBeGreaterThanOrEqual(0);
+    expect(chevron.x - (status.x + status.width)).toBeLessThan(16);
+    if (width === 420) expect(status.x).toBeGreaterThanOrEqual(title.x + title.width);
+    else expect(status.y).toBeGreaterThanOrEqual(title.y + title.height);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+  await row.click();
+  await expect(page.getByRole('dialog')).toContainText('Work overlap');
+});
+
+test('today distinguishes cancellation, clash and possible with readable text in each theme', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await seedEventStates(page);
   await page.goto('/');
   const hero = page.locator('.hero-states');
   await expect(hero.locator('.state-word')).toHaveText([

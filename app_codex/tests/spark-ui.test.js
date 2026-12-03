@@ -42,6 +42,14 @@ test('free-plan household screens offer working settings, calendar export and of
   }
   assert.ok(hasAction(modal(full, 'settings'), 'widgets'));
   assert.ok(hasAction(modal(full, 'settings'), 'forwarding'));
+  assert.match(modal(full, 'settings'), />Email forwarding</);
+  for (const local of [state, { ...state, spark: false, mode: 'demo' },
+    { ...full, settings: { forwardingAvailable: false } }]) {
+    const settings = modal(local, 'settings');
+    assert.match(settings, />Add from email</);
+    assert.match(settings, /Copy event details from your mail app\./);
+    assert.doesNotMatch(settings, />Email forwarding</);
+  }
   assert.ok(hasAction(modal(full, 'settings'), 'feeds'));
   assert.ok(hasAction(shell(full, ui), 'inbox'));
 });
@@ -52,13 +60,16 @@ test('email setup exposes only actions that the current member and service suppo
     verification: { code, url: 'https://mail-settings.google.com/mail/vf-test', expiresAt: Date.now() + 60000 } } };
   for (const s of [state, { ...state, mode: 'demo', spark: false }, { ...connected, settings: { forwardingAvailable: false } }]) {
     const form = modal(s, 'forwarding');
-    assert.match(form, /Paste an email/);
-    assert.ok(hasAction(form, 'describe'));
+    assert.match(form, /<textarea\b/);
+    assert.match(form, /This household has no forwarding address\./);
+    assert.match(form, />Review event</);
     assert.equal(hasAction(form, 'alias'), false);
     assert.equal(hasAction(form, 'gmail-forwarding'), false);
   }
   assert.ok(hasAction(modal({ ...connected, settings: {} }, 'forwarding'), 'refresh-forwarding'));
-  assert.match(modal({ ...connected, settings: { address: '' } }, 'forwarding'), /Create forwarding address/);
+  const setupNeeded = modal({ ...connected, settings: { address: '' } }, 'forwarding');
+  assert.match(setupNeeded, /Create forwarding address/);
+  assert.match(setupNeeded, />Add from email</);
   const address = modal(connected, 'forwarding');
   assert.match(address, /Copy address/);
   assert.ok(hasAction(address, 'gmail-forwarding'));
