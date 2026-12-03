@@ -1,0 +1,276 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function self(uid) { return signedIn() && request.auth.uid == uid; }
+    function home(h) { return /databases/$(database)/documents/households/$(h); }
+    function memberPath(h, u) { return /databases/$(database)/documents/households/$(h)/members/$(u); }
+    function link(h, u) { return /databases/$(database)/documents/users/$(u)/households/$(h); }
+    function invitePath(token) { return /databases/$(database)/documents/sparkInvites/$(token); }
+    function slotPath(h, key) { return /databases/$(database)/documents/households/$(h)/inviteRecipients/$(key); }
+    function emailKey(email) { return hashing.sha256(email).toHexString().lower(); }
+    function member(h) { return signedIn() && exists(memberPath(h, request.auth.uid)); }
+    function editor(h) { return signedIn() && get(memberPath(h, request.auth.uid)).data.role in ['owner','adult']; }
+    function owner(h) { return signedIn() && get(home(h)).data.ownerUid == request.auth.uid; }
+    function bootstrapping(h) {
+      return signedIn() && !exists(home(h)) && getAfter(home(h)).data.ownerUid == request.auth.uid;
+    }
+    function validText(value, max) { return value is string && value.size() > 0 && value.size() <= max; }
+    function verifiedRecipient(data) {
+      return signedIn() && request.auth.token.email_verified == true && data.email == request.auth.token.email.lower();
+    }
+    function validToken(token) { return token is string && token.matches('[a-f0-9]{64}'); }
+
+    match /deletionRequests/{uid} {
+      allow create, update: if self(uid) && request.resource.data.keys().hasOnly(['requestedAt'])
+        && request.resource.data.requestedAt == request.time;
+    }
+
+    match /users/{uid} {
+      allow get: if self(uid);
+      allow create, update: if self(uid) && request.resource.data.keys().hasOnly(['householdId'])
+        && (request.resource.data.householdId == null || existsAfter(memberPath(request.resource.data.householdId, uid)));
+
+      match /households/{h} {
+        allow read: if self(uid);
+        allow create, update: if (self(uid) || owner(h))
+          && request.resource.data.keys().hasOnly(['name','role'])
+          && request.resource.data.role == getAfter(memberPath(h, uid)).data.role
+          && request.resource.data.name == getAfter(home(h)).data.name;
+        allow delete: if (self(uid) || owner(h)) && !existsAfter(memberPath(h, uid));
+      }
+    }
+
+    match /sparkInvites/{token} {
+      function validOffer(v) {
+        return v.keys().hasOnly(['householdId','householdName','issuedBy','ownerVersion','email','role','recipientKey','createdAt','expiresAt'])
+          && validToken(token) && owner(v.householdId) && v.issuedBy == request.auth.uid
+          && v.householdName == get(home(v.householdId)).data.name
+          && v.ownerVersion == get(home(v.householdId)).data.ownerVersion
+          && v.role in ['adult','viewer'] && validText(v.email,254) && v.email == v.email.lower()
+          && v.recipientKey == emailKey(v.email)
+          && v.createdAt == request.time && v.expiresAt is timestamp
+          && v.expiresAt > request.time && v.expiresAt <= request.time + duration.value(8, 'd')
+          && getAfter(slotPath(v.householdId, v.recipientKey)).data.token == token;
+      }
+      function canClaim(v) {
+        return verifiedRecipient(v) && !('redeemedBy' in v)
+          && v.expiresAt > request.time && v.createdAt + duration.value(7, 'd') > request.time
+          && get(home(v.householdId)).data.ownerUid == v.issuedBy
+          && get(home(v.householdId)).data.ownerVersion == v.ownerVersion
+          && getAfter(slotPath(v.householdId, v.recipientKey)).data.token == token;
+      }
+      function redeeming(v) {
+        let m = memberPath(v.householdId, request.auth.uid);
+        return canClaim(v) && !exists(m) && getAfter(m).data.inviteId == token
+          && getAfter(m).data.role == v.role
+          && request.resource.data.diff(v).affectedKeys().hasOnly(['redeemedBy','redeemedAt'])
+          && request.resource.data.redeemedBy == request.auth.uid && request.resource.data.redeemedAt == request.time;
+      }
+      allow get: if owner(resource.data.householdId) || verifiedRecipient(resource.data);
+      allow create: if validOffer(request.resource.data);
+      allow update: if signedIn() && redeeming(resource.data);
+      allow delete: if owner(resource.data.householdId)
+        || (signedIn() && resource.data.email == get(memberPath(resource.data.householdId, request.auth.uid)).data.email
+          && !existsAfter(memberPath(resource.data.householdId, request.auth.uid)));
+    }
+
+    match /households/{hid} {
+      allow get: if member(hid);
+      allow create: if signedIn() && request.resource.data.keys().hasOnly(['name','timezone','ownerUid','ownerVersion','createdAt'])
+        && validText(request.resource.data.name,160) && validText(request.resource.data.timezone,80)
+        && request.resource.data.ownerUid == request.auth.uid && request.resource.data.ownerVersion == 1
+        && request.resource.data.createdAt == request.time
+        && getAfter(memberPath(hid,request.auth.uid)).data.role == 'owner';
+
+      // Ownership moves to an existing adult. Changing the version retires all pending links
+      // issued under the old ownership, including when a former owner later becomes owner again.
+      function transfer() {
+        let target = request.resource.data.ownerUid;
+        return owner(hid) && target != request.auth.uid && request.resource.data.ownerVersion == resource.data.ownerVersion + 1
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid','ownerVersion'])
+          && get(memberPath(hid,target)).data.role == 'adult' && getAfter(memberPath(hid,target)).data.role == 'owner'
+          && getAfter(memberPath(hid,request.auth.uid)).data.role == 'adult';
+      }
+      allow update: if transfer();
+
+      match /members/{uid} {
+        function memberIdentity(v) {
+          return self(uid) && v.uid == uid && v.email == request.auth.token.email.lower()
+            && v.name is string && v.name.size() <= 256 && v.joinedAt == request.time
+            && getAfter(link(hid, uid)).data.role == v.role;
+        }
+        function fromInvitation(v) {
+          let path = invitePath(v.inviteId);
+          let offer = get(path).data;
+          return validToken(v.inviteId) && offer.householdId == hid && offer.role == v.role
+            && !('redeemedBy' in offer) && getAfter(path).data.redeemedBy == uid;
+        }
+        function joined(v) {
+          return memberIdentity(v)
+            && ((v.keys().hasOnly(['uid','email','role','name','joinedAt']) && v.role == 'owner' && bootstrapping(hid))
+              || (v.keys().hasOnly(['uid','email','role','name','joinedAt','inviteId']) && v.role in ['adult','viewer'] && fromInvitation(v)));
+        }
+        function allowedRole(role) {
+          let nextOwner = getAfter(home(hid)).data.ownerUid;
+          return role == 'owner' ? nextOwner == uid : (role in ['adult','viewer'] && nextOwner != uid);
+        }
+        allow list: if member(hid);
+        allow get: if self(uid) || member(hid);
+        allow create: if joined(request.resource.data);
+        allow update: if owner(hid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+          && allowedRole(request.resource.data.role)
+          && getAfter(link(hid,uid)).data.role == request.resource.data.role;
+        allow delete: if (self(uid) || owner(hid)) && resource.data.role != 'owner'
+          && !existsAfter(link(hid,uid)) && !existsAfter(slotPath(hid,emailKey(resource.data.email)));
+      }
+      match /inviteRecipients/{key} {
+        function departing() {
+          let m = memberPath(hid, request.auth.uid);
+          return signedIn() && key == emailKey(get(m).data.email) && !existsAfter(m);
+        }
+        allow get: if owner(hid) || (signedIn() && key == emailKey(get(memberPath(hid,request.auth.uid)).data.email));
+        allow create, update: if owner(hid) && request.resource.data.keys().hasOnly(['token'])
+          && validToken(request.resource.data.token)
+          && getAfter(invitePath(request.resource.data.token)).data.householdId == hid
+          && getAfter(invitePath(request.resource.data.token)).data.recipientKey == key;
+        allow delete: if owner(hid) || departing();
+      }
+
+      // Inbox is part of the shared agenda snapshot. Spark has no import processor.
+      match /inbox/{entry} { allow read: if member(hid); }
+
+      // Manually maintained schedule. Every successful edit advances one revision.
+      function recordCollections() {
+        return ['people','events','routine','timetable','breaks','todos','clubs'];
+      }
+      function recordIdOK(value) {
+        return value is string && value.matches('[A-Za-z0-9_-]{1,140}')
+          && !(value in ['__proto__','constructor','prototype']);
+      }
+      function recordText(d, k, limit) {
+        let v = d.get(k, null);
+        return v == null || (v is string && v.size() <= limit);
+      }
+      function recordLabel(d, k) {
+        let v = d.get(k, '');
+        return v is string && v.size() > 0 && v.size() <= 160;
+      }
+      function recordBool(d, k) {
+        return d.get(k, null) == null || d[k] is bool;
+      }
+      function recordList(d, k, limit) {
+        return d.get(k, null) == null || (d[k] is list && d[k].size() <= limit);
+      }
+      function recordLink(d, k) {
+        let v = d.get(k, null);
+        return v == null || v == '' || (v is string && v.size() <= 1000 && v.matches('https?://[^\\s]+'));
+      }
+      function recordDate(v) {
+        return v is string && v.matches('[0-9]{4}-(0[1-9]|1[0-2])-([0-2][0-9]|3[01])') && !v.matches('.*-00');
+      }
+      function recordTime(v) {
+        return v is string && v.matches('([01][0-9]|2[0-3]):[0-5][0-9]');
+      }
+      function recordWall(v) {
+        return recordDate(v) || (v is string && v.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]'));
+      }
+      function recordWallOptional(d, k) {
+        let v = d.get(k, null);
+        return v == null || v == '' || recordWall(v);
+      }
+      function recordKeys(d, fields) {
+        return d.keys().hasOnly(['source','revision','updatedAt'].concat(fields));
+      }
+      function recordPerson(d) {
+        return recordKeys(d, ['name','kind','color','colour','initial']) && recordLabel(d, 'name')
+          && d.kind in ['adult','child','kid','caregiver']
+          && recordText(d,'color',32) && recordText(d,'colour',32) && recordText(d,'initial',32);
+      }
+      function recordEvent(d) {
+        return recordKeys(d, ['title','short','personIds','kid','club','kind','start','end','meet','place','notes','optional','status','team','series','games','rsvpBy','rsvpUrl','infoUrl','infoLabel','attend','attendBy','attendAt','hidden','hiddenAt','cancelReason','statusByHand','cancelsRoutine','overrideRoutine','wasPossible'])
+          && (recordLabel(d,'title') || recordIdOK(d.get('cancelsRoutine','')) || recordIdOK(d.get('overrideRoutine','')))
+          && recordWall(d.start) && recordWallOptional(d,'end') && (d.get('end',null) in [null,''] || d.end >= d.start)
+          && (d.get('meet',null) in [null,''] || recordTime(d.meet))
+          && d.get('status',null) in [null,'confirmed','tentative','cancelled']
+          && d.get('attend',null) in [null,'','going','maybe','not']
+          && (d.get('attendBy',null) == null || (d.attendBy is map && d.attendBy.size() <= 40 && d.attendBy.values().hasOnly([null,'going','maybe','not'])))
+          && recordBool(d,'optional') && recordBool(d,'hidden') && recordBool(d,'statusByHand')
+          && recordList(d,'personIds',40) && recordList(d,'games',60)
+          && recordText(d,'short',1000) && recordText(d,'kid',1000) && recordText(d,'club',1000) && recordText(d,'kind',1000)
+          && recordText(d,'team',1000) && recordText(d,'series',1000) && recordText(d,'place',1000) && recordText(d,'notes',3000)
+          && recordWallOptional(d,'rsvpBy') && recordLink(d,'rsvpUrl') && recordLink(d,'infoUrl') && recordText(d,'infoLabel',1000)
+          && recordText(d,'attendAt',1000) && recordText(d,'hiddenAt',1000) && recordText(d,'cancelReason',1000)
+          && recordText(d,'cancelsRoutine',1000) && recordText(d,'overrideRoutine',1000);
+      }
+      function recordSession(d, c) {
+        let common = ['personIds','club','kind','label','day','start','end','place','note','from','to'];
+        let from = d.get('from',null);
+        let to = d.get('to',null);
+        return recordKeys(d, common.concat(c == 'routine' ? ['kid','yieldsTo'] : ['person','personId','date']))
+          && recordLabel(d,'label') && (d.get('day',0) in [1,2,3,4,5,6,7] || recordDate(d.get('date',null)))
+          && (d.get('date',null) in [null,''] || recordDate(d.date))
+          && recordTime(d.start) && recordTime(d.end) && d.start != d.end
+          && (from in [null,''] || recordDate(from)) && (to in [null,''] || recordDate(to))
+          && (from in [null,''] || to in [null,''] || from <= to)
+          && recordList(d,'personIds',40) && recordText(d,'kid',1000) && recordText(d,'yieldsTo',1000)
+          && recordText(d,'person',1000) && recordText(d,'personId',1000) && recordText(d,'club',1000)
+          && recordText(d,'kind',1000) && recordText(d,'place',1000) && recordText(d,'note',3000);
+      }
+      function recordBreak(d) {
+        return recordKeys(d, ['label','from','to','who','personIds','note']) && recordLabel(d,'label')
+          && recordDate(d.from) && recordDate(d.to) && d.from <= d.to
+          && recordList(d,'who',40) && recordList(d,'personIds',40) && recordText(d,'note',3000);
+      }
+      function recordTodo(d) {
+        return recordKeys(d,['title','kid','personIds','club','priority','due','dueLabel','detail','url','linkLabel','eventId','done','doneAt'])
+          && recordLabel(d,'title') && recordWallOptional(d,'due') && recordBool(d,'done')
+          && recordLink(d,'url') && recordList(d,'personIds',40) && recordText(d,'detail',3000)
+          && recordText(d,'kid',1000) && recordText(d,'club',1000) && recordText(d,'priority',1000)
+          && recordText(d,'dueLabel',1000) && recordText(d,'linkLabel',1000) && recordText(d,'eventId',1000) && recordText(d,'doneAt',1000);
+      }
+      function recordClub(d) {
+        let symbol = d.get('symbol',null);
+        return recordKeys(d,['name','short','sport','team','kids','personIds','system','contact','web','fees','notes','order','symbol','logoName'])
+          && recordLabel(d,'name') && recordLink(d,'web') && recordList(d,'personIds',40) && recordList(d,'kids',40)
+          && (d.get('order',null) == null || d.order is number)
+          && (symbol in [null,''] || (symbol is string && symbol.size() <= 180000 && symbol.matches('data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*')))
+          && recordText(d,'short',1000) && recordText(d,'sport',1000) && recordText(d,'team',1000) && recordText(d,'system',1000)
+          && recordText(d,'contact',1000) && recordText(d,'fees',1000) && recordText(d,'notes',3000) && recordText(d,'logoName',1000);
+      }
+      function recordValid(c, key) {
+        let d = request.resource.data;
+        return recordIdOK(key) && d.source == 'manual' && d.revision is int && d.revision >= 1
+          && d.updatedAt is string && d.updatedAt.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z')
+          && (c == 'people' ? recordPerson(d)
+             : c == 'events' ? recordEvent(d)
+             : c == 'todos' ? recordTodo(d)
+             : c in ['routine','timetable'] ? recordSession(d,c)
+             : c == 'clubs' ? recordClub(d)
+             : c == 'breaks' && recordBreak(d));
+      }
+      function recordEditor(c) {
+        return c == 'people' ? owner(hid) : c in recordCollections() && editor(hid);
+      }
+      match /{c}/{key} {
+        allow read: if c in recordCollections() && member(hid);
+        allow create: if (recordEditor(c) || (c == 'people' && bootstrapping(hid)))
+          && recordValid(c,key) && request.resource.data.revision == 1
+          && !('wasPossible' in request.resource.data);
+        allow update: if recordEditor(c) && recordValid(c,key) && resource.data.source == 'manual'
+          && request.resource.data.revision == resource.data.revision + 1
+          && (c != 'events' || request.resource.data.get('wasPossible',false) ==
+              (resource.data.get('wasPossible',false) || resource.data.get('status','') == 'tentative'));
+        allow delete: if recordEditor(c) && resource.data.source == 'manual';
+      }
+      match /members/{uid}/recordReceipts/{key} {
+        allow get: if editor(hid) && request.auth.uid == uid;
+        allow create: if editor(hid) && request.auth.uid == uid && recordIdOK(key)
+          && request.resource.data.keys().hasOnly(['collection','recordId','revision','remove','at'])
+          && recordEditor(request.resource.data.collection) && recordIdOK(request.resource.data.recordId)
+          && request.resource.data.revision is int && request.resource.data.revision > 0
+          && request.resource.data.remove is bool && request.resource.data.at == request.time;
+      }
+    }
+  }
+}

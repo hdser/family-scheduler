@@ -1,8 +1,42 @@
 # Family Team Sheet for Android
 
-A private shared household agenda with an Android home-screen widget. The same interface works as an installable web app and on desktop. Each household sets its time zone. The original Claude board and its scheduled tasks run independently of this product.
+A private household agenda for Android and the web. The original board runs independently.
 
-## Try the app
+## Test the free shared agenda on Android
+
+Open [Family Team Sheet staging](https://phoneapp-bf45e.web.app/) in Chrome on each phone. In Chrome’s menu, choose **Install app** or **Add to Home screen**. The previously distributed standalone demo opens its own local example. The staging installation uses the shared Firebase schedule.
+
+1. Choose **Continue with email**, select **Create account** and create a household. Add the people whose schedules you want to track and confirm the household time zone.
+2. Open **Settings → Family members → Invite an adult**. Choose whether the person can edit or view, enter the email they will sign in with, and share the invitation link privately.
+3. On the second phone, open that link and sign in with the invited address. New users receive a verification email. After following its link, return to the invitation, choose **I verified my email**, then **Accept invitation**.
+4. Add an event with **+**. Try changing its venue on one phone and marking the child **Going** on the other. On a personal phone, **Settings → Offline access → Trust this device** enables offline agenda access and queues changes. On reconnect, competing edits to the same field appear for review.
+5. The three entry choices let you describe an activity, enter its fields, or consult a photo while filling in the event. The text reader runs on-device. In this edition, household members see the saved fields. The original photo is only visible during entry.
+
+### Develop and deploy the Spark edition
+
+This edition uses Firebase Authentication (email/password), Cloud Firestore and Hosting. Its security rules and build directory are separate from the Functions edition. The staging project is `phoneapp-bf45e` with its default Firestore database in `europe-west1`. Widget pairing, push reminders, email forwarding, AI extraction and continuously updating calendar subscriptions require the full-service backend. A one-time calendar file export is available for possible events.
+
+From this directory, install dependencies with `npm ci`. With Java 21 and Playwright Chromium installed, run:
+
+```sh
+npm test
+npm run test:spark
+```
+
+The Spark suite starts isolated Auth and Firestore emulators, exercises the access rules with separate users, then builds the client and runs the two-phone browser journey. The test data is fictional. For an interactive session, run `npm run dev:spark` and open `http://localhost:15010`. It uses a separate build directory from staging.
+
+To deploy the Spark edition, select a Firebase project with email/password sign-in enabled, a default Firestore database and a registered web app. Put its browser SDK configuration JSON in `FIREBASE_WEB_CONFIG`. For an Android package, set `ANDROID_SHA256` to its signing certificate fingerprint. Build and deploy only the Spark rules and Hosting:
+
+```sh
+npm run build:spark
+npx firebase deploy --project "$STAGING_PROJECT" --config firebase.spark.json --only firestore:rules,hosting
+```
+
+Keep emulators off for staging builds. To recover a release, restore the previous Spark rules from its Git commit and redeploy them, then use Hosting’s release history to roll back the website. Deploying the Functions configuration to this project would replace the direct-client rules and break shared edits.
+
+**Staging account deletion.** Signed-in users can submit a private request in Settings or at `/delete-account`. A project administrator processes `deletionRequests/{uid}` in the Firebase console. Check each membership in `users/{uid}/households`. Arrange transfer with a remaining caregiver before removing an owner. For shared households, revoke the account’s invitations, remove its recipient slot, membership (including its edit receipts) and private household index. For a household whose last owner requests deletion, remove its schedule and subcollections as well. Delete the user's private profile and Auth account, then remove the completed request. Firestore subcollections require recursive deletion. [Firestore deletion guide](https://firebase.google.com/docs/firestore/manage-data/delete-data)
+
+## Demo and full-service edition
 
 **Shared households.** With the local Firebase emulators running, open the connected app, create an account and a household, then invite a second adult from **Settings → Family members**. The invitation shows the account currently signed in. Choose **Use a different account** if it was sent to another address. For an Android phone, the connected test APK reaches the same backend over USB. [Open the connected app](http://localhost:15000) · [Android USB setup](android/README.md#try-the-connected-apk-over-usb)
 

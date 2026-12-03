@@ -1,13 +1,12 @@
 import { expect } from '@playwright/test';
 
-const authOrigin = 'http://127.0.0.1:19099';
-const password = 'Phone-test-password-2026';
+export const password = 'Phone-test-password-2026';
 export const dialog = (page) => page.getByRole('dialog');
 export const button = (page, name) => page.getByRole('button', { name, exact: true });
 
-export async function verifyEmail(email) {
+export async function verifyEmail(email, authOrigin = 'http://127.0.0.1:19099', project = 'demo-team-sheet') {
   // Consume the verification message emitted by the local Auth emulator.
-  const codesURL = authOrigin + '/emulator/v1/projects/demo-team-sheet/oobCodes';
+  const codesURL = authOrigin + '/emulator/v1/projects/' + project + '/oobCodes';
   let code;
   await expect.poll(async () => {
     const response = await fetch(codesURL);

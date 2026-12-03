@@ -10,17 +10,17 @@ import {
   connectAuthEmulator,
   onAuthStateChanged,
 } from 'firebase/auth';
-import { getFirestore, collection, doc, onSnapshot, connectFirestoreEmulator } from 'firebase/firestore';
+import { getFirestore, collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, connectFirestoreEmulator } from 'firebase/firestore';
 import { getMessaging, isSupported, getToken, deleteToken, onMessage } from 'firebase/messaging';
 import { runtime } from './firebase-config.js';
 const app = initializeApp(runtime.firebase);
 const auth = getAuth(app);
 const db = getFirestore(app);
 if (runtime.emulators) {
-  connectAuthEmulator(auth, location.protocol + '//' + location.hostname + ':19099', {
+  connectAuthEmulator(auth, location.protocol + '//' + location.hostname + (runtime.spark ? ':19089' : ':19099'), {
     disableWarnings: true,
   });
-  connectFirestoreEmulator(db, location.hostname, 18080);
+  connectFirestoreEmulator(db, location.hostname, runtime.spark ? 18089 : 18080);
 }
 export const observeAuth = (callback) => onAuthStateChanged(auth, callback);
 export async function login(email, password, create = false) {
@@ -45,6 +45,8 @@ export function watchDoc(path, callback, error) {
     doc(db, ...path),
     { includeMetadataChanges: true },
     (snapshot) => {
+      // Spark offline data comes from the explicit, trusted household cache.
+      if (runtime.spark && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) return;
       if (snapshot.exists() || !snapshot.metadata.fromCache)
         callback(snapshot.exists() ? { ...snapshot.data(), id: snapshot.id } : null);
     },
@@ -56,6 +58,7 @@ export function watchList(path, callback, error) {
     collection(db, ...path),
     { includeMetadataChanges: true },
     (snapshot) => {
+      if (runtime.spark && (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites)) return;
       if (!snapshot.empty || !snapshot.metadata.fromCache)
         callback(snapshot.docs.map((d) => ({ ...d.data(), id: d.id })));
     },
@@ -68,6 +71,25 @@ export async function request(path, body, method = 'POST') {
   if (path === 'invites/accept') {
     await user.reload();
     await user.getIdToken(true);
+  }
+  if (runtime.spark) {
+    try {
+      const [prefix, hid, resource, name, id] = path.split('/').map(decodeURIComponent);
+      if (prefix === 'households' && resource === 'records' && id) {
+        const { recordRequest } = await import('./spark-records.js');
+        return await recordRequest(db, user, hid, name, id, body, method);
+      }
+      const { householdRequest } = await import('./spark-households.js');
+      const result = await householdRequest(db, user, path, body || {}, method);
+      if (result === undefined) throw Object.assign(Error('This action requires the full-service edition.'), { status: 400 });
+      return result;
+    } catch (error) {
+      if (error.status) throw error;
+      const status = { 'permission-denied': 403, unauthenticated: 401, 'not-found': 404,
+        'already-exists': 409, 'invalid-argument': 400, 'resource-exhausted': 429 }[error.code];
+      if (status) throw Object.assign(Error(status === 403 ? 'Your account does not have permission for this change.' : error.message), { status });
+      throw error;
+    }
   }
   const response = await fetch('/api/' + path, {
     method,
@@ -111,4 +133,13 @@ export async function foregroundNotifications() {
       data: { url: message.data?.url || message.fcmOptions?.link || '/' },
     });
   });
+}
+
+export async function exportAgenda(hid) {
+  const household = doc(db, 'households', hid);
+  const names = ['people', 'clubs', 'events', 'routine', 'timetable', 'breaks', 'todos'];
+  const [detail, ...lists] = await Promise.all([getDocFromServer(household),
+    ...names.map(name => getDocsFromServer(collection(household, name)))]);
+  return { household: { ...detail.data(), id: hid },
+    ...Object.fromEntries(names.map((name, i) => [name, lists[i].docs.map(row => ({ ...row.data(), id: row.id }))])) };
 }

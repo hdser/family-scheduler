@@ -348,7 +348,7 @@ function today(s, u) {
           .map((x) => taskRow(x, s))
           .join('')
       : empty('All caught up', 'Open tasks will appear here.', 'check')) +
-    '</section><section class="panel inbox-panel">' +
+    '</section>' + (s.spark ? '' : '<section class="panel inbox-panel">' +
     sectionHead('Household inbox') +
     rowButton(
       alerts.length
@@ -361,7 +361,7 @@ function today(s, u) {
       '',
       'inbox',
     ) +
-    '</section></aside></div>'
+    '</section>') + '</aside></div>'
   );
 }
 function controls(u, scope) {
@@ -598,12 +598,11 @@ export function shell(s, u) {
       : u.view === 'tasks'
         ? tasksView(s, u)
         : today(s, u);
-  const sync =
-    s.online === false
-      ? 'Offline · saved schedule'
-      : (s.pending || []).length
-        ? 'Changes waiting to sync'
-        : '';
+  const pending = s.pending?.length || 0;
+  const waiting = pending + (pending === 1 ? ' change' : ' changes') + ' waiting to sync';
+  const sync = s.online === false
+    ? 'Offline' + (pending ? ' · ' + waiting : s.settings?.trustedDevice ? ' · saved schedule' : '')
+    : pending ? waiting : '';
   const c = (s.conflicts || []).length;
   const zone = otherZone(s.household.timezone);
   return (
@@ -625,7 +624,7 @@ export function shell(s, u) {
         ? btn('Leave demo', 'leave-demo', { cls: 'button small' })
         : '<span class="demo-badge">Demo</span>'
       : '') +
-    inboxButton(s) +
+    (s.spark ? '' : inboxButton(s)) +
     btn('', 'settings', {
       cls: 'icon-button settings-mobile',
       glyph: 'settings',
@@ -659,8 +658,8 @@ export function onboarding(s, link) {
         ? '<h1>Join a household.</h1><p>Sign in or create an account with the email address from your invitation.</p>'
         : '<h1>Your family’s team sheet.</h1><p>Keep practices, school days, work shifts and replies together in one shared schedule.</p>') +
       '<div class="intro-buttons">' +
-      btn('Sign in with Google', 'signin', { cls: 'button primary', glyph: 'arrow' }) +
-      btn('Continue with email', 'auth', { cls: 'button' }) +
+      (s.spark ? '' : btn('Sign in with Google', 'signin', { cls: 'button primary', glyph: 'arrow' })) +
+      btn('Continue with email', 'auth', { cls: s.spark ? 'button primary' : 'button' }) +
       (link?.invite ? '' : btn('Explore the demo', 'demo', { cls: 'button' })) +
       '</div>';
   } else if (link?.invite)
