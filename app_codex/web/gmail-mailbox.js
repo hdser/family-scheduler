@@ -1,0 +1,137 @@
+import { addressParser, decodeWords } from 'postal-mime';
+import { plainBody } from './email-file.js';
+
+const api = 'https://gmail.googleapis.com/gmail/v1/users/me/';
+const pageSize = 20;
+const bodyLimit = 200000;
+
+function personalMailbox(value) {
+  const mailbox = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!/^[a-z0-9]+(?:\.[a-z0-9]+)*@gmail\.com$/u.test(mailbox) || mailbox.split('@')[0].replaceAll('.', '').length > 30)
+    throw Error('Choose a personal Gmail account ending in @gmail.com.');
+  return mailbox;
+}
+
+export function newGmailAddress(mailbox, tag) {
+  const local = personalMailbox(mailbox).split('@')[0];
+  if (tag === undefined) {
+    const bytes = crypto.getRandomValues(new Uint8Array(12));
+    tag = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
+  }
+  if (!/^[a-f0-9]{24}$/u.test(tag)) throw Error('Reconnect Gmail to create the household address.');
+  return (local.length > 30 ? local.replaceAll('.', '') : local) + '+teamsheet-' + tag + '@gmail.com';
+}
+
+function taggedAddress(value) {
+  const match = typeof value === 'string' && value.toLowerCase().match(/^([a-z0-9.]+)\+teamsheet-([a-f0-9]{24})@gmail\.com$/u);
+  if (!match) throw Error('Reconnect Gmail to check the household address.');
+  return newGmailAddress(match[1] + '@gmail.com', match[2]);
+}
+
+async function gmailGet(token, path, params) {
+  if (typeof token !== 'string' || !token.trim()) throw Error('Connect Gmail to read forwarded emails.');
+  const url = new URL(path, api);
+  url.search = params.toString();
+  const response = await fetch(url, { headers: { Authorization: 'Bearer ' + token }, credentials: 'omit',
+    cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
+  if (!response.ok) {
+    let message = 'Gmail could not load your forwarded emails. Try again.';
+    if (response.status === 401) message = 'Your Gmail connection expired. Reconnect Gmail to continue.';
+    if (response.status === 403) message = 'Gmail access was denied. Check that Team Sheet has permission to read Gmail and that the Gmail API is enabled.';
+    if (response.status === 404) message = 'This email is no longer available.';
+    if (response.status === 429) message = 'Gmail is busy. Try again in a moment.';
+    throw Object.assign(Error(message), { status: response.status });
+  }
+  return response.json();
+}
+
+export async function gmailMailboxProfile(token) {
+  const profile = await gmailGet(token, 'profile', new URLSearchParams({ fields: 'emailAddress' }));
+  return personalMailbox(profile.emailAddress);
+}
+
+function messagePath(id) {
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/u.test(id)) throw Error('Select a forwarded email.');
+  return 'messages/' + id;
+}
+
+function matchingSummary(message, id, address) {
+  if (message.id !== id || message.labelIds?.some(label => ['SPAM', 'TRASH', 'DRAFT'].includes(label))) return null;
+  const headers = message.payload?.headers || [];
+  const addressed = headers.some(header => ['to', 'cc', 'delivered-to'].includes(header.name.toLowerCase()) &&
+    addressParser(header.value, { flatten: true }).some(entry => entry.address?.toLowerCase() === address));
+  if (!addressed) return null;
+  const subject = headers.find(header => header.name.toLowerCase() === 'subject')?.value || '';
+  const date = new Date(Number(message.internalDate));
+  return { id, subject: decodeWords(subject).replace(/[\r\n]+/gu, ' ').trim(),
+    receivedAt: Number.isFinite(date.valueOf()) ? date.toISOString() : '' };
+}
+
+async function metadata(token, address, id) {
+  const params = new URLSearchParams({ format: 'metadata', fields: 'id,internalDate,labelIds,payload(headers)' });
+  for (const header of ['To', 'Cc', 'Delivered-To', 'Subject']) params.append('metadataHeaders', header);
+  return matchingSummary(await gmailGet(token, messagePath(id), params), id, address);
+}
+
+export async function listGmailMessages(token, value, { pageToken = '', since } = {}) {
+  const address = taggedAddress(value);
+  let q = '{to:' + address + ' cc:' + address + ' deliveredto:' + address + '}';
+  if (since !== undefined && since !== '') {
+    const date = new Date(since);
+    if (!Number.isFinite(date.valueOf())) throw Error('Choose a valid date for the Gmail search.');
+    q += ' after:' + Math.floor(date.valueOf() / 1000);
+  }
+  const params = new URLSearchParams({ q, maxResults: String(pageSize), fields: 'messages(id),nextPageToken' });
+  if (pageToken) params.set('pageToken', pageToken);
+  const page = await gmailGet(token, 'messages', params);
+  const ids = [...new Set((page.messages || []).slice(0, pageSize).map(item => item.id))];
+  const messages = [];
+  // Gmail search can match an alias more broadly than the literal recipient.
+  // Only release a subject after checking the headers of that individual message.
+  for (let i = 0; i < ids.length; i += 4) {
+    const batch = await Promise.all(ids.slice(i, i + 4).map(async id => {
+      try { return await metadata(token, address, id); }
+      catch (error) { if (error.status === 404) return null; throw error; }
+    }));
+    messages.push(...batch.filter(Boolean));
+  }
+  return { messages, nextPageToken: page.nextPageToken || '' };
+}
+
+function partsText(part, depth = 0) {
+  if (!part || depth > 30 || part.filename || part.body?.attachmentId) return [];
+  const headers = part.headers || [];
+  if (headers.some(h => h.name.toLowerCase() === 'content-disposition' && /^\s*attachment\b/iu.test(h.value))) return [];
+  const type = (part.mimeType || '').toLowerCase();
+  if (type.startsWith('multipart/')) {
+    const sections = (part.parts || []).flatMap(child => partsText(child, depth + 1));
+    if (type === 'multipart/alternative') {
+      const preferred = sections.find(section => section.type === 'text/plain') || sections[0];
+      return preferred ? [preferred] : [];
+    }
+    return sections;
+  }
+  if (!['text/plain', 'text/html'].includes(type) || !part.body?.data) return [];
+  if (part.body.data.length > 4 * bodyLimit) throw Error('This email is too long to review.');
+  const binary = atob(part.body.data.replaceAll('-', '+').replaceAll('_', '/'));
+  const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+  const contentType = headers.find(h => h.name.toLowerCase() === 'content-type')?.value || '';
+  const charset = contentType.match(/\bcharset\s*=\s*["']?([\w.-]+)/iu)?.[1];
+  let decoder;
+  try { decoder = new TextDecoder(charset || 'utf-8'); } catch { decoder = new TextDecoder(); }
+  const text = decoder.decode(bytes).trim();
+  return text ? [{ type, text }] : [];
+}
+
+export async function readGmailMessage(token, value, id) {
+  const address = taggedAddress(value);
+  if (!await metadata(token, address, id)) throw Error('This email was not addressed to this household.');
+  const message = await gmailGet(token, messagePath(id), new URLSearchParams({ format: 'full', fields: 'id,internalDate,labelIds,payload' }));
+  const summary = matchingSummary(message, id, address);
+  if (!summary) throw Error('This email is no longer available to this household.');
+  const text = partsText(message.payload).map(section => section.type === 'text/html' ? plainBody(section.text) : section.text)
+    .filter(Boolean).join('\n\n');
+  if (!text) throw Error('This email has no readable message text. If the schedule is in an image, import the image.');
+  if (text.length > bodyLimit) throw Error('This email is too long to review.');
+  return { ...summary, text };
+}

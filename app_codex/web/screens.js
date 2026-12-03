@@ -1,4 +1,5 @@
 import { eventStates, stateChips } from './event-states.js';
+import { privateWelcome } from './private-ui.js';
 import { activityBadge, opponents } from './club-symbols.js';
 import { timePlanner, calendarCategories, calendarCategory, normalizeCalendarPreferences, personColor, schoolDaySlots } from './calendar.js';
 import { agenda, dayKey, addDays, wallKey, nextUpcomingCommitment, possibleEvent } from '../shared/schedule.js';
@@ -667,6 +668,8 @@ export function onboarding(s, link) {
       H(s.googleLinkEmail) + '"></label><label class="field">Password<input type="password" name="password" autocomplete="current-password" required></label>' +
       '<button class="button primary" type="submit">Connect Google</button>' +
       btn('Cancel', 'cancel-google-link', { cls: 'text-button' }) + '</form>';
+  } else if (!s.user && (s.deviceOnly || (s.spark && !link?.invite))) {
+    card = privateWelcome(s);
   } else if (!s.user) {
     card =
       (link?.invite
@@ -718,7 +721,7 @@ export function invitationControls(s, token) {
 }
 
 export function verificationControls(s) {
-  if (s.user?.emailVerified === false && s.mode === 'firebase')
+  if (!s.privateFamily && s.user?.emailVerified === false && s.mode === 'firebase')
     return (
       '<p>Verify ' +
       H(s.user.email) +

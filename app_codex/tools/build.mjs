@@ -5,6 +5,8 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 function configuration() {
+  if (process.env.TS_LOCAL_ONLY === '1' || process.argv.includes('--local-only'))
+    return { localOnly:true, firebase:null, emulators:false, spark:false, gmailClientId:'', vapidKey:'' };
   const emulators = process.env.TS_EMULATORS === '1';
   const spark = process.argv.includes('--spark') || process.env.TS_SPARK === '1';
   const projectId = spark ? 'demo-team-sheet-spark' : 'demo-team-sheet';
@@ -27,8 +29,19 @@ function configuration() {
   )
     throw Error('Release requires Firebase web configuration, WEB_PUSH_VAPID_KEY and ANDROID_SHA256.');
   if (spark && !firebase) throw Error('A Spark build needs FIREBASE_WEB_CONFIG or TS_EMULATORS=1.');
-  return { firebase, emulators, spark, vapidKey: process.env.WEB_PUSH_VAPID_KEY || '' };
+  const gmailClientId = process.env.GMAIL_WEB_CLIENT_ID || '';
+  if (gmailClientId && !/^[a-z0-9-]+\.apps\.googleusercontent\.com$/.test(gmailClientId))
+    throw Error('GMAIL_WEB_CLIENT_ID must be a public Google OAuth web client ID.');
+  return { firebase, emulators, spark, gmailClientId, vapidKey: process.env.WEB_PUSH_VAPID_KEY || '' };
 }
+// A bundled local installation has no identity or network providers. Omit their
+// implementations (and dependent SDKs) even when esbuild sees a dynamic import.
+const localProviders = {
+  './cloud.js': 'export {};',
+  './private-cloud.js': 'export {unavailable as privateCloud};',
+  './gmail-session.js': 'export {unavailable as loadGmailConsent}; export function gmailSession(){return {clear(){},restore(){},settings:null};}',
+  './demo.js': 'export const demoKey=""; export {unavailable as readDemo,unavailable as updateDemo,unavailable as demoJSON,unavailable as demoImport,unavailable as applyDemoReview};',
+};
 async function tree(path) {
   const list = [];
   for (const entry of await readdir(path, { withFileTypes: true })) {
@@ -41,8 +54,8 @@ export async function buildApp({ server = true, output, preview = false, emulato
   const config = configuration();
   const buildRoot = join(root, config.emulators
     ? emulatorDir || (config.spark ? 'build/spark-emulator' : 'build/emulator')
-    : config.spark ? 'build/spark' : 'build');
-  if (config.spark) server = false;
+    : config.localOnly ? 'build/local-only' : config.spark ? 'build/spark' : 'build');
+  if (config.spark || config.localOnly) server = false;
   const publicDir = output || join(buildRoot, 'public');
   await mkdir(publicDir, { recursive: true });
   // Only rebuild the generated client. Credentials and private legacy data live outside this tree.
@@ -67,6 +80,13 @@ export async function buildApp({ server = true, output, preview = false, emulato
       {
         name: 'public-config',
         setup(b) {
+          if (config.localOnly) {
+            b.onResolve({ filter:/^\.\/(cloud|private-cloud|gmail-session|demo)\.js$/ }, args =>
+              ({ path:args.path, namespace:'local-installation' }));
+            b.onLoad({filter:/.*/, namespace:'local-installation'}, args => ({
+              contents:'function unavailable(){throw Error("This feature requires a shared installation.");}' + localProviders[args.path],
+            }));
+          }
           b.onLoad({ filter: /firebase-config\.js$/ }, () => ({
             contents: 'export const runtime=' + JSON.stringify(config),
           }));
@@ -77,10 +97,10 @@ export async function buildApp({ server = true, output, preview = false, emulato
   for (const file of ['index.html', 'style.css', 'manifest.webmanifest', 'icons']) {
     await cp(join(root, 'web', file), join(publicDir, file), { recursive: true });
   }
-  const contact = process.env.PRIVACY_CONTACT || '';
+  const contact = config.localOnly ? '' : process.env.PRIVACY_CONTACT || '';
   if (contact && !/^[^<>\s@]+@[a-z\d.-]+\.[a-z]+$/i.test(contact))
     throw Error('PRIVACY_CONTACT must be a contact email.');
-  const policyDir = join(root, config.spark ? 'web/spark' : 'web');
+  const policyDir = join(root, config.localOnly ? 'web/local-only' : config.spark ? 'web/spark' : 'web');
   await cp(join(policyDir, 'delete-account.html'), join(publicDir, 'delete-account.html'));
   const privacy = await readFile(join(policyDir, 'privacy.html'), 'utf8');
   await writeFile(
@@ -88,7 +108,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
     privacy.replace('__PRIVACY_CONTACT__', contact ? 'Privacy contact: ' + contact : ''),
   );
   await mkdir(join(publicDir, '.well-known'), { recursive: true });
-  const fingerprints = (process.env.ANDROID_SHA256 || '')
+  const fingerprints = (config.localOnly ? '' : process.env.ANDROID_SHA256 || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
@@ -181,7 +201,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const config = await buildApp({ server: !process.argv.includes('--web-only') });
   console.log(
     'Built Family Team Sheet (' +
-      (config.emulators ? 'emulators' : config.spark ? 'Firebase Spark' : config.firebase ? 'Firebase' : 'fictional demo') +
+      (config.localOnly ? 'local only' : config.emulators ? 'emulators' : config.spark ? 'Firebase Spark' : config.firebase ? 'Firebase' : 'fictional demo') +
       ').',
   );
 }

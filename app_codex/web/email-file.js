@@ -1,6 +1,6 @@
 // Read the body on this device. The template stays detached and inert, including
 // tracking images and links. Keep table cells on one line per schedule row.
-function plainBody(html) {
+export function plainBody(html) {
   const template = document.createElement('template');
   template.innerHTML = html;
   const body = template.content;

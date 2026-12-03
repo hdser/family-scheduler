@@ -100,7 +100,7 @@ export async function submitHouseholdImport({ store, s, m, open }, form) {
     return;
   }
   if (m.name !== 'review-schedule-import') throw Error('Preview the file before importing it.');
-  if (s.mode === 'firebase' && !s.online && m.plan.records.length) throw Error('Connect to import the household schedule.');
+  if (s.mode === 'firebase' && !s.localFamily && !s.online && m.plan.records.length) throw Error('Connect to import the household schedule.');
   // Save the device library before writing shared club crests. Counts then describe the actual
   // imported file even when the live household listener reflects a just-written crest immediately.
   m.savedLogos ??= m.logoRows.length ? await importLogoRows(s, m.logoRows) : null;

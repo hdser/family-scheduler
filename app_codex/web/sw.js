@@ -1,4 +1,4 @@
-import { localGet, saveDraft } from './local.js';
+import { localGet, pruneDrafts, saveDraft } from './local.js';
 import { sharedInput } from './email-share.js';
 // Lists and version are generated from the built client on every production build.
 const CACHE = 'team-sheet-__BUILD_ID__';
@@ -59,6 +59,7 @@ self.addEventListener('activate', (event) =>
       // must capture the windows using this activation.
       const current = await caches.open(CACHE);
       await current.delete(SHELL_CLIENTS);
+      await pruneDrafts().catch(() => {});
       await retireUnusedShells(true);
       await self.clients.claim();
     })(),
@@ -72,13 +73,10 @@ self.addEventListener('fetch', (event) => {
       (async () => {
         try {
           const form = await event.request.formData();
-          const id = await saveDraft(sharedInput(form), await localGet('activeScope'));
+          const id = await saveDraft(sharedInput(form));
           return Response.redirect(location.origin + '/?share=' + encodeURIComponent(id), 303);
-        } catch (error) {
-          return Response.redirect(
-            location.origin + '/?shareError=' + encodeURIComponent(error.message),
-            303,
-          );
+        } catch {
+          return Response.redirect(location.origin + '/?shareError=1', 303);
         }
       })(),
     );

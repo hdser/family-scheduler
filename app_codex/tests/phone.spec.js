@@ -62,6 +62,130 @@ async function openEmailEntry(page) {
   await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
   return sheet;
 }
+test.describe('Private device agenda', { tag: '@description' }, () => {
+  test.use({ serviceWorkers: 'block' });
+  test('a family can create, reopen and delete a real local schedule without contacting a cloud service', async ({ page }) => {
+    test.skip(process.env.TS_DESCRIPTION_SOURCE !== '1', 'Uses the source Spark configuration.');
+    const external = [];
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.hostname !== '127.0.0.1') { external.push(url.hostname); return route.abort(); }
+      if (url.pathname === '/firebase-config.js')
+        return route.fulfill({ contentType: 'text/javascript', body:
+          'export const runtime = { spark: true, firebase: {projectId: "demo-device-only"} };' });
+      return route.continue();
+    });
+    await page.goto('/');
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+    await page.getByRole('button', { name: 'Create a private household' }).click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.getByLabel('On this device')).toBeChecked();
+    await sheet.getByLabel('Household name').fill('Oak family');
+    await sheet.getByLabel('Children’s names').fill('Alva');
+    await sheet.getByRole('button', { name: 'Create household' }).click();
+    await expect(page.locator('.household-name')).toHaveText('Oak family');
+    await expect(sheet).toBeHidden();
+    await openAdd(page);
+    await sheet.getByRole('button', { name: 'Enter details' }).click();
+    await sheet.getByLabel('Event name').fill('Library visit');
+    await sheet.getByRole('button', { name: 'Add event' }).click();
+    await expect(sheet.getByRole('heading', { name: 'Library visit' })).toBeVisible();
+    expect(new URL(page.url()).search).toBe('');
+    await page.reload();
+    await expect(sheet.getByRole('heading', { name: 'Library visit' })).toBeVisible();
+    await closeSheet(page);
+    const access = async () => {
+      await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+      await sheet.getByRole('button', { name: /^Private household access/ }).click();
+    };
+    await access();
+    await sheet.getByRole('button', { name: 'Close this family', exact: true }).click();
+    await page.getByRole('button', { name: 'Open family on this device' }).click();
+    await expect(page.locator('.household-name')).toHaveText('Oak family');
+    await access();
+    await sheet.getByRole('button', { name: 'Delete from this device', exact: true }).click();
+    await expect(sheet.getByRole('heading', { name: 'Delete from this device?' })).toBeVisible();
+    await sheet.getByRole('button', { name: 'Delete from this device', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Create a private household' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open family on this device' })).toHaveCount(0);
+    expect(external).toEqual([]);
+  });
+});
+
+test('a Gmail owner reviews one forwarded message, retries an edited selection and hides another on this device', { tag: '@description' }, async ({ page }) => {
+  test.skip(process.env.TS_DESCRIPTION_SOURCE !== '1', 'Uses the source store with a fictional Gmail mailbox.');
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await page.evaluate(async () => {
+    const { store } = await import('/adapter.js');
+    const state = store.state;
+    Object.assign(state, { mode: 'firebase', spark: true, gmailAvailable: true, online: true });
+    state.settings.gmailForwarding = { status: 'connected', address: 'family+example@gmail.com' };
+    const headers = [
+      { id: 'one', subject: 'School update', receivedAt: '2026-10-17T14:00:00Z' },
+      { id: 'two', subject: 'Thank you', receivedAt: '2026-10-17T13:00:00Z' },
+    ];
+    const calls = window.mailTest = { read: [], hidden: [], saved: [] };
+    let failed = false;
+    store.listForwardedMail = async cursor => ({
+      messages: headers.slice(cursor ? 1 : 0, cursor ? 2 : 1).filter(mail => !calls.hidden.includes(mail.id)),
+      nextPageToken: cursor ? undefined : 'next',
+    });
+    store.readForwardedMail = async id => {
+      calls.read.push(id);
+      return id === 'two' ? 'Subject: Thank you\n\nThanks for helping us.' :
+        'Subject: School update\n\nBasketball practice for Alva on 2031-02-04 from 16:00 to 18:00 at Maple Hall.\nThanks, the coach.';
+    };
+    store.saveForwardedMail = async (id, rows) => {
+      calls.saved.push(rows.map(row => ({ ...row })));
+      if (!failed) { failed = true; throw Error('Try again after reconnecting.'); }
+      for (const row of rows) state[row.collection].push({ id: row.id, ...row.fields });
+      calls.hidden.push(id);
+    };
+    store.finishForwardedMail = async id => { calls.hidden.push(id); };
+  });
+  const sheet = page.getByRole('dialog');
+  const openMail = async () => {
+    await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+    await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
+    await sheet.getByRole('button', { name: /^Review forwarded mail/ }).click();
+  };
+  await openMail();
+  const message = sheet.getByRole('button', { name: /^School update/ });
+  await expect(message).toBeVisible();
+  expect(await page.evaluate(() => window.mailTest.read)).toEqual([]);
+  await message.click();
+  await expect(sheet.getByRole('heading', { name: 'Review email' })).toBeVisible();
+  await closeSheet(page);
+  expect(await page.evaluate(() => window.mailTest.hidden)).toEqual([]);
+  await openMail();
+  await message.click();
+  const card = sheet.locator('.email-item');
+  await card.getByText('Edit details', { exact: true }).click();
+  await card.getByLabel('Place', { exact: true }).fill('Elm Hall');
+  await card.getByRole('checkbox').first().check();
+  await sheet.getByRole('button', { name: 'Add selected' }).click();
+  await expect(sheet.getByRole('alert')).toContainText('Try again');
+  await sheet.getByRole('button', { name: 'Add selected' }).click();
+  await expect(sheet.getByRole('heading', { name: /Basketball practice/i })).toBeVisible();
+  await expect(sheet).toContainText('Elm Hall');
+  const saved = await page.evaluate(() => window.mailTest.saved);
+  expect(saved).toHaveLength(2);
+  expect(saved[0]).toEqual(saved[1]);
+  expect(saved[1][0]).toMatchObject({ id: expect.stringMatching(/^email-[0-9a-f]{64}$/), collection: 'events', index: 0,
+    fields: { place: 'Elm Hall', start: '2031-02-04T16:00' } });
+  expect(Object.keys(saved[1][0]).sort()).toEqual(['collection', 'fields', 'id', 'index']);
+  await closeSheet(page);
+  await openMail();
+  await expect(message).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Show more' }).click();
+  await sheet.getByRole('button', { name: /^Thank you/ }).click();
+  await expect(sheet.getByRole('heading', { name: 'No schedule items found' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Hide for this session' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Forwarded emails' })).toBeVisible();
+  await expect(sheet.getByRole('button', { name: /^Thank you/ })).toHaveCount(0);
+  expect(await page.evaluate(() => window.mailTest.hidden)).toEqual(['one', 'two']);
+});
 test('opening or sharing an HTML email file offline reads the table and leaves remote content unloaded', { tag: '@description' }, async ({page, context}) => {
   const raw = ['Subject: Team training', 'Date: Thu, 3 Dec 2026 00:20:00 +0200', 'Content-Type: text/html; charset=utf-8', '',
     '<html><head><style>.secret { color: red }</style></head><body><p>Dear parents,</p><table>',
@@ -109,6 +233,48 @@ const forwardedWorkshop = [
   'Best regards,',
   'The club',
 ].join('\n');
+test('a shared email resumes from extracted fields offline and stale drafts expire without opening the inbox', { tag: '@description' }, async ({ page, context }) => {
+  await page.goto('/');
+  await waitForOfflineShell(page);
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await page.evaluate(async () => {
+    const database = await new Promise(resolve => {
+      const request = indexedDB.open('team-sheet-device-v1', 1);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const tx = database.transaction('records', 'readwrite'), records = tx.objectStore('records');
+    records.put({ kind: 'email', text: 'Expired unclaimed fixture', created: Date.now() - 3600000, scope: null, files: [] }, 'draft:abandoned');
+    records.put({ kind: 'email', text: 'Expired claimed fixture', created: Date.now() - 90000000, scope: 'demo:example', files: [] }, 'draft:expired');
+    await new Promise(resolve => { tx.oncomplete = resolve; });
+    database.close();
+  });
+  await context.setOffline(true);
+  await shareTextFromAndroid(page, forwardedWorkshop + '\nFictional signature 002179');
+  const sheet = page.getByRole('dialog'), draftURL = page.url();
+  await expect(sheet.getByRole('heading', {name:'Review email'})).toBeVisible();
+  const drafts = () => page.evaluate(async () => {
+    const db = await new Promise(resolve => {
+      const request = indexedDB.open('team-sheet-device-v1', 1);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const range = IDBKeyRange.bound('draft:', 'draft:\uffff');
+    const request = db.transaction('records').objectStore('records').getAll(range);
+    const result = await new Promise(resolve => { request.onsuccess = () => resolve(request.result); });
+    db.close();
+    return result;
+  });
+  await expect.poll(async () => (await drafts()).length).toBe(1);
+  const [stored] = await drafts();
+  expect(stored.reviewRows).toHaveLength(1);
+  expect(stored.text).toBe('');
+  expect(stored.files).toHaveLength(0);
+  expect(JSON.stringify(stored)).not.toMatch(/coach@example\.org|Fictional signature|Best regards|"source"/);
+  await page.goto(draftURL);
+  await expect(sheet.getByRole('heading', { name: 'Review email' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Add selected' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Basketball practice' })).toBeVisible();
+  expect(await drafts()).toEqual([]);
+});
 const swedishCup = [
   'Hej alla föräldrar! Vintercupen 2026 närmar sig.',
   'Vintercupen spelas 26–29 december i Nordhallen.',
@@ -530,6 +696,74 @@ test('a revised weekly description reuses the known club and the revised weekday
   const rows = saved.routine.filter(row => row.label === 'Court practice');
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ day: 4, from: '2026-10-22', start: '17:00', personIds: ['theo'], club: 'northside' });
+});
+
+test('describing a Christmas break reviews both dates and pauses only the selected children’s lessons', { tag: '@description' }, async ({ page, context }) => {
+  await page.goto('/?calendar=day&date=2026-10-19');
+  await waitForOfflineShell(page);
+  await context.setOffline(true);
+  const sheet = await openDescription(page);
+  const description = 'From 18 of december ro 6 of January is school Christmas brrak for Alva and Theo';
+  const fill = sheet.getByRole('button', { name: 'Fill in details' });
+  await sheet.getByLabel('What’s happening?').fill(description);
+  await fill.click();
+  await expect(sheet.getByRole('heading', { name: 'Review school holiday' })).toBeVisible();
+  await expect(sheet.getByLabel('Holiday name')).toHaveValue('Christmas break');
+  await expect(sheet.getByLabel('From', { exact: true })).toHaveValue('2026-12-18');
+  await expect(sheet.getByLabel('Through', { exact: true })).toHaveValue('2027-01-06');
+  const children = sheet.getByRole('group', { name: 'Children' });
+  await expect(children.getByRole('checkbox', { checked: true })).toHaveCount(2);
+  await expect(children.getByLabel('Sam', { exact: true })).toHaveCount(0);
+  await expect(sheet.locator('input[type=time], input[name=place]')).toHaveCount(0);
+  await children.getByLabel('Theo', { exact: true }).uncheck();
+  await sheet.getByRole('button', { name: 'Back', exact: true }).click();
+  await expect(sheet.getByLabel('What’s happening?')).toHaveValue(description);
+  await fill.click();
+  await expect(children.getByLabel('Theo', { exact: true })).not.toBeChecked();
+  await sheet.getByRole('button', { name: 'Add school holiday' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Christmas break' })).toBeVisible();
+  const link = page.url();
+  expect(new URL(link).searchParams.get('event')).toMatch(/^b:.+:2026-12-18$/);
+  await expect(sheet.locator('dl')).toContainText('Jan 6, 2027');
+  await sheet.getByRole('button', { name: 'Back', exact: true }).click();
+  await fill.click();
+  await expect(page).toHaveURL(link);
+  await page.reload();
+  await expect(sheet.getByRole('heading', { name: 'Christmas break' })).toBeVisible();
+  await sheet.getByRole('button', { name: 'Edit details' }).click();
+  await sheet.getByLabel('Holiday name').fill('Christmas school break');
+  await sheet.getByRole('button', { name: 'Save changes' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Christmas school break' })).toBeVisible();
+  await closeSheet(page);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('teamsheet-demo-v1')));
+  const holidays = saved.breaks.filter(row => row.from === '2026-12-18');
+  expect(holidays).toHaveLength(1);
+  expect(holidays[0]).toMatchObject({ label: 'Christmas school break', who: ['alva'], to: '2027-01-06' });
+  expect(saved.events.some(row => /Christmas/i.test(row.title))).toBe(false);
+  for (const [day, lessonsPaused] of [['2027-01-04', true], ['2027-01-11', false]]) {
+    await page.goto('/?calendar=day&date=' + day);
+    await expect(page.locator('.planner-block[data-id*="tt-theo-1"]')).toBeVisible();
+    await expect(page.locator('.planner-block[data-id*="tt-alva-1"]')).toHaveCount(lessonsPaused ? 0 : 1);
+    await expect(page.locator('.planner-agenda .event-row').filter({ hasText: 'Christmas school break' }))
+      .toHaveCount(lessonsPaused ? 1 : 0);
+  }
+});
+
+test('an incomplete holiday asks for the missing date and child before saving', { tag: '@description' }, async ({ page }) => {
+  await page.goto('/');
+  const sheet = await openDescription(page);
+  await sheet.getByLabel('What’s happening?').fill('Winter break until December 19 for Zoe');
+  await sheet.getByRole('button', { name: 'Fill in details' }).click();
+  const first = sheet.getByLabel('From', { exact: true });
+  await expect(first).toHaveValue('');
+  await expect(sheet.getByLabel('Through', { exact: true })).toHaveValue('2026-12-19');
+  await expect(sheet.locator('input[name=personIds]:checked')).toHaveCount(0);
+  await first.fill('2026-12-18');
+  await sheet.getByRole('button', { name: 'Add school holiday' }).click();
+  await expect(sheet.getByRole('alert')).toContainText('Select the children');
+  await sheet.getByLabel('Theo', { exact: true }).check();
+  await sheet.getByRole('button', { name: 'Add school holiday' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Winter break', exact: true })).toBeVisible();
 });
 
 test('a school description previews just the lessons that appear around autumn break', { tag: '@description' }, async ({ page }) => {

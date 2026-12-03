@@ -26,9 +26,14 @@ test('a parent can read a whole forwarded email and cancel before saving in the 
   await createHousehold(page, 'Fictional mail family');
   await openSettings(page);
   const sheet = dialog(page);
+  await page.route('https://accounts.google.com/gsi/client', route => route.fulfill({ contentType: 'text/javascript', body: '/* fixture */' }));
+  await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
+  await expect(sheet.getByRole('heading', { name: 'Email forwarding', exact: true })).toBeVisible();
+  await expect(button(sheet, 'Connect family Gmail')).toBeVisible();
+  await expect(button(sheet, 'Copy address')).toHaveCount(0);
+  await button(sheet, 'Back').click();
   await sheet.getByRole('button', { name: /^Add from email/ }).click();
   await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
-  await expect(sheet).toContainText('This household has no forwarding address.');
   await expect(button(sheet, 'Paste')).toBeVisible();
   await sheet.getByRole('textbox', { name: 'Email message', exact: true }).fill([
     'From: The coach <coach@example.org>',

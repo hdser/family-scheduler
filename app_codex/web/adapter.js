@@ -1,5 +1,8 @@
+import { gmailSession, loadGmailConsent } from './gmail-session.js';
+import { familyMetadata, initialPrivateRows, importPrivateSchedule, migrationMatches, privateData, privateLink, privateRecord, readPrivateLink, scheduleForMigration } from './private-agenda.js';
+import { deviceFamily, forgetTrustedFamily, hasDeviceFamily, logoStorageKey, readDeviceLogoPack, readTrustedFamily, saveTrustedFamily, updateDeviceLogoPack } from './private-device.js';
 import { runtime } from './firebase-config.js';
-import { clearLocal, localGet, localSet, localDelete, saveDraft, listDrafts } from './local.js';
+import { clearLocal, localGet, localSet, localDelete, ownedDraft, saveDraft, listDrafts } from './local.js';
 import { readEmailFile } from './email-file.js';
 import { readDemo, updateDemo, demoJSON, demoKey, demoImport, applyDemoReview } from './demo.js';
 import { editBase, reviewedEdit } from './edits.js';
@@ -17,11 +20,15 @@ const collections = [
   'members',
 ];
 const empty = () => Object.fromEntries(collections.map((k) => [k, []]));
+const gmail = gmailSession(runtime.gmailClientId);
+let privateSession = null, privateUid = '', stopAuth, privateSnapshot = 0, privateOnline = false, rememberedAccess;
 const state = {
+  privateFamily: false, localFamily: false, deviceFamilyAvailable: false, deviceOnly: Boolean(runtime.localOnly),
+  gmailAvailable: Boolean(runtime.spark && runtime.gmailClientId),
   ...empty(),
   canConnect: Boolean(runtime.firebase),
-  spark: Boolean(runtime.spark),
-  mode: runtime.firebase ? 'firebase' : 'demo',
+  spark: Boolean(runtime.spark || runtime.localOnly),
+  mode: runtime.firebase || runtime.localOnly ? 'firebase' : 'demo',
   user: null,
   googleLinkEmail: null,
   accountClosing: false,
@@ -82,6 +89,14 @@ function trusted() {
 }
 function snapshot() {
   if (!trusted()) return Promise.resolve();
+  if (state.privateFamily) {
+    const access = privateSession?.access || rememberedAccess;
+    if (state.localFamily || !access || !state.household) return Promise.resolve();
+    const version = ++privateSnapshot, session = privateSession;
+    return saveTrustedFamily({ access, uid: privateUid || state.user.uid, role: state.role, remote,
+      household: state.household, settings: state.settings, pending: state.pending, conflicts: state.conflicts },
+      () => version === privateSnapshot && privateSession === session && trusted());
+  }
   return localSet(cacheKey(), {
     remote,
     household: state.household,
@@ -96,6 +111,13 @@ function unsubscribe() {
   stops = [];
 }
 function clearView() {
+  gmail.clear();
+  privateSession = null;
+  privateSnapshot++;
+  privateOnline = false;
+  rememberedAccess = null;
+  state.privateFamily = false;
+  state.localFamily = false;
   unsubscribe();
   epoch++;
   scope = null;
@@ -183,6 +205,7 @@ async function attach(hid) {
   const stored = trusted() && (await localGet(cacheKey()));
   if (epoch !== active) return;
   if (stored) {
+    if (stored.role === 'owner') gmail.restore(stored.settings?.gmailForwarding);
     remote = stored.remote;
     Object.assign(state, {
       household: stored.household,
@@ -234,6 +257,10 @@ async function attach(hid) {
           fail({ code: 'permission-denied', message: 'Household access ended.' });
           return;
         }
+        if (member.role !== 'owner') {
+          gmail.clear();
+          delete state.settings.gmailForwarding;
+        }
         state.role = member.role;
         state.settings = { ...state.settings, ...member.preferences, ...member.notify };
         retain();
@@ -282,11 +309,13 @@ async function attach(hid) {
     );
   }
 }
-async function boot() {
+async function bootLegacy() {
+  if (stopAuth) return;
   if (!runtime.firebase) return setDemo();
   cloud = await import('./cloud.js');
   if (!runtime.spark) void cloud.foregroundNotifications().catch(() => {});
-  cloud.observeAuth(async (user) => {
+  stopAuth = cloud.observeAuth(async (user) => {
+    if (state.privateFamily) return;
     try {
       stopUser?.();
       const identityChanged = scope && state.mode === 'firebase' && state.user?.uid !== user?.uid;
@@ -385,18 +414,25 @@ function writable() {
     throw Error('An adult household member can make this change.');
 }
 async function refreshSettings(hid = state.household?.id, active = epoch) {
+  if (state.privateFamily) return;
   if (!hid || !state.online || !cloud) return;
   const settings = await cloud.request('households/' + encode(hid) + '/settings', null, 'GET');
   if (epoch !== active) return;
   state.settings = {
     ...settings,
     forwardingAddress: settings.address,
+    gmailForwarding: gmail.settings,
     deviceEnabled: Boolean(localStorage.getItem('ts-push:' + scope)),
     trustedDevice: trusted(),
   };
   notify();
 }
 async function live(path, body, method) {
+  if (state.privateFamily) {
+    const [prefix, collection, record] = path.split('/');
+    if (!privateSession || prefix !== 'records') throw Error('Open the private family before saving.');
+    return privateRecord(privateSession, collection, decodeURIComponent(record), body, method);
+  }
   return cloud.request('households/' + encode(state.household.id) + '/' + path, body, method);
 }
 async function queue(collection, recordId, fields, isNew = false, base = null, { shareId, ifAbsent } = {}) {
@@ -412,7 +448,18 @@ async function queue(collection, recordId, fields, isNew = false, base = null, {
       return { id: recordId };
     }, shareId);
   if (ifAbsent && state[collection].some(row => row.id === recordId)) return { id: recordId };
-  if (!state.online && !trusted())
+  if (state.localFamily) {
+    const current = state[collection].find(row => row.id === recordId);
+    try {
+      await privateRecord(privateSession, collection, recordId,
+        { fields, base: base || editBase(current, fields), create: isNew }, 'POST');
+    } catch (error) {
+      if (!(ifAbsent && error.status === 409)) throw error;
+    }
+    if (shareId) await localDelete('draft:' + shareId);
+    return { id: recordId };
+  }
+  if (!state.online && !trusted() && !state.localFamily)
     throw Error('Enable trusted-device offline storage before editing offline.');
   const old = state[collection].find((r) => r.id === recordId);
   const p = {
@@ -433,7 +480,7 @@ async function queue(collection, recordId, fields, isNew = false, base = null, {
   return { id: recordId };
 }
 async function drain() {
-  if (draining || !state.online || !state.role || !state.household || state.mode !== 'firebase') return;
+  if (draining || (!state.localFamily && (!state.online || (state.privateFamily && !privateOnline))) || !state.role || !state.household || state.mode !== 'firebase') return;
   draining = true;
   const active = epoch;
   try {
@@ -451,7 +498,12 @@ async function drain() {
         applyPending(remote, p);
         state.pending.shift();
       } catch (e) {
-        if (epoch !== active || !e.status || e.status >= 500 || e.status === 429) break;
+        if (epoch !== active) break;
+        if (state.privateFamily && e.code === 'permission-denied') e.status = 403;
+        if (!e.status || e.status >= 500 || e.status === 429) {
+          if (state.localFamily) { state.pending.shift(); project(); throw e; }
+          break;
+        }
         state.pending.shift();
         // Two adults can select the same email item while offline. Its stable ID
         // and create precondition let the first saved copy keep any later edits.
@@ -486,6 +538,7 @@ async function action(name, p = {}) {
       localStorage.removeItem(key);
       state.settings.trustedDevice = false;
       await localDelete(cacheKey());
+      if (state.privateFamily) { privateSnapshot++; await forgetTrustedFamily(); }
     }
     notify();
     return;
@@ -535,7 +588,16 @@ async function action(name, p = {}) {
       }
       throw Error('This feature needs a connected household. You are using the fictional offline example.');
     });
-  if (!state.online) throw Error('Connect to the internet to complete this action.');
+  if (state.privateFamily) {
+    if (name === 'refreshForwarding') return;
+    if (name === 'export') {
+      if (state.role !== 'owner') throw Error('Only the household owner can export its data.');
+      return privateSession ? privateData(await privateSession.getRows(), state.household.id) :
+        structuredClone({ ...remote, household: state.household });
+    }
+    if (name !== 'removeRecord') throw Error('This action is unavailable for private families.');
+  }
+  if (!state.online && !state.localFamily) throw Error('Connect to the internet to complete this action.');
   if (name === 'refreshForwarding') return refreshSettings();
   if (name === 'verifyEmail' || name === 'sendVerification') return cloud.verifyEmail();
   if (name === 'refreshUser') {
@@ -661,7 +723,288 @@ async function action(name, p = {}) {
   notify();
   return result;
 }
+async function privateClient(householdId) {
+  if (!runtime.spark || !runtime.firebase) throw Error('Open the shared Team Sheet installation to sync a family.');
+  const { privateCloud } = await import('./private-cloud.js');
+  return privateCloud(runtime.firebase, { householdId, ...(runtime.emulators ? { emulatorHost: location.hostname } : {}) });
+}
+function setPrivateRows(rows) {
+  const data = privateData(rows, privateSession.access.householdId);
+  remote = { ...empty(), ...data };
+  state.household = data.household;
+  const familyAddress = rows.find(row => row.collection === 'household' && row.id === 'settings')?.data.gmailAddress;
+  state.settings.familyForwardingAddress = familyAddress || '';
+  if (state.role === 'owner') {
+    if (familyAddress) gmail.restore({ address: familyAddress });
+    else if (gmail.settings) gmail.clear();
+    state.settings.gmailForwarding = gmail.settings;
+  }
+  state.teamSymbolsReady = true;
+  state.loading = false;
+  project();
+}
+async function enterPrivate(session, uid, stored = null, keepKey = null) {
+  const rows = await session.getRows();
+  const data = privateData(rows, session.access.householdId);
+  if (state.household && state.household.id !== data.household.id) {
+    await clearLocal(keepKey);
+    if (scope) localStorage.removeItem('ts-trust:' + scope);
+  } else if (!stored && !session.local) {
+    const previous = await readTrustedFamily();
+    if (previous && previous.access.householdId !== data.household.id) await forgetTrustedFamily();
+  }
+  stopAuth?.(); stopAuth = null; stopUser?.(); stopUser = null;
+  clearView();
+  privateSession = session; privateUid = uid; privateOnline = true;
+  scope = 'private:' + data.household.id;
+  Object.assign(state, { privateFamily: true, localFamily: Boolean(session.local), mode: 'firebase', spark: true,
+    user: { uid }, role: session.role, household: data.household, error: null, now: null,
+    loading: false, accountClosing: false, deletingAccount: false,
+    settings: { trustedDevice: trusted() }, pending: stored?.pending || [], conflicts: stored?.conflicts || [] });
+  if (session.local) state.deviceFamilyAvailable = true;
+  await localSet('activeScope', scope);
+  setPrivateRows(rows);
+  const started = epoch;
+  stops.push(session.watch(latest => {
+    if (started === epoch) {
+      setPrivateRows(latest);
+      void snapshot().catch(errorNotice);
+    }
+  }, error => {
+    if (started !== epoch) return;
+    if (error.code === 'permission-denied' || error.status === 403 || error.status === 404) {
+      void forgetTrustedFamily();
+      localStorage.removeItem('ts-trust:' + scope);
+      clearView(); state.user = null; state.loading = false;
+    }
+    errorNotice(error);
+  }));
+  void drain();
+}
+async function leavePrivateFamily(retire = true) {
+  requireSavedEdits('leaving this family');
+  if (retire && privateSession?.retireDevice) {
+    if (!state.online) throw Error('Connect to remove this device from the shared household.');
+    await privateSession.retireDevice();
+  }
+  localStorage.removeItem('ts-trust:' + scope);
+  privateSnapshot++;
+  await forgetTrustedFamily();
+  clearView();
+  state.user = null; state.loading = false; state.error = null; state.now = null;
+  await clearLocal();
+  state.deviceFamilyAvailable = await hasDeviceFamily();
+  notify();
+}
+async function createPrivateFamily(name, timezone, people = [], { localOnly = true } = {}) {
+  requireSavedEdits('creating a family');
+  const metadata = familyMetadata(name, timezone);
+  const records = validateScheduleRecords(people.map(person => ({
+    collection: 'people', id: person.id || idOf(), fields: { name: person.name, kind: person.kind || 'child',
+      ...(person.color ? { color: person.color } : {}) },
+  })));
+  const client = localOnly ? null : await privateClient();
+  const next = localOnly ? await deviceFamily(true, initialPrivateRows(metadata, records)) : await client.create();
+  try {
+    if (!localOnly) {
+      await next.write('household', 'settings', () => metadata);
+      if (records.length) await importPrivateSchedule(next, records);
+    }
+  } catch (error) {
+    await next.destroy().catch(() => {});
+    throw error;
+  }
+  await enterPrivate(next, client?.uid || 'local');
+}
+
+async function copyPrivateFamily(localOnly, fromLocal) {
+  requireSavedEdits('copying this household');
+  if (state.role !== 'owner' || !state.household || (fromLocal ? !state.localFamily : state.privateFamily))
+    throw Error('Open the original household as its owner first.');
+  const generation = epoch, old = privateSession, household = state.household.id;
+  const original = () => fromLocal ? old.getRows().then(rows => privateData(rows, household)) : cloud.exportAgenda(household);
+  const sourceVersion = fromLocal ? await old.version() : null;
+  const before = await original();
+  const sourceSymbols = { mode: state.mode, privateFamily: state.privateFamily, localFamily: state.localFamily,
+    user: state.user, household: state.household };
+  const pack = await readDeviceLogoPack(sourceSymbols);
+  if (generation !== epoch) throw Error('The active household changed.');
+  const rows = validateScheduleRecords(scheduleForMigration(before));
+  const client = localOnly ? null : await privateClient();
+  const metadata = { ...familyMetadata(before.household.name, before.household.timezone),
+    ...(fromLocal && state.settings.familyForwardingAddress ? { gmailAddress: state.settings.familyForwardingAddress } : {}) };
+  const target = localOnly ? await deviceFamily(true, initialPrivateRows(metadata, rows)) : await client.create();
+  const destination = { mode: 'firebase', privateFamily: true, localFamily: localOnly,
+    household: { id: target.access.householdId }, user: { uid: client?.uid || 'local' } };
+  const keepKey = pack && !localOnly ? logoStorageKey(destination) : null;
+  try {
+    if (!localOnly) {
+      await target.write('household', 'settings', () => metadata);
+      if (rows.length) await importPrivateSchedule(target, rows);
+    }
+    const copied = privateData(await target.getRows(), target.access.householdId);
+    if (generation !== epoch || !migrationMatches(before, copied) || !migrationMatches(await original(), copied))
+      throw Error('The schedule changed during the copy. Open the original and try again.');
+    if (pack) {
+      await updateDeviceLogoPack(destination, () => ({ data: pack }), () => generation === epoch);
+      if (JSON.stringify(await readDeviceLogoPack(destination)) !== JSON.stringify(pack))
+        throw Error('The club library could not be verified. Open the original and try again.');
+    }
+    if (generation !== epoch || JSON.stringify(await readDeviceLogoPack(sourceSymbols)) !== JSON.stringify(pack))
+      throw Error('The club library changed during the copy. Open the original and try again.');
+  } catch (error) {
+    await target.destroy().catch(() => {});
+    if (keepKey) await localDelete(keepKey);
+    throw error;
+  }
+  if (!fromLocal) {
+    stopUser?.(); stopUser = null; stopAuth?.(); stopAuth = null;
+    await cloud.logout();
+    localStorage.removeItem('ts-legacy-login');
+    localStorage.removeItem('ts-trust:' + scope);
+    localStorage.removeItem('ts-active:' + state.user.uid);
+    await clearLocal(keepKey);
+  }
+  await enterPrivate(target, client?.uid || 'local', null, keepKey);
+  if (fromLocal) {
+    // The device already held the primary copy. Preserve offline access and recovery
+    // before retiring it, so a failed copy can always be opened again locally.
+    localStorage.setItem('ts-trust:' + scope, 'yes'); state.settings.trustedDevice = true;
+    await snapshot();
+    await old.destroy(sourceVersion);
+    state.deviceFamilyAvailable = false; notify();
+  }
+}
+
+async function boot() {
+  if (runtime.localOnly) {
+    state.deviceFamilyAvailable = await hasDeviceFamily();
+    if (state.deviceFamilyAvailable) return enterPrivate(await deviceFamily(), 'local');
+    state.loading = false; notify(); return;
+  }
+  if (!runtime.spark || !runtime.firebase) return bootLegacy();
+  const fragment = location.hash;
+  if (fragment.startsWith('#family=')) {
+    history.replaceState(null, '', location.pathname);
+    try { await store.openPrivateFamily(fragment); }
+    catch (error) { state.loading = false; errorNotice(error); }
+    return;
+  }
+  const link = new URLSearchParams(location.search);
+  const existing = link.has('invite') || link.has('accountDeletion') || link.has('household') ||
+    localStorage.getItem('ts-legacy-login') === 'yes' || Object.keys(localStorage).some(k => k.startsWith('ts-active:'));
+  if (!link.has('invite') && !link.has('accountDeletion') && !link.has('household')) {
+    const saved = await readTrustedFamily();
+    if (saved && state.online) {
+      try {
+        const client = await privateClient(saved.access.householdId), session = await client.open(saved.access);
+        if (session.deleting) {
+          await session.destroy();
+          await forgetTrustedFamily();
+          throw Error('Deletion finished. This private household has been removed.');
+        }
+        return await enterPrivate(session, client.uid, saved);
+      } catch (error) {
+        if (error.code === 'permission-denied' || [403,404].includes(error.status)) await forgetTrustedFamily();
+        throw error;
+      }
+    }
+    if (saved) {
+      rememberedAccess = saved.access; privateUid = saved.uid;
+      scope = 'private:' + saved.access.householdId;
+      remote = { ...empty(), ...saved.remote };
+      Object.assign(state, { privateFamily: true, localFamily: false, mode: 'firebase', spark: true, user: { uid: saved.uid },
+        household: saved.household, role: saved.role, pending: saved.pending || [], conflicts: saved.conflicts || [],
+        settings: saved.settings || {}, loading: false, teamSymbolsReady: true });
+      project(); return;
+    }
+    state.deviceFamilyAvailable = await hasDeviceFamily();
+    if (state.deviceFamilyAvailable) return enterPrivate(await deviceFamily(), 'local');
+  }
+  if (existing) return bootLegacy();
+  state.loading = false; notify();
+}
+
+function gmailHousehold(online = true) {
+  if (!state.gmailAvailable || state.mode !== 'firebase' || state.role !== 'owner' || !state.household ||
+      state.accountClosing || state.deletingAccount) throw Error('Open Email forwarding as the household owner.');
+  if (online && !state.online) throw Error('Connect to the internet to open Gmail.');
+  return state.household.id;
+}
 export const store = {
+  createPrivateFamily,
+  async openPrivateFamily(raw) {
+    requireSavedEdits('opening another household');
+    const access = readPrivateLink(raw), client = await privateClient(access.householdId);
+    const session = await client.open(access);
+    if (session.deleting) {
+      await session.destroy();
+      await forgetTrustedFamily();
+      throw Error('Deletion finished. This private household has been removed.');
+    }
+    await enterPrivate(session, client.uid);
+  },
+  async openDeviceFamily() { requireSavedEdits('opening another family'); await enterPrivate(await deviceFamily(), 'local'); },
+  migratePrivateFamily: ({ localOnly = true } = {}) => copyPrivateFamily(localOnly, false),
+  shareLocalFamily: () => copyPrivateFamily(false, true),
+  leavePrivateFamily,
+  async deletePrivateFamily() {
+    if (!privateSession || state.role !== 'owner') throw Error('Open the family as its owner to delete it.');
+    requireSavedEdits('deleting this family');
+    await privateSession.destroy();
+    await leavePrivateFamily(false);
+  },
+  async privateFamilyLink(role) {
+    if (!privateSession || state.role !== 'owner' || state.localFamily) throw Error('Open a synced private family as its owner.');
+    const active = epoch, session = privateSession;
+    const access = role === 'owner' ? session.access : await session.invite(role === 'editor' ? 'adult' : 'viewer');
+    if (active !== epoch) throw Error('Open the current household again.');
+    return privateLink(access);
+  },
+  async revokePrivateFamilyLink(role) {
+    if (!privateSession || state.role !== 'owner' || !['viewer','editor'].includes(role)) throw Error('Open a synced private family as its owner.');
+    await privateSession.revokeRole(role === 'editor' ? 'adult' : 'viewer');
+  },
+  prepareGmailConsent: loadGmailConsent,
+  async setupGmailForwarding() {
+    const active = epoch;
+    await gmail.connect(gmailHousehold());
+    if (active !== epoch) throw Error('Open Email forwarding in the current family.');
+    if (privateSession) {
+      const address = gmail.settings.address;
+      await privateSession.write('household', 'settings', current => {
+        if (current.gmailAddress && current.gmailAddress !== address) throw Error('Disconnect the existing family mailbox first.');
+        return { ...current, gmailAddress: address };
+      });
+    }
+    if (active !== epoch) return;
+    state.settings.gmailForwarding = gmail.settings;
+    notify();
+    await snapshot();
+  },
+  async disconnectGmailForwarding() {
+    gmailHousehold(Boolean(state.privateFamily && !state.localFamily));
+    if (privateSession) await privateSession.write('household','settings', current => {
+      const { gmailAddress, ...settings } = current;
+      return settings;
+    });
+    gmail.clear();
+    state.settings.gmailForwarding = null;
+    notify();
+    await snapshot();
+  },
+  listForwardedMail: pageToken => gmail.list(gmailHousehold(), pageToken),
+  readForwardedMail: id => gmail.read(gmailHousehold(), id),
+  finishForwardedMail(id) { gmailHousehold(); gmail.hide(id); },
+  async saveForwardedMail(id, rows) {
+    const active = epoch;
+    for (const row of rows) {
+      gmailHousehold();
+      if (active !== epoch || !gmail.hasRead(id)) throw Error('Open the forwarded message again before saving.');
+      await store.addEmailItem(row.collection, row.id, row.fields);
+    }
+    if (active === epoch) gmail.hide(id);
+  },
   state,
   subscribe(fn) {
     listeners.add(fn);
@@ -672,6 +1015,9 @@ export const store = {
   deletionNeedsVerification: (uid) => cloud.deletionNeedsVerification(uid),
   verifyDeletion: (uid, method, password) => cloud.verifyDeletion(uid, method, password),
   async signIn(...args) {
+    if (state.privateFamily) throw Error('Leave the private family before opening an existing account.');
+    localStorage.setItem('ts-legacy-login','yes');
+    if (!stopAuth) await bootLegacy();
     if (!cloud) throw Error('Configure Firebase for shared household accounts.');
     if (state.error) { state.error = null; notify(); }
     const result = await cloud.login(...args);
@@ -691,6 +1037,8 @@ export const store = {
     }
   },
   async signOut() {
+    if (state.privateFamily) return leavePrivateFamily();
+    localStorage.removeItem('ts-legacy-login');
     requireSavedEdits('signing out');
     cloud?.forgetGoogleLink();
     state.googleLinkEmail = null;
@@ -722,6 +1070,10 @@ export const store = {
     // Commit identities before any other chunks that may refer to them.
     const identityFirst = row => ['people', 'clubs'].includes(row.collection) ? 0 : 1;
     const records = validateScheduleRecords(input).sort((a, b) => identityFirst(a) - identityFirst(b));
+    if (state.privateFamily) {
+      if (!privateSession) throw Error('Open the private family to import.');
+      return importPrivateSchedule(privateSession, records);
+    }
     if (state.mode === 'demo') return mutateDemo(data => {
       const byId = Object.fromEntries([...new Set(records.map(row => row.collection))].map(name =>
         [name, new Map((data[name] ??= []).map(item => [item.id, item]))]));
@@ -798,31 +1150,33 @@ export const store = {
   enqueueDraft: (p) => saveDraft(p, scope),
   async sharedDraft(id) {
     const openedAt = epoch;
-    const draft = await localGet('draft:' + id);
-    if (!draft || openedAt !== epoch || (draft.scope && draft.scope !== scope))
-      throw Error('This shared draft is unavailable for this account.');
-    if (Date.now() - draft.created > 86400000) {
-      await localDelete('draft:' + id);
-      throw Error('This shared draft expired. Share it again.');
-    }
+    if (!['owner', 'adult'].includes(state.role)) throw Error('A household editor can open a shared draft.');
+    const draft = await ownedDraft(id, scope);
+    if (openedAt !== epoch) throw Error('This shared draft is unavailable for this account.');
     const emailFile = draft.kind === 'email' && draft.files[0];
     if (emailFile) {
       draft.text = await readEmailFile(emailFile);
       if (openedAt !== epoch) throw Error('This shared draft is unavailable for this account.');
       draft.files = [];
     }
-    if (emailFile || (!draft.scope && scope)) {
-      draft.scope = scope;
-      await localSet('draft:' + id, draft);
-    }
     return draft;
+  },
+  rememberEmailRows(id, rows) {
+    // Resume using extracted calendar fields. Keep source sentences only while the original editor is open.
+    return ownedDraft(id, scope, rows.map(({ source, ...row }) => row));
   },
   removeDraft: (id) => localDelete('draft:' + id),
 };
 window.addEventListener('online', () => {
   state.online = true;
   notify();
-  void drain();
+  if (rememberedAccess) {
+    const expected = epoch, access = rememberedAccess;
+    void (async () => {
+      const client = await privateClient(access.householdId), activeSession = await client.open(access);
+      if (expected === epoch) await enterPrivate(activeSession, client.uid, { pending: state.pending, conflicts: state.conflicts });
+    })().catch(errorNotice);
+  } else void drain();
 });
 window.addEventListener('offline', () => {
   state.online = false;
