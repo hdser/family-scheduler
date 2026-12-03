@@ -1,8 +1,10 @@
 # Family Team Sheet architecture and release status
 
-The **v0.3.7 Android demo** runs offline and saves the family schedule on the phone. The **connected household app is in testing**. Its core flows run against Firebase emulators. Public release still needs a production deployment, real-device acceptance, and the family migration trial. [Android demo release](https://github.com/hdser/family-scheduler/releases/tag/app-codex-android-demo-v0.3.7)
+The **Spark shared agenda** is live for phone testing. Firebase Hosting serves the app. Each phone signs in with Firebase Authentication and submits edits directly to Firestore. Security rules check membership and permissions, transactions detect conflicting changes, and snapshot listeners deliver the saved result to the other phone. [Open staging](https://phoneapp-bf45e.web.app/) · [Spark setup and tests](README.md#test-the-free-shared-agenda-on-android)
 
-## How the pieces fit together
+The **v0.3.7 Android demo** saves its fictional schedule on the phone. The **full-service edition** adds the server features shown below. Its integration tests run against Firebase emulators. Public release still needs physical-device acceptance and the family migration trial. [Android demo release](https://github.com/hdser/family-scheduler/releases/tag/app-codex-android-demo-v0.3.7)
+
+## How the demo and full-service edition fit together
 
 ![How the offline and connected apps store the schedule, process imports, and deliver updates](docs/diagrams/system.png)
 
@@ -30,6 +32,7 @@ The game still starts at **09:00**. Today uses **08:15** as the practical arriva
 
 | Area | Evidence and remaining work |
 |---|---|
+| Spark shared agenda | One caregiver invited a second on the hosted site, and independent edits to the venue and attendance survived a reload on both accounts. Emulator tests also cover competing offline edits, read-only access, household switching and clearing trusted data on sign-out. The staging APK opened a verified event link on Android 15. Physical Pixel and Samsung testing remains open. |
 | Downloadable phone demo | The Android 15 emulator upgraded from v0.3.6 to v0.3.7 and kept the selected person, venue edit and attendance. In airplane mode it opened all three ways to add an event and used Android Back to return to the menu. The calendar reopened with the chosen first weekday, timeline hours and event visibility. Physical-device testing remains open. |
 | Connected family schedule | Two phone-sized browser sessions against Firebase emulators covered a copied invitation, switching to the invited account, shared edits, offline conflicts and household isolation. The installed USB test APK on an Android 15 emulator created a household and event, accepted the invitation as a second caregiver, then reopened the event from a cold start with its attendance intact. |
 | Email, AI and reminders | Relay authentication, import review, duplicate handling and reminder suppression have automated coverage. Emulator runs use predefined extraction results and synthetic push delivery. Live routing, model extraction and closed-app notification delivery still need an end-to-end trial. |
