@@ -29,7 +29,13 @@ async function changeVenue(page, place) {
   await expect(sheet).toContainText(place);
 }
 
+async function googleChooserReady(chooser) {
+  await expect(chooser).toHaveURL(url => url.origin === authOrigin && url.searchParams.get('providerId') === 'google.com');
+  await chooser.waitForLoadState('domcontentloaded');
+}
+
 async function addGoogleIdentity(chooser, email) {
+  await googleChooserReady(chooser);
   await chooser.getByRole('button', { name: 'Add new account' }).click();
   await chooser.locator('#email-input').fill(email);
   await chooser.locator('#sign-in').click();
@@ -55,10 +61,9 @@ test('Google on a phone returns to the invitation and reopens the exact event on
   await expect(button(page, 'Continue with email')).toBeVisible();
 
   const google = button(page, 'Continue with Google');
-  const atChooser = url => url.origin === authOrigin && url.searchParams.get('providerId') === 'google.com';
   await page.goto(invite);
   await google.click();
-  await expect(page).toHaveURL(atChooser);
+  await googleChooserReady(page);
   expect(new URL(page.url()).searchParams.get('redirectUrl')).toBe(invite);
   await page.goBack();
   await expect(page).toHaveURL(invite);
@@ -66,7 +71,6 @@ test('Google on a phone returns to the invitation and reopens the exact event on
   await expect(button(page, 'Continue with email')).toBeVisible();
 
   await google.click();
-  await expect(page).toHaveURL(atChooser);
   await addGoogleIdentity(page, guest);
   await expect(page).toHaveURL(invite);
   await expect(page.locator('main')).toContainText(guest);
@@ -77,7 +81,7 @@ test('Google on a phone returns to the invitation and reopens the exact event on
   await expect(google).toBeVisible();
   await page.goto(eventLink);
   await google.click();
-  await expect(page).toHaveURL(atChooser);
+  await googleChooserReady(page);
   await page.getByText(guest, { exact: true }).click();
   await expect(page).toHaveURL(eventLink);
   await expect(sheet.getByRole('heading', { name: 'Family picnic' })).toBeVisible();
@@ -99,7 +103,6 @@ test('Google on desktop opens the household of an existing verified email user',
     await dialog(page).locator('[data-action=signout]').click();
     const google = button(page, 'Continue with Google');
     const [chooser] = await Promise.all([page.waitForEvent('popup'), google.click()]);
-    await expect(chooser).toHaveURL(url => url.origin === authOrigin && url.searchParams.get('providerId') === 'google.com');
     const signin = page.waitForResponse(r => r.url().startsWith(authOrigin) && r.url().includes('accounts:signInWithIdp?'));
     await addGoogleIdentity(chooser, email);
     expect((await (await signin).json()).localId).toBe(localId);
@@ -135,8 +138,9 @@ test('a Google account requiring a link cannot enter the existing household with
   const linkForm = page.locator('form[data-form=connect-google]');
   await expect(linkForm.getByLabel('Email')).toHaveValue(email);
   await linkForm.locator('[name=password]').fill('fictional-wrong-password');
+  const rejected = page.waitForResponse(r => r.url().startsWith(authOrigin) && r.url().includes('accounts:signInWithPassword?'));
   await button(linkForm, 'Connect Google').click();
-  await expect(page.getByRole('status')).not.toBeEmpty();
+  expect((await rejected).status()).toBe(400);
   await expect(linkForm).toBeVisible();
   await expect(page.locator('.household-name')).toHaveCount(0);
   await linkForm.locator('[name=password]').fill(password);
@@ -148,6 +152,7 @@ test('a Google account requiring a link cannot enter the existing household with
   await openSettings(page);
   await dialog(page).locator('[data-action=signout]').click();
   await button(page, 'Continue with Google').click();
+  await googleChooserReady(page);
   await page.getByText(email, { exact: true }).click();
   await expect(page.locator('.household-name')).toHaveText(home);
   await expect(linkForm).toHaveCount(0);
