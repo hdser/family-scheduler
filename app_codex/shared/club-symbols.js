@@ -54,6 +54,66 @@ export function parseLogoPack(doc) {
   });
 }
 export const logoPack = (rows) => ({ v: 2, l: rows.map((r) => [r.sport, r.names, r.image]) });
+
+// Team Sheet calendar exports append timed programme rows after the free-form notes.
+export function readFixtureProgramme(notes) {
+  const lines = String(notes || '').split('\n');
+  const games = [];
+  let end = lines.length;
+  while (end) {
+    const fields = lines[end - 1].split(' · ');
+    const pair = fields[1]?.split(' – ');
+    if (fields.length > 3 || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(fields[0]) ||
+        pair?.length !== 2 || !pair.every(n => n.trim() && n.length <= 180) ||
+        (fields[2] || '').length > 180) break;
+    games.push({time: fields[0], home: pair[0], away: pair[1], ...(fields[2] ? {place: fields[2]} : {})});
+    end--;
+  }
+  if (games.length > 60) return { games: [], notes };
+  return { games: games.reverse(), notes: lines.slice(0, end).join('\n') };
+}
+
+// Use both catalog names for an untyped calendar title. A dash also appears in school and work entries.
+export function fixtureTeamNames(activity, knownTeam = () => false) {
+  const teams = new Map();
+  function add(name) {
+    const text = String(name || '').split(',')[0].trim();
+    const key = normalizeName(text);
+    if (key && !teams.has(key)) teams.set(key, text);
+  }
+  for (const game of activity.games || []) {
+    add(game.home);
+    add(game.away);
+  }
+  if (teams.size) return [...teams.values()];
+  if (activity.collection && activity.collection !== 'events') return [];
+  const fixture = ['match', 'fan', 'tournament', 'cup'].includes(activity.kind);
+  if (activity.kind && activity.kind !== 'other' && !fixture) return [];
+  // An older import may have saved the entire exported programme as its description.
+  for (const g of readFixtureProgramme(activity.notes).games) {
+    if (knownTeam(g.home) && knownTeam(g.away)) {
+      add(g.home);
+      add(g.away);
+    }
+  }
+  if (teams.size) return [...teams.values()];
+  const title = String(activity.title || '').split(' · ')[0].trim();
+  const single = /^(?:(?:match|game)\s+)?(?:vs\.?|mot)\s+(.+)$/i.exec(title);
+  if (single) {
+    const opponent = single[1].split(',')[0].trim();
+    if (fixture || knownTeam(opponent)) add(opponent);
+  } else {
+    const sides = title.split(/\s+(?:–|—|-|vs\.?|mot)\s+/i).map(name => name.split(',')[0].trim());
+    if (sides.length === 2) {
+      // Older artifact calendars can prefix the title with the child's name.
+      const bare = sides[0].split(': ').at(-1);
+      if (bare !== sides[0] && knownTeam(bare)) sides[0] = bare;
+      if (fixture || sides.every(name => name && knownTeam(name))) sides.forEach(add);
+    } else if (sides.length === 1 && fixture && knownTeam(sides[0])) add(sides[0]);
+  }
+  return [...teams.values()];
+}
+
 export function symbolIndex(rows) {
   const exact = new Map(),
     cores = new Map();
@@ -68,15 +128,29 @@ export function symbolIndex(rows) {
       add(cores, coreName(name), row);
     }
   return (name, sport) => {
-    const words = normalizeName(name).split(' ');
-    let candidates = exact.get(words.join(' '));
-    while (!candidates?.length && words.length > 1 && tail.test(words.at(-1))) {
-      words.pop();
-      candidates = exact.get(words.join(' '));
+    const sportKey = normalizeName(sport);
+    const inSport = list => sportKey && list?.filter(r => normalizeName(r.sport) === sportKey);
+    function lookup(label, requireUnique = false) {
+      const words = normalizeName(label).split(' ');
+      let candidates = exact.get(words.join(' '));
+      while (!candidates?.length && words.length > 1 && tail.test(words.at(-1))) {
+        words.pop();
+        candidates = exact.get(words.join(' '));
+      }
+      const distinctive = cores.get(coreName(label));
+      for (const list of [inSport(candidates), inSport(distinctive), candidates, distinctive]) {
+        if (list?.length) return !requireUnique || list.length === 1 ? list[0] : undefined;
+      }
     }
-    const distinctive = cores.get(coreName(name));
-    const preferred = (list) => sport && list?.find((r) => normalizeName(r.sport) === normalizeName(sport));
-    return preferred(candidates) || preferred(distinctive) || candidates?.[0] || distinctive?.[0];
+    const direct = lookup(name);
+    if (direct) return direct;
+    // Competition entries sometimes append an age group followed by a squad nickname or color.
+    // Only a complete, unambiguous club alias or distinctive name can identify the parent club.
+    const normalized = normalizeName(name);
+    const base = normalized.split(/\s+(?:\d{1,2}\s+)?[puf]\d{1,2}(?=\s|$)/)[0];
+    if (base !== normalized) return lookup(base, true);
+    const country = String(name || '').match(/^(.+?)\s+\([A-Z]{2,3}\)$/);
+    return country ? lookup(country[1], true) : undefined;
   };
 }
 export function withAssignedSymbols(rows, clubs) {

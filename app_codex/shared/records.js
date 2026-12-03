@@ -40,7 +40,7 @@ function wall(value) {
     (typeof value === 'string' && validDate(value.slice(0, 10)) && value[10] === 'T' && time(value.slice(11)))
   );
 }
-export const collections = ['people', 'events', 'routine', 'todos', 'timetable', 'clubs', 'breaks'];
+export const collections = ['people', 'events', 'routine', 'todos', 'timetable', 'clubs', 'breaks', 'teamSymbols'];
 const fieldLists = {
   people: 'name kind color colour initial',
   events:
@@ -49,6 +49,7 @@ const fieldLists = {
   todos: 'title kid personIds club priority due dueLabel detail url linkLabel eventId done doneAt',
   timetable: 'person personId personIds club kind label day date start end place note from to',
   clubs: 'name short sport team kids personIds system contact web fees notes order symbol logoName',
+  teamSymbols: 'name sport symbol',
   breaks: 'label from to who personIds note',
 };
 // Schedule backups contain editable fields only. Account, source-mail and revision metadata stay out.
@@ -134,6 +135,12 @@ export function cleanFields(collection, fields, imported = false) {
   return out;
 }
 export function complete(collection, value) {
+  if (collection === 'teamSymbols') {
+    label(value.name, 280);
+    requireThat(typeof value.sport === 'string' && value.sport.length <= 100 && isClubImage(value.symbol),
+      400, 'A scheduled team needs a sport label and a valid crest.');
+    return value;
+  }
   label(
     value.title ||
       value.label ||

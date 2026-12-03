@@ -7,7 +7,7 @@ service cloud.firestore {
     match /users/{uid}/households/{h} { allow read: if signedIn() && request.auth.uid == uid; }
     match /households/{h} { allow read: if member(h); }
     match /households/{h}/{c}/{doc} {
-      allow read: if member(h) && c in ['people','events','routine','timetable','breaks','todos','clubs','inbox','members'];
+      allow read: if member(h) && c in ['people','events','routine','timetable','breaks','todos','clubs','teamSymbols','inbox','members'];
     }
     // Writes go through authenticated Functions, including field ownership and revision checks.
   }

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { devices, expect, test } from '@playwright/test';
 import { button, dialog, inviteCaregiver, newHousehold, openSettings, submitAccount, verifyEmail } from './connected-household.js';
 
@@ -18,6 +18,48 @@ async function editVenue(page, venue) {
   await sheet.getByLabel('Place', { exact: true }).fill(venue);
   await button(sheet, 'Save changes').click();
 }
+
+test('a parent creates a personal forwarding address and checks Gmail confirmation on the phone', async ({ page }) => {
+  expect(origin).toBe('http://localhost:15000');
+  await signUp(page, 'forwarding-' + randomUUID() + '@example.com');
+  await newHousehold(page, 'Fictional mail family');
+  await openSettings(page);
+  const sheet = dialog(page);
+  await button(sheet, 'Email forwarding').click();
+  await button(sheet, 'Create forwarding address').click();
+  const address = sheet.getByLabel('Your forwarding address');
+  await expect(address).toHaveValue(/@mail\.example\.invalid$/);
+  const to = await address.inputValue();
+  await sheet.getByRole('button', { name: /Set up a Gmail filter/ }).click();
+  await button(sheet, 'Check for confirmation').click();
+  await expect(page.getByRole('status')).toContainText('No confirmation yet');
+
+  const data = JSON.stringify({ to, from: 'forwarding-noreply@google.com', authenticated: true,
+    messageId: randomUUID(), text: 'Confirmation code: 12345678' });
+  const timestamp = String(Date.now());
+  const signature = createHmac('sha256', 'local-demo-mail-only').update(timestamp + '.' + data).digest('hex');
+  const response = await page.request.post(origin + '/api/inbound', { data, headers: {
+    'Content-Type': 'application/json', 'X-Mail-Timestamp': timestamp, 'X-Mail-Signature': signature,
+  } });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  await button(sheet, 'Check for confirmation').click();
+  await expect(sheet.getByLabel('Gmail confirmation code')).toHaveValue('12345678');
+  await expect(sheet.getByRole('link', { name: 'Open Gmail filters' })).toBeVisible();
+  const sender = 'coach&school+junior@club.example';
+  await sheet.getByLabel('Sender email', { exact: true }).fill(sender);
+  const [file] = await Promise.all([page.waitForEvent('download'), button(sheet, 'Download Gmail filter').click()]);
+  expect(file.suggestedFilename()).toBe('team-sheet-gmail-filter.xml');
+  const chunks = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  const properties = await page.evaluate(xml => {
+    const doc = new DOMParser().parseFromString(xml, 'application/xml');
+    if (doc.querySelector('parsererror') || doc.getElementsByTagNameNS('http://www.w3.org/2005/Atom', 'entry').length !== 1)
+      throw Error('Expected one valid Gmail filter');
+    return [...doc.getElementsByTagNameNS('http://schemas.google.com/apps/2006', 'property')]
+      .map(row => [row.getAttribute('name'), row.getAttribute('value')]);
+  }, Buffer.concat(chunks).toString('utf8'));
+  expect(properties).toEqual([['from', sender], ['forwardTo', to]]);
+});
 
 for (const hasHousehold of [false, true]) {
   test('an invitation survives switching from a different account ' + (hasHousehold ? 'with' : 'without') + ' a household', async ({ browser, page }) => {

@@ -5,7 +5,7 @@ import { sameScheduleIdentity } from './schedule-persistence.js';
 export { readCalendarSchedule } from './ical-import.js';
 
 const format = 'family-team-sheet';
-const groupOrder = ['people', 'clubs', 'routine', 'events', 'timetable', 'breaks', 'todos'];
+const groupOrder = ['people', 'clubs', 'routine', 'events', 'timetable', 'breaks', 'todos', 'teamSymbols'];
 const plain = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 
 function rowsOf(group, input) {

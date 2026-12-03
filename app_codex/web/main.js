@@ -1,4 +1,4 @@
-import { loadSymbols, symbolResults, saveSymbols } from './club-symbols.js';
+import { loadSymbols, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
@@ -325,6 +325,7 @@ function draw() {
     return;
   }
   loadSymbols(s, draw);
+  void syncScheduleSymbols(s, store.importSchedule, notify);
   if (scope && s.household?.id !== scope) {
     historyModals.clear();
     dismiss();
@@ -657,15 +658,23 @@ async function handle(t) {
     });
     return;
   }
+  if (a === 'refresh-forwarding') {
+    const current = stack.at(-1), household = s.household?.id, user = s.user?.uid;
+    await act('refreshForwarding');
+    if (stack.at(-1) !== current || s.household?.id !== household || s.user?.uid !== user) return;
+    drawSheet(true);
+    if (current.name === 'gmail-forwarding')
+      notify(s.settings?.verification?.expiresAt > Date.now() ? 'Gmail confirmation received.' : 'No confirmation yet. Try again after Gmail sends it.');
+    return;
+  }
   if (a === 'alias') {
     const run = async () => {
-      const r = await act('alias');
-      open({
-        name: 'result',
-        title: 'Forwarding address',
-        message: 'Use this private address for school and club messages.',
-        result: r.address,
-      });
+      const current = stack.at(-1), household = s.household?.id, user = s.user?.uid;
+      await act('alias');
+      if (stack.at(-1) !== current || s.household?.id !== household || s.user?.uid !== user) return;
+      if (current.name === 'confirm') back();
+      else drawSheet(true);
+      notify('Your forwarding address is ready.');
     };
     if (value === 'replace')
       confirm(
@@ -735,7 +744,7 @@ async function handle(t) {
       await navigator.clipboard.writeText(value);
       notify('Copied.');
     } catch {
-      const box = sheet.querySelector('.copy-input');
+      const box = t.closest('.result')?.querySelector('.copy-input');
       if (box) {
         box.select();
         notify('Select Copy to copy this value.');
@@ -911,6 +920,8 @@ function currentSymbolSearch(target, page = 0) {
   results.innerHTML = symbolResults(s, m);
 }
 document.addEventListener('input', (e) => {
+  if (e.target.form?.dataset.form === 'gmail-filter' && e.target.name === 'sender')
+    stack.at(-1).sender = e.target.value;
   if (e.target.form?.hasAttribute('data-weekly-review')) updateSeriesPreview(e.target.form, s);
   if (e.target.name === 'symbolSearch') currentSymbolSearch(e.target);
   if (e.target.form?.dataset.form === 'description') {

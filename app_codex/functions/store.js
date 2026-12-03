@@ -46,7 +46,7 @@ export async function membership(h, uid, owner = false, tx) {
   return member;
 }
 export async function board(h, extra = false) {
-  const names = extra ? [...collections, 'members', 'inbox'] : collections;
+  const names = extra ? [...collections, 'members', 'inbox'] : collections.filter(c => c !== 'teamSymbols');
   const [snapshot, ...data] = await Promise.all([h.get(), ...names.map((k) => documents(h.collection(k)))]);
   requireThat(snapshot.exists && !snapshot.get('deleting'), 404, 'Household unavailable.');
   return {
@@ -180,7 +180,7 @@ export async function record(h, user, collection, key, body, remove) {
     body.idempotencyKey &&
     h.collection('mutationKeys').doc(digest(user.uid + '|' + label(body.idempotencyKey, 160)));
   return db.runTransaction(async (tx) => {
-    await membership(h, user.uid, collection === 'people' ? true : 'write', tx);
+    await membership(h, user.uid, ['people', 'teamSymbols'].includes(collection) ? true : 'write', tx);
     if (replay && (await tx.get(replay)).exists) return { id: key, replayed: true };
     const snap = await tx.get(ref),
       current = snap.data() || {};

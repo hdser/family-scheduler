@@ -21,6 +21,25 @@ async function createHousehold(page, name) {
   await expect(page.locator('.household-name')).toHaveText(name);
 }
 
+test('an email excerpt opens an editable calendar review from the free forwarding screen', async ({ page }) => {
+  await signUp(page, 'paste-' + randomUUID() + '@example.com');
+  await createHousehold(page, 'Fictional mail family');
+  await openSettings(page);
+  const sheet = dialog(page);
+  await button(sheet, 'Email forwarding').click();
+  await expect(sheet).toContainText('no receiving email address');
+  await button(sheet, 'Paste an email').click();
+  await sheet.getByLabel('Event text from the email').fill('Basketball practice for Robin on 2031-02-04 from 16:00 to 18:00 at Maple Hall');
+  await button(sheet, 'Fill in details').click();
+  await expect(sheet.getByLabel('Date', { exact: true })).toHaveValue('2031-02-04');
+  await expect(sheet.getByLabel('Start time', { exact: true })).toHaveValue('16:00');
+  await expect(sheet.getByLabel('Place', { exact: true })).toHaveValue('Maple Hall');
+  await expect(button(sheet, 'Add event')).toBeVisible();
+  await button(sheet, 'Close').click();
+  await page.goto('/?calendar=day&date=2031-02-04');
+  await expect(page.locator('.planner-agenda')).not.toContainText('Basketball practice');
+});
+
 async function changeVenue(page, place) {
   const sheet = dialog(page);
   await sheet.locator('button[data-action=edit][data-value=events]').click();
@@ -459,11 +478,15 @@ test('a board import reaches an invited phone with its club logo and preserves a
     await dialog(viewer).locator('[data-action=clubs]').click();
     const viewerClub = dialog(viewer).locator('[data-action=club][data-id=bluehk]');
     const pack = await (await request.get('/icons/fictional-clubs.json')).json();
-    const crest = pack.l[0][2], records = { clubs: { bluehk: { name: 'Fictional Blue HK', sport: 'Handball' } },
+    const crest = pack.l[0][2], opponent = pack.l[1][2], records = { clubs: { bluehk: { name: 'Fictional Blue HK', sport: 'Handball' } },
       events: { 'board-practice': { title: 'Family handball', start: '2027-01-17T17:00', end: '2027-01-17T18:00',
-        place: 'Practice hall', club: 'bluehk' } } };
+        place: 'Practice hall', club: 'bluehk', kind: 'match',
+        games: [{ home: 'Fictional Blue HK', away: 'Elm HK P12', time: '17:00' }] } } };
     const board = { format: 'family-team-sheet', version: 1, family: { board: { title: home, timezone: 'UTC' },
-      kids: [], adults: [], clubs: [] }, records, logos: { v: 2, l: [['Handball', ['Fictional Blue HK'], crest]] } };
+      kids: [], adults: [], clubs: [] }, records, logos: { v: 2, l: [
+        ['Handball', ['Fictional Blue HK'], crest], ['Handball', ['Elm HK'], opponent],
+        ['Handball', ['Unused HK'], pack.l[2][2]],
+      ] } };
     const review = async () => {
       await openSettings(page);
       await ownerSheet.locator('[data-action=schedule-import]').click();
@@ -483,6 +506,7 @@ test('a board import reaches an invited phone with its club logo and preserves a
     await viewer.goto('/?event=board-practice');
     await expect(dialog(viewer).getByRole('heading', { name: 'Family handball' })).toBeVisible();
     await expect(dialog(viewer)).toContainText('Practice hall');
+    await expect(dialog(viewer).locator('.match-logos img').nth(1)).toHaveAttribute('src', opponent);
     await page.goto('/?event=board-practice');
     await changeVenue(page, 'Updated hall');
     await expect(dialog(viewer)).toContainText('Updated hall');

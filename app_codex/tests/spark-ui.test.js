@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { modalContent, submitFlow } from '../web/flows.js';
 import { canFillImport, selectImportImages, submitImageImport } from '../web/image-import.js';
 import { onboarding, shell } from '../web/screens.js';
+import { gmailFilterXml } from '../web/gmail-filter.js';
 
 const state = {
   spark: true, mode: 'firebase', role: 'owner', online: true,
@@ -27,7 +28,8 @@ test('free-plan household screens offer working settings, calendar export and of
     const settings = modal(s, 'settings');
     for (const action of ['people', 'clubs', 'fixtures', 'devices', 'signout', 'account']) assert.ok(hasAction(settings, action), action);
     assert.equal(hasAction(settings, 'export'), role === 'owner');
-    for (const action of ['widgets', 'forwarding', 'feeds']) assert.equal(hasAction(settings, action), false);
+    for (const action of ['widgets', 'feeds']) assert.equal(hasAction(settings, action), false);
+    assert.equal(hasAction(settings, 'forwarding'), role !== 'viewer');
     assert.ok(hasAction(modal(s, 'devices'), 'trusted-device'));
     assert.equal(hasAction(modal(s, 'devices'), 'device'), false);
     assert.equal(hasAction(modal(s, 'calendar-settings'), 'fixtures'), true);
@@ -42,6 +44,53 @@ test('free-plan household screens offer working settings, calendar export and of
   assert.ok(hasAction(modal(full, 'settings'), 'forwarding'));
   assert.ok(hasAction(modal(full, 'settings'), 'feeds'));
   assert.ok(hasAction(shell(full, ui), 'inbox'));
+});
+
+test('email setup exposes only actions that the current member and service support', () => {
+  const addr = 'test@forward.example.org', code = '86753099';
+  const connected = { ...state, spark: false, settings: { address: addr, forwardingAvailable: true,
+    verification: { code, url: 'https://mail-settings.google.com/mail/vf-test', expiresAt: Date.now() + 60000 } } };
+  for (const s of [state, { ...state, mode: 'demo', spark: false }, { ...connected, settings: { forwardingAvailable: false } }]) {
+    const form = modal(s, 'forwarding');
+    assert.match(form, /Paste an email/);
+    assert.ok(hasAction(form, 'describe'));
+    assert.equal(hasAction(form, 'alias'), false);
+    assert.equal(hasAction(form, 'gmail-forwarding'), false);
+  }
+  assert.ok(hasAction(modal({ ...connected, settings: {} }, 'forwarding'), 'refresh-forwarding'));
+  assert.match(modal({ ...connected, settings: { address: '' } }, 'forwarding'), /Create forwarding address/);
+  const address = modal(connected, 'forwarding');
+  assert.match(address, /Copy address/);
+  assert.ok(hasAction(address, 'gmail-forwarding'));
+  assert.ok(hasAction(address, 'alias'));
+  assert.match(address, /Trusted senders/);
+  assert.doesNotMatch(modal({ ...connected, role: 'adult' }, 'forwarding'), /Trusted senders/);
+  const setup = modal(connected, 'gmail-forwarding');
+  assert.match(setup, /#settings\/fwdandpop/);
+  assert.match(setup, /#settings\/filters/);
+  assert.match(setup, /Copy code/);
+  assert.ok(setup.includes(code));
+  assert.ok(hasAction(setup, 'refresh-forwarding'));
+  assert.match(setup, /data-form="gmail-filter"/);
+  for (const different of [
+    { ...connected, role: 'viewer' },
+    { ...connected, settings: { address: addr, verification: { code, expiresAt: Date.now() - 10 } } },
+    { ...connected, settings: { address: addr, verification: null } },
+  ]) assert.ok(!modal(different, 'gmail-forwarding').includes(code));
+});
+
+test('a Gmail filter has one literal sender and one verified forwarding destination', () => {
+  const to = 'family-test@forward.example.org';
+  const xml = gmailFilterXml("coach's&school+u12@club.example", to);
+  assert.ok(xml.includes('<apps:property name="from" value="coach&#39;s&amp;school+u12@club.example"/>'));
+  assert.ok(xml.includes('<apps:property name="forwardTo" value="' + to + '"/>'));
+  assert.equal(xml.match(/<entry>/g).length, 1);
+  assert.equal(xml.match(/<apps:property /g).length, 2);
+  for (const invalid of ['', '*@club.example', '@club.example', 'coach@example.com OR head@example.com',
+    'coach@example.com,head@example.com', 'Coach <coach@example.com>', 'coach@-club.example',
+    '{coach@example.com}', 'coach@club..example', 'team..notices@club.example', 'coach@club.example/'])
+    assert.throws(() => gmailFilterXml(invalid, to), /one sender/);
+  assert.throws(() => gmailFilterXml('team@club.example', ''), /receiving address/);
 });
 
 test('Google and email sign-in are available from the home screen and an invitation', () => {

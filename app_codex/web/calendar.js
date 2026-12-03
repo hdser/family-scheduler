@@ -1,5 +1,5 @@
 import { compactState, stateChips } from './event-states.js';
-import { clubBadge } from './club-symbols.js';
+import { gridBadges } from './club-symbols.js';
 import { H, dateLabel, shortDate, displayTime, atLocal, hm, ids, itemKey, personName, who } from './ui.js';
 
 const minutesPerDay = 1440;
@@ -251,7 +251,7 @@ function block(s, item, range, status, position, compact, laneIndex, laneCount) 
     '"><span class="block-heading">' +
     compactState(states) +
     '<strong class="block-title">' +
-    clubBadge(s, r.club, 'grid-crest') +
+    gridBadges(s, r) +
     H(r.title) +
     '</strong><strong class="block-initials" aria-hidden="true">' +
     H(initials) +
@@ -292,7 +292,7 @@ function allDayRow(s, days, status) {
                 H(title) +
                 '"><span class="all-day-title">' +
                 compactState(states) +
-                clubBadge(s, r.club, 'grid-crest') +
+                gridBadges(s, r) +
                 H(r.title) +
                 '</span>' +
                 stateChips(states, 'grid-states') +

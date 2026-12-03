@@ -1,5 +1,5 @@
 import { eventStates, stateChips } from './event-states.js';
-import { clubBadge, opponents } from './club-symbols.js';
+import { activityBadge, opponents } from './club-symbols.js';
 import { timePlanner, calendarCategories, calendarCategory, normalizeCalendarPreferences, personColor } from './calendar.js';
 import { agenda, dayKey, addDays, wallKey, nextUpcomingCommitment, possibleEvent } from '../shared/schedule.js';
 import {
@@ -154,7 +154,7 @@ export function eventRow(s, r, person = 'all', inProgress = false) {
     H(time) +
     (clockLabel ? '<small>' + clockLabel + '</small>' : '') +
     '</span><span class="event-title"><strong>' +
-    clubBadge(s, r.club, 'small-crest') +
+    activityBadge(s, r, 'small-crest') +
     H(r.title || 'Untitled') +
     '</strong><small>' +
     H(meta) +
@@ -242,7 +242,7 @@ function hero(s, r, t, selectedPerson) {
     '" data-value="' +
     H(r.date) +
     '">' +
-    clubBadge(s, r.club, 'hero-crest') +
+    activityBadge(s, r, 'hero-crest') +
     H(r.title) +
     '</button></h2><div class="hero-meta">' +
     H(

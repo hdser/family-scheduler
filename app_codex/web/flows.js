@@ -2,7 +2,8 @@ import { eventStates, stateChips } from './event-states.js';
 import { reviewedEdit } from './edits.js';
 import { canFillImport, imageImportView, submitImageImport } from './image-import.js';
 import {
-  clubBadge,
+  activityBadge,
+  opponents,
   teamBadge,
   clubField,
   describedClub,
@@ -52,6 +53,8 @@ import { parseEventDescription } from '../shared/event-description.js';
 import { seriesSummary, weekdays, weeklyRecap, weeklySpan } from './weekly-event.js';
 import { exportPossibleEvents, possibleEventPicker, personalCalendarActions } from './match-calendars.js';
 import { householdImportView, submitHouseholdImport } from './household-import.js';
+import { gmailFilterXml } from './gmail-filter.js';
+import { saveFile } from './file-export.js';
 
 const grid = (a, b) => '<div class="form-grid">' + a + b + '</div>';
 const save = (label) => '<div class="form-footer">' + submit(label) + '</div>';
@@ -63,11 +66,12 @@ const linkTypes = {
   todos: 'To-do',
 };
 function describeEvent(m) {
-  const text = m.text || '';
+  const text = m.text || '', fromEmail = m.value === 'email';
   return [
-    'Describe an event',
+    fromEmail ? 'Paste an email' : 'Describe an event',
     '<form data-form="description">' +
-      textarea('What’s happening?', 'description', text, 'Birthday party tomorrow from 5pm to 8pm at Maple Hall') +
+      (fromEmail ? '<p>Paste the part about one event, including its date and time. You can edit the details before saving.</p>' : '') +
+      textarea(fromEmail ? 'Event text from the email' : 'What’s happening?', 'description', text, 'Birthday party tomorrow from 5pm to 8pm at Maple Hall') +
       '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Fill in details</button>' +
     '</form>',
   ];
@@ -157,10 +161,11 @@ function eventDetail(s, id, date) {
   let b =
     savedPhotos(s, r.collection, original) +
     '<div class="toolbar">' +
-    clubBadge(s, r.club, 'large-crest') +
+    activityBadge(s, r, 'large-crest') +
     chips(s, r) +
     '</div>' +
     stateChips(eventStates(s, r), 'detail-states') +
+    (r.games?.length ? '' : opponents(s, r)) +
     attrs([
       ['Date', shortDate(r.date)],
       ['Meet', displayTime(r.meet)],
@@ -1050,8 +1055,7 @@ function reviewView(s, id) {
   ];
 }
 function settings(s) {
-  const cfg = s.settings || {},
-    a = cfg.address || cfg.forwardingAddress || cfg.alias?.address;
+  const cfg = s.settings || {};
   const usage = cfg.usage;
   let body = section(
     'Household',
@@ -1083,14 +1087,12 @@ function settings(s) {
     'Clubs',
     rowButton('Club directory', s.clubs.length + ' clubs and organisations', 'clubs', '', 'flag'),
   );
-  if (s.spark) body += section('Calendars', rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar'));
-  else body += section(
+  body += section(
     'Imports and calendars',
-    (canEdit(s)
-      ? rowButton('Forwarded email', a || 'Create your private forwarding address.', 'forwarding', '', 'mail')
-      : '') +
-      rowButton('Calendar subscriptions', 'Subscribe on another calendar app.', 'feeds', '', 'calendar') +
-      (usage
+    (canEdit(s) ? rowButton('Email forwarding', '', 'forwarding', '', 'mail') : '') +
+      (s.spark ? rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar')
+        : rowButton('Calendar subscriptions', 'Subscribe on another calendar app.', 'feeds', '', 'calendar')) +
+      (!s.spark && usage
         ? '<p>' + H(usage.count || 0) + ' of ' + H(usage.limit || 40) + ' monthly imports used.</p>'
         : ''),
   );
@@ -1200,64 +1202,51 @@ function inviteAdult(s) {
       '</form>',
   ];
 }
-function forwarding(s) {
-  const cfg = s.settings || {},
-    verify = cfg.verification,
-    addr = cfg.address || cfg.forwardingAddress || cfg.alias?.address;
-  let b = section(
-    'Private forwarding address',
-    addr
-      ? copyBox(addr)
-      : '<p>Forward club messages or school notices to a private household address. Review imported items in the inbox.</p>',
-  );
-  if (canEdit(s))
-    b += btn(addr ? 'Replace forwarding address' : 'Create forwarding address', 'alias', {
-      cls: 'button',
-      glyph: 'mail',
-      value: addr ? 'replace' : '',
-    });
-  if (verify && (!verify.expiresAt || verify.expiresAt > Date.now()))
-    b += section(
-      'Gmail forwarding verification',
-      attrs([['Code', verify.code]]) + external('Open verification', verify.url),
-    );
-  if (canEdit(s)) {
-    b += section(
-      'Gmail setup',
-      '<ol class="guide"><li>In Gmail on a computer, open Settings and add the private address under Forwarding and POP/IMAP.</li><li>Return here for the verification code, then confirm the address in Gmail.</li><li>Create a filter for the club or school sender and choose “Forward it to”.</li></ol>',
-    );
-    if (isOwner(s))
-      b += section(
-        'Trusted senders',
-        '<p>Schedule clear event notices automatically from verified, trusted senders. Other messages go to review.</p>' +
-          (cfg.sources || [])
-            .map(
-              (x) =>
-                '<div class="link-row"><span>' +
-                H(x.email) +
-                '</span>' +
-                btn(x.trusted ? 'Stop trusting' : 'Trust', 'trust-toggle', {
-                  id: x.email,
-                  value: x.trusted ? 'false' : 'true',
-                  cls: 'button small',
-                }) +
-                '</div>',
-            )
-            .join('') +
-          '<form data-form="trust">' +
-          field('Sender email', 'email', { type: 'email', required: true }) +
-          submit('Trust sender') +
-          '</form>',
-      );
+function forwarding(s, m) {
+  const title = 'Email forwarding', cfg = s.settings || {};
+  if (!canEdit(s)) return [title, '<p>A household editor can add events from email.</p>'];
+  const paste = btn('Paste an email', 'describe', { value: 'email' });
+  if (s.spark || s.mode === 'demo' || cfg.forwardingAvailable === false)
+    return [title, '<p>This version has no receiving email address. Copy the event details from a message to add it to the calendar.</p>' + paste];
+  const addr = cfg.address || cfg.forwardingAddress || cfg.alias?.address;
+  if (!addr && !Object.hasOwn(cfg, 'address') && !Object.hasOwn(cfg, 'forwardingAvailable'))
+    return [title, '<p>' + (s.online === false ? 'Connect to check your forwarding address.' : 'Checking your forwarding settings…') + '</p>' +
+      btn('Check forwarding status', 'refresh-forwarding', { disabled: s.online === false }) + paste];
+  if (!addr) return [title, '<p>Create a private address for messages you want to add to the household schedule.</p>' +
+    btn('Create forwarding address', 'alias', { cls: 'button primary', disabled: s.online === false }) + paste];
+  if (m.name === 'gmail-forwarding') {
+    const verify = cfg.verification?.expiresAt > Date.now() ? cfg.verification : null;
+    return ['Set up a Gmail filter',
+      section('Add your address', '<p>On a computer, open the Gmail account that receives the notices. Choose <b>Add a forwarding address</b> and paste this address.</p>' +
+        copyBox(addr, 'Copy address', 'Your forwarding address') + external('Open Gmail forwarding settings', 'https://mail.google.com/mail/#settings/fwdandpop')) +
+      section('Confirm in Gmail', '<p>After Gmail sends a confirmation, check for it here using the same Team Sheet account.</p>' +
+        (verify ? (verify.code ? copyBox(verify.code, 'Copy code', 'Gmail confirmation code') : '') + external('Confirm address with Google', verify.url) : '') +
+        btn('Check for confirmation', 'refresh-forwarding', { disabled: s.online === false })) +
+      section('Choose a sender', '<form data-form="gmail-filter" data-recipient="' + H(addr) + '">' +
+        field('Sender email', 'sender', { type: 'email', value: m.sender || '', required: true, attrs: 'maxlength="254" placeholder="coach@example.com"' }) +
+        submit('Download Gmail filter') + '</form><p>After confirming your address in Gmail, open <b>Import filters</b>, choose the downloaded XML, review the sender and click <b>Create filters</b>. Leave forwarding for all mail turned off.</p>' +
+        external('Open Gmail filters', 'https://mail.google.com/mail/#settings/filters') +
+        '<details><summary>Set up manually or stop forwarding</summary><p>In Gmail search options, enter the sender under <b>From</b>, choose <b>Create filter</b> and select <b>Forward it to</b> with your Team Sheet address. To stop, delete that filter.</p></details>')];
   }
-  return ['Forwarded email', b];
+  let body = section('Your forwarding address', copyBox(addr, 'Copy address', 'Your forwarding address') +
+    '<p>Open a message in your mail app, choose <b>Forward</b> and paste this address. Check the household inbox for the result.</p>') +
+    rowButton('Set up a Gmail filter', 'Automatically forward future messages from one sender.', 'gmail-forwarding', '', 'mail') +
+    btn('Open household inbox', 'inbox');
+  if (isOwner(s)) body += '<details><summary>Trusted senders</summary>' +
+    '<p>Clear notices from verified, trusted senders can update the schedule automatically. Other messages need review.</p>' +
+    (cfg.sources || []).map(x => '<div class="link-row"><span>' + H(x.email) + '</span>' +
+      btn(x.trusted ? 'Stop trusting' : 'Trust', 'trust-toggle', { id: x.email, value: x.trusted ? 'false' : 'true', cls: 'button small' }) + '</div>').join('') +
+    '<form data-form="trust">' + field('Sender email', 'email', { type: 'email', required: true }) + submit('Trust sender') + '</form></details>';
+  body += '<details><summary>Replace this address</summary><p>Update your saved recipient and Gmail filters after replacing it.</p>' +
+    btn('Replace forwarding address', 'alias', { value: 'replace', disabled: s.online === false }) + '</details>';
+  return [title, body];
 }
-function copyBox(value) {
+function copyBox(value, label = 'Copy', fieldLabel = 'Link or address') {
   return (
-    '<div class="result"><input class="copy-input" aria-label="Link or address" value="' +
+    '<div class="result"><input class="copy-input" aria-label="' + H(fieldLabel) + '" value="' +
     H(value) +
     '" readonly>' +
-    btn('Copy', 'copy', { value, glyph: 'note' }) +
+    btn(label, 'copy', { value, glyph: 'note' }) +
     '</div>'
   );
 }
@@ -1537,7 +1526,8 @@ export function modalContent(s, u, m) {
     case 'devices':
       return devices(s);
     case 'forwarding':
-      return forwarding(s);
+    case 'gmail-forwarding':
+      return forwarding(s, m);
     case 'widgets':
       return widgets(s, m.id);
     case 'feeds':
@@ -1682,6 +1672,16 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     f = new FormData(form),
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
+  if (type === 'gmail-filter') {
+    const cfg = s.settings || {}, recipient = cfg.address || cfg.forwardingAddress || cfg.alias?.address;
+    if (m.name !== 'gmail-forwarding' || !canEdit(s) || s.mode !== 'firebase' || s.spark ||
+      cfg.forwardingAvailable === false || !recipient || form.dataset.recipient !== recipient)
+      throw Error('Open Email forwarding to check your receiving address.');
+    const xml = gmailFilterXml(v('sender'), recipient);
+    if (await saveFile(new Blob([xml], { type: 'application/xml' }), 'team-sheet-gmail-filter.xml'))
+      notify('Filter file ready to import in Gmail.');
+    return;
+  }
   if (type === 'description' || (type === 'import' && canFillImport(s, m, v('text')))) {
     const text = v(type === 'description' ? 'description' : 'text');
     reviewDescription(s, u, m, text, open, v('personId') || m.draft?.personId || u.person);

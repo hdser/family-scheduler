@@ -1,5 +1,6 @@
 import { addDays, instant, wallKey } from './schedule.js';
 import { id, validDate } from './records.js';
+import { readFixtureProgramme } from './club-symbols.js';
 
 const weekday = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
 const property = (event, name) => event.getFirstPropertyValue(name);
@@ -145,12 +146,16 @@ export async function readCalendarSchedule(text, state = {}) {
       routine.push({ ...common, label: title, ...slot, ...(notes ? { note: notes } : {}) });
     } else {
       const meet = uid.endsWith('@teamsheet') && notes?.match(/^Meet \(samling\) (\d\d:\d\d)$/m)?.[1];
+      const programme = uid.endsWith('@familyteamsheet') && property(root, 'prodid') === '-//Family Team Sheet//Agenda//EN'
+        ? readFixtureProgramme(notes)
+        : { notes, games: [] };
       events.push({
         ...common,
         title,
         start,
         ...(end ? { end } : {}),
-        ...(notes ? { notes } : {}),
+        ...(programme.notes ? { notes: programme.notes } : {}),
+        ...(programme.games.length ? { games: programme.games } : {}),
         ...(meet ? { meet } : {}),
         ...(['confirmed', 'tentative', 'cancelled'].includes(status) ? { status } : {}),
       });

@@ -40,6 +40,26 @@ async function readCalendarDownload(page, button) {
   for await (const chunk of await download.createReadStream()) chunks.push(chunk);
   return { filename: download.suggestedFilename(), ics: Buffer.concat(chunks).toString('utf8') };
 }
+test('calendar slots and title-only match details display the two club crests', async ({ page }) => {
+  const id = 'ev-20261018-hoops-match';
+  for (const [period, width] of [['day', 1200], ['week', 390]]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/?calendar=' + period + '&date=2026-10-18');
+    const slot = page.locator('.planner-block[data-id="' + id + '"]');
+    const badges = slot.locator('img.grid-crest');
+    await expect(badges).toHaveCount(2);
+    await expect(badges.first()).toBeVisible();
+    await expect(badges.nth(1)).toBeVisible();
+    await expect(badges.nth(1)).toHaveAttribute('title', 'Eastside BK');
+    const agenda = page.locator('.planner-agenda .event-row[data-id="' + id + '"]');
+    await expect(agenda.locator('.club-opponents img')).toBeVisible();
+    await slot.click();
+    const detail = page.getByRole('dialog');
+    await expect(detail.locator('.club-opponents')).toContainText('Eastside BK');
+    await expect(detail.locator('.club-opponents img')).toBeVisible();
+    await closeSheet(page);
+  }
+});
 test('Add stays above the phone tab bar after scrolling and opens the current action', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await page.goto('/');
