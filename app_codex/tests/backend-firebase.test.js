@@ -136,6 +136,7 @@ test(
     );
     assert.equal((await api(prefix + 'settings', parent.token)).usage.count, 1);
     const alias = await api(prefix + 'alias', parent.token, {});
+    assert.match(alias.address, /^family\+[a-z0-9_-]+@/);
     async function inbound(raw, expected = 200) {
       const body = JSON.stringify({ ...raw, to: alias.address }),
         stamp = String(Date.now());

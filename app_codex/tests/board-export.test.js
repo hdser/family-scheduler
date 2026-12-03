@@ -93,7 +93,7 @@ test('the board downloads a complete JSON file on a phone with and without the h
         assert.deepEqual(result.records.clubs, sample.clubs);
         assert.equal(result.logos.l.length > 0, builtInDownload);
         const plan = previewHouseholdImport(result);
-        assert.deepEqual(plan.counts, { people: 4, clubs: 4, routine: 5, events: 6, timetable: 14, breaks: 1, todos: 3 });
+        assert.deepEqual(plan.counts, { people: 4, clubs: 4, routine: 5, events: 6, timetable: 14, breaks: 1, todos: 3, teamSymbols: 0 });
         assert.equal(plan.conflicts, 0);
       } finally { await context.close(); }
     }

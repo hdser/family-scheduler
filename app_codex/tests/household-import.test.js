@@ -115,6 +115,24 @@ test('calendar imports localize UTC, keep a weekly practice, and explicitly flag
   assert.ok(plan.warnings.some((w) => w.includes('Monthly')));
 });
 
+test('a Team Sheet calendar restores its timed match programme and keeps the accompanying notes', async () => {
+  const file = ics([
+    'UID:birch-ev:cup@familyteamsheet',
+    'DTSTART:20261020T060000Z',
+    'SUMMARY:Autumn Cup',
+    'DESCRIPTION:Packed lunch\\n09:00 · Birch HK – Red Bay · North Arena\\n10:30 · East HK – Birch HK',
+  ]).replace('VERSION:2.0', 'VERSION:2.0\r\nPRODID:-//Family Team Sheet//Agenda//EN');
+  const [event] = (await readCalendarSchedule(file, destination)).events;
+  assert.equal(event.notes, 'Packed lunch');
+  assert.deepEqual(event.games, [
+    { time: '09:00', home: 'Birch HK', away: 'Red Bay', place: 'North Arena' },
+    { time: '10:30', home: 'East HK', away: 'Birch HK' },
+  ]);
+  const [other] = (await readCalendarSchedule(file.replace('@familyteamsheet', '@other'), destination)).events;
+  assert.equal(other.games, undefined);
+  assert.match(other.notes, /Packed lunch\n09:00/);
+});
+
 test('invalid calendar dates fail preview before they can be normalized into a different family day', async () => {
   for (const bad of ['20260230', '20261301', '20261017T280000Z']) {
     await assert.rejects(

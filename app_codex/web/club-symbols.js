@@ -8,8 +8,10 @@ import {
   packByteLimit,
   symbolLimit,
   normalizeName,
+  fixtureTeamNames,
 } from '../shared/club-symbols.js';
 import { localGet, updateLocal } from './local.js';
+import { missingTeamSymbols } from '../shared/schedule-symbols.js';
 import {
   H,
   btn,
@@ -54,10 +56,42 @@ export function loadSymbols(s, refresh) {
 function library(s) {
   const ownScope = scopeOf(s) === activeScope;
   const base = (ownScope && imported) || (s.mode === 'demo' ? sample : noSymbols);
-  if (cache?.base === base && cache.clubs === s.clubs && cache.scope === scopeOf(s)) return cache;
+  if (cache?.base === base && cache.clubs === s.clubs && cache.shared === s.teamSymbols && cache.scope === scopeOf(s)) return cache;
   const rows = withAssignedSymbols(base, s.clubs);
-  cache = { base, clubs: s.clubs, scope: scopeOf(s), rows, match: symbolIndex(rows) };
+  const localMatch = symbolIndex(rows);
+  for (const { name, sport, symbol } of s.teamSymbols || []) {
+    if (name && isClubImage(symbol) && localMatch(name, sport)?.image !== symbol)
+      rows.push({ names: [name], sport, image: symbol });
+  }
+  cache = { base, clubs: s.clubs, shared: s.teamSymbols, scope: scopeOf(s), rows, match: symbolIndex(rows) };
   return cache;
+}
+
+let syncedInputs, syncing = false;
+// Owners who imported a library before shared team crests existed can open their
+// calendar to fill the missing images. The transaction preserves existing records.
+export async function syncScheduleSymbols(s, save, reportError) {
+  const scope = scopeOf(s);
+  if (s.mode !== 'firebase' || s.role !== 'owner' || !s.online || s.deletingAccount ||
+      s.accountClosing || !s.teamSymbolsReady || s.pending?.length || s.conflicts?.length ||
+      scope !== activeScope || !imported?.length) {
+    syncedInputs = null;
+    return;
+  }
+  const inputs = [scope, imported, s.events, s.clubs, s.teamSymbols];
+  if (syncing || inputs.every((v, i) => v === syncedInputs?.[i])) return;
+  syncedInputs = inputs;
+  syncing = true;
+  try {
+    const records = await missingTeamSymbols(s.events, s.clubs, imported, s.teamSymbols);
+    if (records.length && scope === activeScope && scope === scopeOf(s)) await save(records);
+  } catch (error) {
+    if (scope === activeScope) reportError('Team crests could not sync. ' + error.message);
+  } finally {
+    syncing = false;
+  }
+  // Snapshots may have arrived while this run was writing its batches.
+  return syncScheduleSymbols(s, save, reportError);
 }
 function resolvedClub(s, club) {
   if (isClubImage(club?.symbol)) return { image: club.symbol, names: [club.name], sport: club.sport };
@@ -75,54 +109,70 @@ const initials = (name) =>
     .map((w) => Array.from(w)[0])
     .join('')
     .toUpperCase();
-function badge(row, label, cls = '') {
+function badge(row, label, cls = '', standalone = false) {
+  const title = standalone ? ' title="' + H(label) + '"' : '';
   return row
-    ? '<img class="club-crest ' + cls + '" src="' + H(row.image) + '" alt="" decoding="async">'
-    : '<span aria-hidden="true" class="club-crest initials ' + cls + '">' + H(initials(label)) + '</span>';
+    ? '<img class="club-crest ' + cls + '" src="' + H(row.image) + '" alt="" decoding="async"' + title + '>'
+    : '<span aria-hidden="true" class="club-crest initials ' + cls + '"' + title + '>' + H(initials(label)) + '</span>';
 }
 export function clubBadge(s, id, cls = '') {
+  if (!id) return '';
   const c = s.clubs?.find((r) => r.id === id);
-  return c ? badge(resolvedClub(s, c), c.short || c.name, cls) : '';
+  if (c) return badge(resolvedClub(s, c), c.short || c.name, cls, true);
+  const row = library(s).match(id);
+  return row ? badge(row, id, cls, true) : '';
+}
+export function activityBadge(s, activity, cls) {
+  const own = clubBadge(s, activity.club, cls);
+  if (own || !activity.team) return own;
+  return badge(library(s).match(activity.team), activity.team, cls, true);
 }
 function fixtureTeam(s, activity, name) {
   const club = s.clubs?.find((c) => c.id === activity.club);
   const match = library(s).match;
-  const row = match(name, club?.sport);
-  if (!club) return { ours: false, row };
-  const normalized = normalizeName(name);
-  const ownNames = [activity.team, club.name, club.short, club.logoName, club.logo_name].filter(Boolean);
-  const ours = ownNames.some(
-    (alias) => normalizeName(alias) === normalized || (row && match(alias, club.sport) === row),
-  );
-  return { ours, row: ours ? resolvedClub(s, club) : row };
+  const clean = name.split(',')[0].trim();
+  const row = match(clean, club?.sport);
+  const normalized = normalizeName(clean);
+  const ownNames = [activity.team, club?.team, club?.name, club?.short, club?.logoName, club?.logo_name,
+    !club && activity.club].filter(Boolean);
+  const teamAliases = new Set([normalized, ...(row?.names || []).map(normalizeName)]);
+  const ours = ownNames.some(alias => teamAliases.has(normalizeName(alias)) || (row && match(alias, club?.sport) === row));
+  return { name, ours, row: ours && club ? resolvedClub(s, club) : row };
 }
 export function teamBadge(s, name, activity) {
   const { row } = fixtureTeam(s, activity, name);
-  return row ? badge(row, name, 'small-crest') : '';
+  return badge(row, name, 'small-crest');
+}
+function fixtureTeams(s, activity) {
+  const sport = s.clubs?.find((c) => c.id === activity.club)?.sport;
+  const match = library(s).match;
+  return fixtureTeamNames(activity, name => match(name, sport)).map(name => fixtureTeam(s, activity, name));
+}
+export function gridBadges(s, activity) {
+  const teams = fixtureTeams(s, activity);
+  if (!teams.length) return activityBadge(s, activity, 'grid-crest');
+  // Show the household side and its first opponent in a multi-game slot. The agenda has the full list.
+  const ours = teams.find(t => t.ours);
+  const rivals = teams.filter(t => !t.ours);
+  const visible = teams.length > 2 && ours && rivals.length ? [ours, ...rivals] : teams;
+  const own = teams.length === 1 && !ours ? activityBadge(s, activity, 'grid-crest') : '';
+  return '<span class="grid-team-crests">' + own + visible.slice(0, own ? 1 : 2)
+    .map(t => badge(t.row, t.name, 'grid-crest', true)).join('') + '</span>';
 }
 export function opponents(s, activity) {
-  const club = s.clubs?.find((c) => c.id === activity.club);
-  if (!club) return '';
-  const names = activity.games?.length
-    ? activity.games.flatMap((g) => [g.home, g.away])
-    : ['fan', 'match', 'tournament'].includes(activity.kind)
-      ? String(activity.title)
-          .split(' · ')[0]
-          .split(/\s+(?:–|-|vs\.?|mot)\s+/i)
-      : [];
-  if (names.length < 2) return '';
-  const seen = new Set(),
-    teams = [];
-  for (const name of names.filter(Boolean)) {
-    const clean = String(name).split(',')[0].trim(),
-      key = normalizeName(clean);
-    if (!key || seen.has(key)) continue;
-    const { ours, row } = fixtureTeam(s, activity, clean);
-    if (ours) continue;
-    seen.add(key);
-    teams.push('<span>' + badge(row, clean, 'small-crest') + H(clean) + '</span>');
+  const teams = fixtureTeams(s, activity);
+  let others = teams.filter(t => !t.ours);
+  // Two squads from the same club can play each other and use identical artwork.
+  if (!others.length && teams.length > 1) {
+    others = teams.filter(t => normalizeName(t.name) !== normalizeName(activity.team));
   }
-  return teams.length ? '<span class="club-opponents"><small>vs</small>' + teams.join('') + '</span>' : '';
+  if (!others.length) return '';
+  const named = others.map(t => '<span>' + badge(t.row, t.name, 'small-crest') + H(t.name) + '</span>');
+  if (teams.length === 2 && others.length === 2) {
+    return '<span class="club-opponents">' + named.join('<small>vs</small>') + '</span>';
+  }
+  const label = others.length !== teams.length || teams.length === 1 ? 'vs' : 'Teams';
+  return '<span class="club-opponents"><small>' + label + '</small>' + named.join('') + '</span>';
 }
 export function clubField(s, selected) {
   const choices = (s.clubs || []).map((c) => [c.id, c.name]);

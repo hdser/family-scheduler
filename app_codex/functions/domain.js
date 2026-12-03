@@ -8,6 +8,10 @@ export {
 export const digest = (value) => createHash('sha256').update(value).digest('hex');
 export const opaque = (size = 32) => randomBytes(size).toString('base64url');
 export const nowISO = () => new Date().toISOString();
+export function forwardingDomain() {
+  const domain = process.env.FORWARD_DOMAIN?.trim().toLowerCase();
+  return domain && /^[a-z\d.-]+\.[a-z]+$/i.test(domain) ? domain : '';
+}
 export function email(value) {
   const normalized = String(value || '')
     .trim()

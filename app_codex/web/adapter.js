@@ -11,6 +11,7 @@ const collections = [
   'timetable',
   'breaks',
   'clubs',
+  'teamSymbols',
   'inbox',
   'members',
 ];
@@ -24,6 +25,7 @@ const state = {
   googleLinkEmail: null,
   accountClosing: false,
   deletingAccount: false,
+  teamSymbolsReady: false,
   household: null,
   households: [],
   role: null,
@@ -97,7 +99,7 @@ function clearView() {
   epoch++;
   scope = null;
   remote = empty();
-  Object.assign(state, empty(), { household: null, households: [], role: null, settings: {}, pending: [], conflicts: [] });
+  Object.assign(state, empty(), { household: null, households: [], role: null, settings: {}, pending: [], conflicts: [], teamSymbolsReady: false });
   notify();
 }
 async function setDemo() {
@@ -260,6 +262,7 @@ async function attach(hid) {
       notify();
     }, fail));
   }
+  const crestInputs = new Set(['events', 'clubs', 'teamSymbols']);
   for (const key of collections) {
     if (runtime.spark && key === 'inbox') continue;
     stops.push(
@@ -268,6 +271,8 @@ async function attach(hid) {
         (rows) => {
           if (epoch === active) {
             remote[key] = rows;
+            crestInputs.delete(key);
+            state.teamSymbolsReady = !crestInputs.size;
             retain();
           }
         },
@@ -524,6 +529,7 @@ async function action(name, p = {}) {
       throw Error('This feature needs a connected household. You are using the fictional offline example.');
     });
   if (!state.online) throw Error('Connect to the internet to complete this action.');
+  if (name === 'refreshForwarding') return refreshSettings();
   if (name === 'verifyEmail' || name === 'sendVerification') return cloud.verifyEmail();
   if (name === 'refreshUser') {
     await cloud.refreshUser();
@@ -711,7 +717,7 @@ export const store = {
     const records = validateScheduleRecords(input).sort((a, b) => identityFirst(a) - identityFirst(b));
     if (state.mode === 'demo') return mutateDemo(data => {
       const byId = Object.fromEntries([...new Set(records.map(row => row.collection))].map(name =>
-        [name, new Map(data[name].map(item => [item.id, item]))]));
+        [name, new Map((data[name] ??= []).map(item => [item.id, item]))]));
       return applyScheduleRecords(records, row => byId[row.collection].get(row.id), (row, _i, value, patch) => {
         if (patch) Object.assign(byId[row.collection].get(row.id), value);
         else data[row.collection].push({ ...value, id: row.id });

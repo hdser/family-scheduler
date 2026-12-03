@@ -1,6 +1,6 @@
 import { getStorage } from 'firebase-admin/storage';
 import { db, auth, documents, membership, family, board } from './store.js';
-import { nowISO, id, label, email, digest, requireThat } from './domain.js';
+import { nowISO, id, label, email, digest, requireThat, forwardingDomain } from './domain.js';
 import { dayKey } from '../shared/schedule.js';
 
 export async function settings(h, user) {
@@ -18,6 +18,7 @@ export async function settings(h, user) {
     h.collection('usage').doc(month).get(),
   ]);
   return {
+    forwardingAvailable: Boolean(forwardingDomain()),
     address: a.get('address') || '',
     alias: a.data() || null,
     preferences: p.data() || { reminders: true, workReminders: false },

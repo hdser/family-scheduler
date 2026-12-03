@@ -6,7 +6,7 @@ import { H, btn, displayDateTime, displayTime, isOwner, section, submit } from '
 const names = {
   people: ['person', 'people'], clubs: ['club', 'clubs'], events: ['event', 'events'],
   routine: ['weekly activity', 'weekly activities'], timetable: ['timetable slot', 'timetable slots'],
-  breaks: ['break', 'breaks'], todos: ['to-do', 'to-dos'],
+  breaks: ['break', 'breaks'], todos: ['to-do', 'to-dos'], teamSymbols: ['team crest', 'team crests'],
 };
 const quantity = (n, singular, plural) => n + ' ' + (n === 1 ? singular : plural);
 const scopeOf = s => JSON.stringify([s.mode, s.user?.uid, s.household?.id]);
@@ -63,7 +63,7 @@ export function householdImportView(s, m) {
       section('Symbol library on this device', notes([
         quantity(m.logos.added, 'new logo', 'new logos'),
         m.logos.updated && quantity(m.logos.updated, 'logo with additional club names', 'logos with additional club names'),
-      ].filter(Boolean))) : '';
+      ].filter(Boolean)) + (s.mode === 'firebase' ? '<p>Your household can also see crests for teams on its schedule.</p>' : '')) : '';
     const canApply = p.records.length || m.logos.added || m.logos.updated;
     return ['Review import', '<p><strong>' + H(m.filename) + '</strong> → <strong>' + H(s.household.name) + '</strong></p>' +
       (changes.length ? section('Add to household schedule', notes(changes) +

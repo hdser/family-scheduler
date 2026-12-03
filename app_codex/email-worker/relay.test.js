@@ -23,7 +23,7 @@ test('only the receiving MX’s first authentication result can qualify an autom
 });
 test('multipart email is MIME-decoded and signed over the exact payload', async (t) => {
   const key = 'fictional-local-key',
-    to = 'family-example@example.net';
+    to = 'family+example@example.net';
   let received;
   t.mock.method(globalThis, 'fetch', async (_url, opts) => {
     received = opts;
@@ -31,13 +31,14 @@ test('multipart email is MIME-decoded and signed over the exact payload', async 
   });
   const raw =
     'Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=example.org\r\nDate: Tue, 20 Oct 2026 09:00:00 +0200\r\nFrom: Coach <coach@example.org>\r\nTo: ' +
-    to +
+    'parent@example.org' +
     '\r\nMessage-ID: <fixture@example.org>\r\nSubject: Practice notice\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\nUHJhY3RpY2UgYXQgMDg6MzA=\r\n';
   await worker.email(
     { rawSize: raw.length, raw: new Blob([raw]).stream(), to, setReject: assert.fail },
     { INBOUND_URL: 'https://example.net/api/inbound', INBOUND_HMAC_SECRET: key },
   );
   const body = JSON.parse(received.body);
+  assert.equal(body.to, to);
   assert.equal(body.authenticated, true);
   assert.equal(body.sentAt, '2026-10-20T07:00:00.000Z');
   assert.equal(body.from, 'coach@example.org');

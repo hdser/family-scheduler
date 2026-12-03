@@ -222,7 +222,7 @@ service cloud.firestore {
 
       // Manually maintained schedule. Every successful edit advances one revision.
       function recordCollections() {
-        return ['people','events','routine','timetable','breaks','todos','clubs'];
+        return ['people','events','routine','timetable','breaks','todos','clubs','teamSymbols'];
       }
       function recordIdOK(value) {
         return value is string && value.matches('[A-Za-z0-9_-]{1,140}')
@@ -333,10 +333,12 @@ service cloud.firestore {
              : c == 'todos' ? recordTodo(d)
              : c in ['routine','timetable'] ? recordSession(d,c)
              : c == 'clubs' ? recordClub(d)
+             : c == 'teamSymbols' ? (recordKeys(d,['name','sport','symbol']) && d.name is string && d.name.size() > 0
+                 && d.name.size() <= 280 && d.sport is string && d.sport.size() <= 100 && recordSymbol(d.symbol))
              : c == 'breaks' && recordBreak(d));
       }
       function recordEditor(c) {
-        return signedIn() && active(request.auth.uid) && (c == 'people' ? owner(hid) : c in recordCollections() && editor(hid));
+        return signedIn() && active(request.auth.uid) && (c in ['people','teamSymbols'] ? owner(hid) : c in recordCollections() && editor(hid));
       }
       match /{c}/{key} {
         // A club migrated before manual record metadata was introduced can still

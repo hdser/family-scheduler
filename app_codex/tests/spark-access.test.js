@@ -53,6 +53,7 @@ test('Spark rules isolate households and enforce targeted, timed, single-use mem
   });
   await denied(getDocFromServer(event(outsider)));
   await denied(getDocsFromServer(collection(outsider.db, prefix + 'events')));
+  await denied(getDocsFromServer(collection(outsider.db, prefix + 'teamSymbols')));
   const invite = (role) => request(owner, prefix + 'invite', { email: guest.user.email, role });
   const expired = await invite('adult');
   assert.equal(new URL(expired.url).searchParams.get('invite'), expired.token);
@@ -71,6 +72,7 @@ test('Spark rules isolate households and enforce targeted, timed, single-use mem
   await denied(getDocsFromServer(collection(guest.db, 'sparkInvites')));
   await accept(guest, viewer);
   assert.equal((await getDocFromServer(event(guest))).get('title'), 'Autumn Cup');
+  await getDocsFromServer(collection(guest.db, prefix + 'teamSymbols'));
   await assert.rejects(accept(guest, viewer));
   await denied(updateDoc(doc(guest.db, prefix + 'members/' + guest.user.uid), { role: 'owner' }));
   await denied(setDoc(doc(outsider.db, prefix + 'members/' + outsider.user.uid), { role: 'adult' }));

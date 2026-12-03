@@ -16,7 +16,7 @@ export async function recordRequest(db, user, householdId, collection, recordId,
   let observedRevision;
   const commit = () => runTransaction(db, async tx => {
     const role = (await tx.get(member)).data()?.role;
-    requireThat(role === 'owner' || (role === 'adult' && collection !== 'people'), 403,
+    requireThat(role === 'owner' || (role === 'adult' && !['people','teamSymbols'].includes(collection)), 403,
       collection === 'people' ? 'Only the household owner can manage family profiles.' : 'Editing requires an adult household member.');
     if (receipt) {
       const prior = (await tx.get(receipt)).data();

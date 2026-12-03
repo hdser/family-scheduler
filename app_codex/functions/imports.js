@@ -5,6 +5,7 @@ import {
   cleanFields,
   signedBody,
   email,
+  forwardingDomain,
   id,
   label,
   digest,
@@ -115,14 +116,17 @@ export async function intake(
   return { id: inboxId, status: 'queued', duplicate: !created };
 }
 export async function rotateAlias(h, user) {
-  const domain = process.env.FORWARD_DOMAIN;
-  requireThat(domain && /^[a-z\d.-]+\.[a-z]+$/i.test(domain), 503, 'Forwarding domain is not configured.');
-  const address = 'family-' + opaque(20).toLowerCase() + '@' + domain.toLowerCase(),
+  const domain = forwardingDomain();
+  requireThat(domain, 503, 'Forwarding domain is not configured.');
+  const address = 'family+' + opaque(20).toLowerCase() + '@' + domain,
     ref = h.collection('privateAliases').doc(user.uid);
   await db.runTransaction(async (tx) => {
     await membership(h, user.uid, 'write', tx);
     const old = (await tx.get(ref)).data();
-    if (old) tx.delete(db.collection('aliases').doc(digest(old.address)));
+    if (old) {
+      tx.delete(db.collection('aliases').doc(digest(old.address)));
+      tx.delete(h.collection('verification').doc(user.uid));
+    }
     tx.create(db.collection('aliases').doc(digest(address)), { householdId: h.id, uid: user.uid });
     tx.set(ref, { address, createdAt: nowISO() });
   });
@@ -151,10 +155,12 @@ export async function receiveMail(req, secret) {
       /https:\/\/mail-settings\.google\.com\/mail\/vf-[^\s<>"')]+/i,
     )?.[0];
     requireThat(code || url, 422, 'Forwarding verification could not be read.');
-    await h
-      .collection('verification')
-      .doc(alias.uid)
-      .set({ code: code || null, url: url || null, expiresAt: Date.now() + 86400000 });
+    await db.runTransaction(async tx => {
+      await membership(h, alias.uid, 'write', tx);
+      const current = await tx.get(h.collection('privateAliases').doc(alias.uid));
+      requireThat(current.get('address') === address, 404, 'This forwarding address has been replaced.');
+      tx.set(h.collection('verification').doc(alias.uid), { code: code || null, url: url || null, expiresAt: Date.now() + 86400000 });
+    });
     return { verification: true };
   }
   const content = importContent(

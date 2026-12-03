@@ -1,4 +1,5 @@
-import { clubBadge, opponents, teamBadge } from '../web/club-symbols.js';
+import { clubBadge, gridBadges, opponents, teamBadge } from '../web/club-symbols.js';
+import { timePlanner } from '../web/calendar.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import sample from '../web/icons/fictional-clubs.json' with { type: 'json' };
@@ -6,6 +7,7 @@ import {
   parseLogoPack,
   logoPack,
   symbolIndex,
+  fixtureTeamNames,
   withAssignedSymbols,
   isClubImage,
 } from '../shared/club-symbols.js';
@@ -25,6 +27,27 @@ test('original three-field and inlined four-field logo packs preserve aliases, s
   assert.equal(match('Fjall HK Röd 2', 'handball').sport, 'handball');
   assert.equal(match('Fjäll IF', 'basketball').sport, 'basketball');
   assert.equal(match('Missing name', 'basketball'), undefined);
+});
+test('age groups can precede a squad nickname, with exact and unambiguous club names taking priority', () => {
+  const cove = { sport: 'basketball', names: ['Cove Basket'], image };
+  const coveHandball = { sport: 'handball', names: ['Cove HK'], image };
+  const ownSquad = { sport: 'basketball', names: ['Cove P12 Eagles'], image };
+  const matched = symbolIndex([cove, coveHandball, ownSquad]);
+  assert.equal(matched('Cove P12 Eagles', 'Basketball'), ownSquad);
+  assert.equal(matched('Cove 2 P12 Falcons Vit', 'basketball'), cove);
+  assert.equal(matched('Cove Basket (DK)', 'basketball'), cove);
+  assert.equal(matched('Cove P15 Falcons'), undefined);
+  assert.equal(matched('Unknown P14 City Vit', 'basketball'), undefined);
+});
+test('fixture titles, programmes and clubless calendar imports retain team names without parsing ordinary agenda titles', () => {
+  const known = name => ['Birch HK', 'Bay IF'].includes(name);
+  assert.deepEqual(fixtureTeamNames({games:[{home:'Birch HK', away:'Bay IF'}, {home:'Bay IF', away:'Birch HK'}]}), ['Birch HK', 'Bay IF']);
+  assert.deepEqual(fixtureTeamNames({kind:'match', title:'Birch HK – Harbour, junior cup · Court 2'}), ['Birch HK', 'Harbour']);
+  assert.deepEqual(fixtureTeamNames({kind:'match', title:'Match vs. Bay IF'}), ['Bay IF']);
+  assert.deepEqual(fixtureTeamNames({title:'Alva: Birch HK – Bay IF'}, known), ['Birch HK', 'Bay IF']);
+  assert.deepEqual(fixtureTeamNames({title:'Open cup', notes:'Lunch\n10:00 · Birch HK – Bay IF · Court 2'}, known), ['Birch HK', 'Bay IF']);
+  assert.deepEqual(fixtureTeamNames({title:'Pick up – Bay IF'}, known), []);
+  assert.deepEqual(fixtureTeamNames({kind:'work', title:'Birch HK – Bay IF'}, known), []);
 });
 test('club uploads validate raster bytes and retain unassigned library entries on export', () => {
   assert.equal(cleanFields('clubs', { symbol: image }).symbol, image);
@@ -94,4 +117,37 @@ test('ZIP includes all original image payloads and an importable v2 manifest', a
       Buffer.from(f.bytes),
     );
   }
+});
+
+test('calendar titles resolve both clubs without a club ID and preserve ordinary appointments', () => {
+  const state = { mode: 'demo', clubs: [{ id: 'hoops', name: 'River Hoops', sport: 'basketball' }] };
+  const neutral = { title: 'Westbay HK – Lakeside IF' };
+  const grid = gridBadges(state, neutral);
+  for (const team of [rows[3], rows[4]]) {
+    assert.ok(grid.includes(team.image));
+    assert.ok(opponents(state, neutral).includes(team.image));
+  }
+  const single = { club: 'hoops', kind: 'match', title: 'vs Eastside BK' };
+  const singleGrid = gridBadges(state, single);
+  assert.ok(singleGrid.includes(rows[1].image));
+  assert.ok(singleGrid.includes(rows[5].image));
+  assert.ok(opponents(state, single).includes('Eastside BK'));
+  assert.equal(gridBadges(state, { title: 'Work – Home' }), '');
+  assert.equal(opponents(state, { title: 'Work – Home' }), '');
+});
+
+test('all-day fixtures keep both squads visible when they use the same club artwork', () => {
+  const date = '2026-10-24';
+  const fixture = { id: 'derby', title: 'Northside HF 1 vs Northside HF 2', club: 'north',
+    kind: 'match', team: 'Northside HF 1', date, start: date, end: '2026-10-25', allDay: true,
+    collection: 'events', personIds: [] };
+  const state = { mode: 'demo', people: [], household: { timezone: 'Europe/Stockholm' },
+    clubs: [{ id: 'north', name: 'Northside HK', sport: 'handball' }] };
+  const html = timePlanner({ s: state, u: { period: 'day', person: 'all' }, dates: [date],
+    rows: [fixture], status: () => [] });
+  assert.ok(html.includes('class="all-day-block'));
+  assert.equal(html.split(rows[0].image).length - 1, 2);
+  const opponentsLine = opponents(state, fixture);
+  assert.ok(opponentsLine.includes('Northside HF 2'));
+  assert.ok(!opponentsLine.includes('Northside HF 1'));
 });
