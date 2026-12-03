@@ -3,7 +3,7 @@ import { origin } from './spark-emulators.js';
 
 export default defineConfig({
   testDir: '.',
-  testMatch: 'spark-phone.spec.js',
+  testMatch: ['spark-phone.spec.js', 'desktop-upgrade.spec.js'],
   outputDir: '../test-results/spark',
   workers: 1,
   timeout: 120_000,

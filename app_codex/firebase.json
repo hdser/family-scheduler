@@ -28,7 +28,7 @@
     ],
     "headers": [
       {
-        "source": "/sw.js",
+        "regex": "^/(index\\.html|main\\.js|style\\.css|manifest\\.webmanifest|sw\\.js)?$",
         "headers": [
           {
             "key": "Cache-Control",
