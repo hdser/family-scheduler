@@ -56,40 +56,87 @@ export async function updateLocal(key, change, consumeKey = null) {
 export function localDelete(key) {
   return operation('readwrite', (s) => s.delete(key));
 }
-export function clearLocal() {
-  return operation('readwrite', (s) => s.clear());
+// Check the revision and remove the same value inside one transaction.
+export async function removeLocalIf(key, accept) {
+  let removed = false;
+  await operation('readwrite', store => {
+    const current = store.get(key);
+    current.onsuccess = () => {
+      if (accept(current.result)) { store.delete(key); removed = true; }
+    };
+  });
+  return removed;
 }
-export async function listDrafts(scope) {
-  const database = await db();
-  return new Promise((resolve, reject) => {
-    const tx = database.transaction('records', 'readwrite');
-    const req = tx.objectStore('records').openCursor(IDBKeyRange.bound('draft:', 'draft:\uffff'));
-    const drafts = [];
+export function clearLocal(keepKey = null) {
+  // A deliberately local family is the primary copy, independent of signed-in account caches.
+  return operation('readwrite', s => {
+    const cursor = s.openKeyCursor();
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (!row) return;
+      if (row.key !== 'private-family:on-device' && row.key !== keepKey) s.delete(row.key);
+      row.continue();
+    };
+  });
+}
+function draftExpired(row, now) {
+  const lifetime = row?.scope ? 86400000 : 15 * 60 * 1000;
+  return !Number.isFinite(row?.created) || row.created > now || now - row.created >= lifetime;
+}
+async function scanDrafts(scope) {
+  const now = Date.now(), drafts = [];
+  await operation('readwrite', records => {
+    const req = records.openCursor(IDBKeyRange.bound('draft:', 'draft:\uffff'));
     req.onsuccess = () => {
       const cursor = req.result;
       if (!cursor) return;
       const row = cursor.value;
-      if (Date.now() - row.created > 86400000) cursor.delete();
-      else if (row.scope === scope)
+      if (draftExpired(row, now)) cursor.delete();
+      else if (scope && row.scope === scope)
         drafts.push({
           id: String(cursor.key).slice(6),
-          text: row.text,
+          text: row.kind === 'email' ? 'Shared email' : row.text,
           created: row.created,
-          fileCount: row.files.length,
+          fileCount: row.kind === 'email' ? 0 : row.files?.length || 0,
         });
       cursor.continue();
     };
-    tx.oncomplete = () => {
-      database.close();
-      resolve(drafts.sort((a, b) => b.created - a.created));
-    };
-    tx.onabort = tx.onerror = () => {
-      database.close();
-      reject(tx.error);
+  });
+  return drafts.sort((a, b) => b.created - a.created);
+}
+export const pruneDrafts = () => scanDrafts();
+export const listDrafts = scope => scanDrafts(scope);
+
+// Check the active account and claim or compact the share in one transaction. A
+// concurrent sign-out, deletion or claim by another account cannot revive a draft.
+export async function ownedDraft(id, scope, reviewRows) {
+  const key = 'draft:' + id;
+  let result, expired = false;
+  await operation('readwrite', records => {
+    const active = records.get('activeScope'), item = records.get(key);
+    item.onsuccess = () => {
+      const row = item.result;
+      if (!row) return;
+      if (draftExpired(row, Date.now())) {
+        expired = true;
+        records.delete(key);
+        return;
+      }
+      if (!scope || scope !== active.result || (row.scope && row.scope !== scope)) return;
+      result = row;
+      if (reviewRows && row.kind === 'email') {
+        result = { scope, kind: 'email', created: row.created, reviewRows, files: [], text: '' };
+        records.put(result, key);
+      } else if (!row.scope) {
+        result.scope = scope;
+        records.put(result, key);
+      }
     };
   });
+  if (!result) throw Error(expired ? 'This shared draft expired. Share it again.' : 'This shared draft is unavailable for this account.');
+  return result;
 }
-export async function saveDraft({ text = '', files = [], kind = null, personId = null }, scope = null) {
+export async function saveDraft({ text = '', files = [], kind = null, personId = null }, scope) {
   const emailFile = kind === 'email' && files.length === 1 && isEmailFile(files[0]);
   if (
     files.length > 4 ||
@@ -103,6 +150,15 @@ export async function saveDraft({ text = '', files = [], kind = null, personId =
   if (String(text).length > (kind === 'email' ? 200000 : 30000))
     throw Error(kind === 'email' ? 'Share the latest email from this thread.' : 'Shorten the message to 30,000 characters.');
   const id = crypto.randomUUID();
-  await localSet('draft:' + id, { text, files, kind, personId, scope, created: Date.now() });
+  let written = false;
+  await operation('readwrite', records => {
+    const active = records.get('activeScope');
+    active.onsuccess = () => {
+      if (scope !== undefined && scope !== (active.result || null)) return;
+      records.put({ text, files, kind, personId, scope: active.result || null, created: Date.now() }, 'draft:' + id);
+      written = true;
+    };
+  });
+  if (!written) throw Error('The active household changed. Share the item again.');
   return id;
 }

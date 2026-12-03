@@ -1,7 +1,82 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
+    match /privateVaults/{space} {
+      function anonymous() { return request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous'; }
+      function opaque(value) { return value is string && value.matches('^[0-9a-f]{32}$'); }
+      function root() { return /databases/$(database)/documents/privateVaults/$(space); }
+      function device(uid) { return /databases/$(database)/documents/privateVaults/$(space)/devices/$(uid); }
+      function grant(cap) { return /databases/$(database)/documents/privateVaults/$(space)/grants/$(cap); }
+      function active() { return get(root()).data.state == 'active'; }
+      function role() {
+        return get(grant(get(device(request.auth.uid)).data.capability)).data.role;
+      }
+      function manager() { return anonymous() && role() == 'owner'; }
+      function cleaner() { return manager() && get(root()).data.state == 'deleting' && get(root()).data.ownerUid == request.auth.uid; }
+      function bootstrap() {
+        return anonymous() && !exists(root()) && getAfter(root()).data.ownerUid == request.auth.uid;
+      }
+      allow create: if anonymous() && opaque(space) && request.resource.data.keys().hasOnly(['ownerUid','state'])
+        && request.resource.data.ownerUid == request.auth.uid && request.resource.data.state == 'active';
+      allow get: if anonymous() && role() in ['owner','adult','viewer'];
+      // Recording an owner recovery on a new device also transfers any pending cleanup.
+      // The previous device can no longer finish erasing while a new one is joining.
+      allow update: if anonymous() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state','ownerUid'])
+        && ((request.resource.data.ownerUid == request.auth.uid &&
+            ((request.resource.data.state == resource.data.state &&
+              getAfter(grant(getAfter(device(request.auth.uid)).data.capability)).data.role == 'owner') ||
+             (manager() && resource.data.state == 'active' && request.resource.data.state == 'deleting')))
+          || (manager() && active() && request.resource.data.state == 'active' && resource.data.ownerUid == request.auth.uid
+            && request.resource.data.ownerUid == null && !existsAfter(device(request.auth.uid))));
+      allow delete: if cleaner();
+      match /grants/{cap} {
+        allow get: if anonymous() && opaque(cap);
+        allow list: if manager();
+        function proof() {
+          let p = request.resource.data.proof;
+          return p.keys().hasOnly(['v','iv','ciphertext']) && p.v == 1 && p.iv.matches('^[A-Za-z0-9_-]{16}$')
+            && p.ciphertext.matches('^[A-Za-z0-9_-]{24,48}$');
+        }
+        allow create: if opaque(cap) && request.resource.data.keys().hasOnly(['role','proof']) && proof() &&
+          ((request.resource.data.role == 'owner' && bootstrap()) ||
+           (request.resource.data.role in ['adult','viewer'] && manager() && active()));
+        allow delete: if cleaner() || (manager() && active() && resource.data.role != 'owner');
+      }
+      match /devices/{uid} {
+        allow get: if anonymous() && uid == request.auth.uid;
+        allow list: if manager();
+        allow create, update: if anonymous() && uid == request.auth.uid && request.resource.data.keys().hasOnly(['role','capability'])
+          && opaque(request.resource.data.capability) && (getAfter(root()).data.state == 'active' ||
+             (getAfter(root()).data.state == 'deleting' && getAfter(root()).data.ownerUid == uid && request.resource.data.role == 'owner'))
+          && request.resource.data.role == getAfter(grant(request.resource.data.capability)).data.role;
+        allow delete: if (anonymous() && uid == request.auth.uid) || cleaner();
+      }
+      match /links/{type} {
+        allow read: if manager();
+        allow create, update: if manager() && active() && type in ['adult','viewer'] &&
+          request.resource.data.keys().hasOnly(['capability']) && opaque(request.resource.data.capability) &&
+          getAfter(grant(request.resource.data.capability)).data.role == type;
+        allow delete: if (manager() && active()) || cleaner();
+      }
+      match /items/{opaqueId} {
+        function canWrite() {
+          return anonymous() && active() && (role() == 'owner' || (role() == 'adult' && !request.resource.data.ownerOnly));
+        }
+        function valid() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['v','iv','ciphertext','revision','ownerOnly']) && d.v == 1
+            && d.iv is string && d.iv.matches('^[A-Za-z0-9_-]{16}$') && d.ciphertext is string &&
+            d.ciphertext.size() >= 23 && d.ciphertext.size() <= 955755 && d.revision is int && d.revision > 0 &&
+            ((d.ownerOnly == true && opaqueId.matches('^o_[0-9a-f]{64}$')) ||
+             (d.ownerOnly == false && opaqueId.matches('^e_[0-9a-f]{64}$')));
+        }
+        allow read: if anonymous() && ((active() && role() in ['owner','adult','viewer']) || manager());
+        allow create: if canWrite() && valid() && request.resource.data.revision == 1;
+        allow update: if canWrite() && valid() && request.resource.data.revision == resource.data.revision + 1;
+        allow delete: if cleaner();
+      }
+    }
+    function signedIn() { return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous'; }
     function self(uid) { return signedIn() && request.auth.uid == uid; }
     function home(h) { return /databases/$(database)/documents/households/$(h); }
     function memberPath(h, u) { return /databases/$(database)/documents/households/$(h)/members/$(u); }

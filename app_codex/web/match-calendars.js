@@ -103,7 +103,7 @@ export function downloadCalendar(s, rows, filename, name) {
     timezone: s.household.timezone,
     householdId: s.household.id,
     name,
-    origin: s.mode === 'demo' ? null : location.origin,
+    origin: s.mode === 'demo' || s.privateFamily ? null : location.origin,
   });
   return saveFile(new Blob([file], { type: 'text/calendar;charset=utf-8' }), filename);
 }

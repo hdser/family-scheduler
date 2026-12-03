@@ -16,6 +16,7 @@
     "migrate": "node tools/migrate/import.mjs",
     "android": "cd android && ./gradlew :app:assembleDebug",
     "android:demo": "cd android && ./gradlew :demo:standaloneApk",
+    "android:local-only": "cd android && ./gradlew :localOnly:standaloneApk",
     "build:release": "node tools/build.mjs --release",
     "test:relay": "node --test email-worker/relay.test.js",
     "test:backend": "TS_BACKEND_EMULATOR_TEST=1 node --test tests/backend-firebase.test.js tests/migration-emulator.test.js",

@@ -2,6 +2,12 @@
 
 The Play package opens the scheduler’s HTTPS site in a Trusted Web Activity, handles shared text and PNG, JPEG or WebP images, and provides a Jetpack Glance home-screen widget. The widget shows one household per device. Its compact size shows the next activity, person and practical time. Resizing adds the venue and later commitments.
 
+## Install a private calendar on one phone
+
+From `app_codex`, run `npm run android:local-only`. Copy `build/artifacts/family-team-sheet-local-only.apk` to an Android 8 or newer phone, open it in Downloads and tap **Install**. Open **Family Team Sheet Local** and create your household. You can import an existing schedule or start with an empty calendar.
+
+This internal debug package uses the application ID `app.family.teamsheet.localonly`. Its interface and calendar storage live on the device. The APK requests no Internet permission and disables Android backup. Export your schedule before uninstalling or clearing app storage.
+
 ## Open the offline demo on your phone
 
 On Android 8 or newer, open the APK from **Downloads**, tap **Install** or **Update**, then open **Family Team Sheet Demo**. Today opens to Alva’s Autumn Cup. Family profiles, club symbols and attendance edits stay on this phone. [Download family-team-sheet-demo.apk](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.7/family-team-sheet-demo.apk)

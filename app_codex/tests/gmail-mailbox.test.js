@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from '../web/gmail-mailbox.js';
+
+const mailbox = 'demo.parent@gmail.com';
+const tag = '0123456789abcdef01234567';
+const alias = newGmailAddress(mailbox, tag);
+const sent = '2026-12-03T08:30:00.000Z';
+const body = text => ({ data: Buffer.from(text).toString('base64url') });
+const envelope = (id, name = 'To', value = alias, labels = ['INBOX']) => ({
+  id, internalDate: String(Date.parse(sent)), labelIds: labels,
+  payload: { headers: [{ name, value }, { name: 'Subject', value: 'Game day' }], mimeType: 'text/plain', body: body('Game on Friday') },
+});
+function mockApi(t, respond) {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url.origin, 'https://gmail.googleapis.com');
+    assert.equal(options.method || 'GET', 'GET');
+    assert.equal(options.headers.Authorization, 'Bearer simulated-token');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.cache, 'no-store');
+    assert.equal(options.redirect, 'error');
+    assert.equal(url.search.includes('simulated-token'), false);
+    calls.push(url);
+    const result = respond(url);
+    return result instanceof Response ? result : Response.json(result);
+  });
+  return calls;
+}
+
+test('the receiving address uses a unique opaque tag and a verified personal Gmail profile', async t => {
+  mockApi(t, url => {
+    assert.equal(url.pathname, '/gmail/v1/users/me/profile');
+    assert.equal(url.searchParams.get('fields'), 'emailAddress');
+    return { emailAddress: 'Demo.Parent@Gmail.com' };
+  });
+  assert.equal(await gmailMailboxProfile('simulated-token'), mailbox);
+  assert.equal(alias, 'demo.parent+teamsheet-' + tag + '@gmail.com');
+  assert.notEqual(newGmailAddress(mailbox), newGmailAddress(mailbox));
+  assert.throws(() => newGmailAddress('teacher@school.example'), /personal Gmail/);
+  assert.throws(() => newGmailAddress(mailbox, 'invalid'), /Reconnect/);
+  await assert.rejects(listGmailMessages('simulated-token', 'name+foo@gmail.com'), /household address/);
+});
+
+test('one bounded page verifies To, Cc and Delivered-To per message before returning any subject', async t => {
+  const entries = [
+    envelope('one', 'To', 'Family: "Parents, Jr." <' + alias.toUpperCase() + '>;'),
+    envelope('two', 'Cc'), envelope('three', 'Delivered-To'),
+    envelope('other', 'To', '"' + alias + '" <unrelated@example.org>'),
+    envelope('similar', 'To', alias.replace('@', 'a@')),
+    envelope('sent-folder', 'To', 'someone@example.org', ['SENT']),
+    envelope('spam', 'To', alias, ['SPAM']), envelope('trash', 'To', alias, ['TRASH']),
+    envelope('draft', 'To', alias, ['DRAFT']),
+  ];
+  const calls = mockApi(t, url => {
+    if (url.pathname.endsWith('/messages')) {
+      assert.equal(url.searchParams.get('q'), '{to:' + alias + ' cc:' + alias + ' deliveredto:' + alias + '} after:' + Date.parse(sent) / 1000);
+      assert.equal(url.searchParams.get('maxResults'), '20');
+      assert.equal(url.searchParams.get('pageToken'), 'nextPage');
+      return { messages: [...entries, {id:'one'}, {id:'deleted'}].map(({ id }) => ({ id })), nextPageToken: 'more' };
+    }
+    assert.equal(url.searchParams.get('format'), 'metadata');
+    assert.deepEqual(url.searchParams.getAll('metadataHeaders'), ['To', 'Cc', 'Delivered-To', 'Subject']);
+    return entries.find(entry => entry.id === url.pathname.split('/').at(-1)) || new Response(null, {status:404});
+  });
+  const page = await listGmailMessages('simulated-token', alias, { since: sent, pageToken: 'nextPage' });
+  assert.deepEqual(page, { messages: ['one', 'two', 'three'].map(id => ({ id, subject: 'Game day', receivedAt: sent })), nextPageToken: 'more' });
+  assert.equal(calls.length, 1 + entries.length + 1);
+});
+
+test('a selected message is checked before any body request and rechecked after loading', async t => {
+  const calls = mockApi(t, url => {
+    const id = url.pathname.split('/').at(-1);
+    const changed = id === 'changed' && url.searchParams.get('format') === 'full';
+    return envelope(id, 'Delivered-To', id === 'other' || changed ? mailbox : alias);
+  });
+  await assert.rejects(readGmailMessage('simulated-token', alias, 'other'), /not addressed/);
+  assert.deepEqual(calls.map(url => url.searchParams.get('format')), ['metadata']);
+  await assert.rejects(readGmailMessage('simulated-token', alias, 'changed'), /no longer available/);
+  await assert.rejects(readGmailMessage('simulated-token', alias, '../../profile'), /Select a forwarded/);
+  assert.equal(calls.length, 3);
+});
+
+test('only the selected message body is decoded, preserving charset and excluding unrelated attachments', async t => {
+  const calls = mockApi(t, () => {
+    const message = envelope('selected');
+    Object.assign(message.payload, { mimeType: 'multipart/mixed', parts: [
+      { mimeType:'multipart/alternative', parts: [
+        { mimeType:'text/html', body:body('<p>Repeated version</p>') },
+        { mimeType:'text/plain', headers:[{name:'Content-Type',value:'text/plain; charset=iso-8859-1'}],
+          body:{data:Buffer.from('Träning på fredag','latin1').toString('base64url')} },
+      ] },
+      { mimeType:'text/plain', filename:'separate.txt', body:body('Private attachment') },
+      { mimeType:'text/plain', headers:[{name:'Content-Disposition',value:'attachment'}], body:body('More attachment') },
+      { mimeType:'image/png', body:{attachmentId:'remote-id'} },
+    ] });
+    return message;
+  });
+  assert.deepEqual(await readGmailMessage('simulated-token', alias, 'selected'), {
+    id:'selected', receivedAt:sent, subject:'Game day', text:'Träning på fredag',
+  });
+  assert.deepEqual(calls.map(url => url.searchParams.get('format')), ['metadata', 'full']);
+});
+
+test('a revoked grant gives a reconnection message without leaking the token or Gmail response', async t => {
+  mockApi(t, () => new Response('private response', {status:401}));
+  await assert.rejects(listGmailMessages('simulated-token', alias), error =>
+    error.status === 401 && /Reconnect Gmail/.test(error.message) && !/private|simulated/.test(error.message));
+});

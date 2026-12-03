@@ -1,0 +1,83 @@
+import { btn, field, googleSignInButton, isOwner, rowButton, section, submit } from './ui.js';
+
+export function privateWelcome(s) {
+  if (s.deviceOnly) return '<h1>Your family’s team sheet.</h1><p>Your calendar is saved on this phone. You can import a schedule or create one here.</p>' +
+    '<div class="intro-buttons">' + (s.deviceFamilyAvailable ? btn('Open family on this device', 'private-device-open', { cls: 'button primary' }) :
+      btn('Create a private household', 'private-create', { cls: 'button primary' })) + '</div>';
+  return '<h1>Your family’s team sheet.</h1><p>Keep a calendar on this device or share it privately with your family.</p>' +
+    '<div class="intro-buttons">' + (s.deviceFamilyAvailable ? btn('Open family on this device', 'private-device-open', { cls: 'button primary' }) : '') +
+    btn('Create a private household', 'private-create', { cls: s.deviceFamilyAvailable ? 'button' : 'button primary' }) +
+    btn('Open a private household', 'private-open') + '</div>' +
+    '<h2>Existing account</h2><p>Sign in to your original Firebase household to use it or copy its schedule.</p>' +
+    '<div class="intro-buttons">' + googleSignInButton + btn('Continue with email', 'auth') +
+    btn('Explore the demo', 'demo', { cls: 'text-button' }) + '</div>';
+}
+
+export function privateAccess(s) {
+  if (!s.privateFamily) return ['Private household access', '<p>Open your private household first.</p>'];
+  if (s.localFamily) return ['Private household access',
+    section('On this device', '<p>Your schedule is stored in this browser. Download a backup before clearing its data or changing phones.</p>' +
+      btn('Export schedule and logos', 'schedule-export') + (s.deviceOnly ? '' : btn('Share across phones', 'private-share-local'))) +
+    section('This device', btn('Close this family', 'private-device-close') +
+      btn('Delete from this device', 'private-delete', { cls: 'button danger' }))];
+  return ['Private household access',
+    (isOwner(s) ? section('Share with family', '<p>Anyone with a link can open this household with the access you choose. Send it directly to the intended person.</p>' +
+      rowButton('Create editor link', 'Can view and change the schedule.', 'private-link', 'editor', 'users') +
+      rowButton('Create viewer link', 'Can read the schedule.', 'private-link', 'viewer', 'users') +
+      '<details><summary>Revoke shared links</summary>' +
+      btn('Revoke editor link', 'private-revoke', { id: 'editor' }) +
+      btn('Revoke viewer link', 'private-revoke', { id: 'viewer' }) + '</details>') +
+      section('Owner recovery', '<p>Keep this link in your password manager. It restores full control of the household.</p>' +
+      btn('Show recovery link', 'private-link', { id: 'owner' })) : '') +
+    section('This device', privateTrust(s) + btn('Leave this device', 'private-leave')) +
+    (isOwner(s) ? section('Household data', btn('Delete private household', 'private-delete', { cls: 'button danger' })) : '')];
+}
+function privateTrust(s) {
+  const trusted = s.trustedDevice ?? s.settings?.trustedDevice;
+  return '<p>' + (trusted ? 'This device remembers the key so you can reopen the schedule.' :
+    'You’ll need your private link after you close or reload the app. A trusted device remembers your key.') + '</p>' +
+    btn(trusted ? 'Forget saved key' : 'Trust this device', 'trusted-device', { value: trusted ? 'false' : 'true' });
+}
+
+export function privatePanel(s, m, copyBox) {
+  switch (m.name) {
+    case 'private-create':
+      return ['Create a private household', '<form data-form="private-create">' +
+        field('Household name', 'name', { required: true, attrs: 'maxlength="70" autocomplete="off"' }) +
+        field('Time zone', 'timezone', { value: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', required: true }) +
+        field('Children’s names', 'children', { attrs: 'placeholder="Names, separated by commas"' }) +
+        field('Adults’ names', 'adults', { attrs: 'placeholder="Names, separated by commas"' }) +
+        (s.deviceOnly ? '<p class="hint">Your household and calendar stay on this phone. Export a backup from Settings.</p>' :
+        '<fieldset><legend>Where to keep your schedule</legend>' +
+        '<label class="check-row"><input type="radio" name="storage" value="local" checked>On this device</label>' +
+        '<label class="check-row"><input type="radio" name="storage" value="shared">Sync privately across phones</label></fieldset>' +
+        '<p class="hint">On this device keeps the schedule in this browser. Private sync encrypts the schedule before uploading it.</p>') +
+        submit('Create household') + '</form>'];
+    case 'private-open':
+      return ['Open a private household', '<form data-form="private-open"><label class="field">Private link or access code' +
+        '<textarea name="link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required></textarea></label>' +
+        submit('Open household') + '</form>'];
+    case 'private-access':
+      return privateAccess(s);
+    case 'private-share-local':
+      return ['Share across phones', '<p>Create an encrypted shared copy of this schedule. After it is verified, you can invite family members with private links.</p>' +
+        btn('Create shared copy', 'private-share-now', { cls: 'button primary' })];
+    case 'private-recovery':
+      return ['Save your recovery link', '<p>You’ll need this link to reopen your household if you lose this device. Save it somewhere only you can access.</p>' +
+        btn('Show recovery link', 'private-link', { id: 'owner', cls: 'button primary' }) + privateTrust(s)];
+    case 'private-link': {
+      if (!m.link || !s.privateFamily || !isOwner(s) || s.household?.id !== m.household) return privateAccess(s);
+      const owner = m.id === 'owner';
+      const code = new URL(m.link).hash.slice('#family='.length);
+      const share = !owner && typeof navigator.share === 'function' ? btn('Share link', 'share-invite', { value: m.link }) : '';
+      return [owner ? 'Owner recovery link' : m.id === 'viewer' ? 'Viewer link' : 'Editor link',
+        (owner ? '<p>Keep this link private. It grants owner access, including deletion.</p>' : '') +
+        copyBox(m.link, 'Copy link', 'Private link') + share +
+        '<details><summary>Use an access code instead</summary>' + copyBox(code, 'Copy code', 'Access code') + '</details>'];
+    }
+    case 'private-migrate':
+      return ['Copy to a private household', '<p>Copy your people, clubs, schedule and to-dos to this device. You can enable encrypted sharing afterward.</p>' +
+        '<p>Your original Firebase household and sign-in account will still exist. You can return to that account to export or delete its data.</p>' +
+        btn('Create private copy', 'private-migrate-now', { cls: 'button primary' })];
+  }
+}

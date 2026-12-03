@@ -1,4 +1,5 @@
 import { eventStates, stateChips } from './event-states.js';
+import { privateAccess, privatePanel } from './private-ui.js';
 import { reviewedEdit } from './edits.js';
 import { canFillImport, imageImportView, submitImageImport } from './image-import.js';
 import {
@@ -50,13 +51,14 @@ import { todayOf, entries, changeLabel, invitationControls, verificationControls
 import { calendarCategories, calendarCategory, calendarLegend, normalizeCalendarPreferences, normalizeCalendarScopes, schoolDaySlots } from './calendar.js';
 import { validDate } from '../shared/records.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
-import { parseEventDescription } from '../shared/event-description.js';
-import { emailReviewView, openEmailReview, saveEmailSelection } from './email-review.js';
+import { parseEventDescription, parseSchoolHoliday } from '../shared/event-description.js';
+import { emailReviewView, forwardedMailView, openEmailReview, saveEmailSelection } from './email-review.js';
 import { looksLikeEmail } from './email-share.js';
 import { seriesSummary, weekdays, weeklyRecap, weeklySpan } from './weekly-event.js';
 import { exportPossibleEvents, possibleEventPicker, personalCalendarActions } from './match-calendars.js';
 import { householdImportView, submitHouseholdImport } from './household-import.js';
 import { gmailFilterXml } from './gmail-filter.js';
+import { canUseFamilyGmail, gmailForwardingStatus, gmailForwardingView } from './gmail-forwarding-ui.js';
 import { saveFile } from './file-export.js';
 
 const grid = (a, b) => '<div class="form-grid">' + a + b + '</div>';
@@ -74,12 +76,21 @@ function describeEvent(m) {
     'Describe an event',
     '<form data-form="description">' +
       textarea('What’s happening?', 'description', text, 'Birthday party tomorrow from 5pm to 8pm at Maple Hall') +
+      '<small class="hint">Read on this device.</small>' +
       '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Fill in details</button>' +
     '</form>',
   ];
 }
 function manualEmailOnly(s) {
   return s.spark || s.mode === 'demo' || s.settings?.forwardingAvailable === false;
+}
+function forwardingAddress(cfg = {}) {
+  return cfg.address || cfg.forwardingAddress || cfg.alias?.address || '';
+}
+function forwardingStatus(s) {
+  if (canUseFamilyGmail(s)) return gmailForwardingStatus(s);
+  if (manualEmailOnly(s)) return 'No receiving address';
+  return forwardingAddress(s.settings) ? 'View or copy your address' : 'Check your receiving address';
 }
 function emailEntry(s, m) {
   const text = m.text || '';
@@ -92,30 +103,42 @@ function emailEntry(s, m) {
       '<label class="email-file-picker">' + icon('upload') + 'Open an email file (.eml)' +
       '<input type="file" name="emailFile" accept=".eml,message/rfc822"></label>' +
       '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Find events and to-dos</button></form>' +
-    (manualEmailOnly(s) ? '<p class="hint">This household has no forwarding address.</p>' : '')];
+    (s.deviceOnly ? '' : rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail'))];
 }
 
+const schoolChildren = s => s.people.filter(p => ['kid', 'child'].includes(p.kind));
+function describedEntry(s, u, text, person) {
+  const today = todayOf(s);
+  const context = { today, selectedDate: u.view === 'calendar' ? u.date || today : today, people: s.people };
+  const holiday = parseSchoolHoliday(text, context);
+  if (holiday) {
+    const draft = holiday.schoolHoliday;
+    if (!draft.who.length && !holiday.unresolvedChildren) {
+      const children = schoolChildren(s).map(child => child.id);
+      draft.who = children.includes(person) ? [person] : children;
+    }
+    return { value: 'breaks', needsReview: holiday.needsReview, entryDrafts: { breaks: draft } };
+  }
+  const { needsReview, recurrence, recurrenceIssue, clubName, ...fields } = parseEventDescription(text, context);
+  if (recurrenceIssue) throw Error(recurrenceIssue);
+  if (!fields.personIds.length && person && !['both', 'all'].includes(person) && !needsReview.length)
+    fields.personIds = [person];
+  if (clubName) fields.club = describedClub(s, clubName);
+  const collection = recurrence ? (['work', 'school'].includes(fields.kind) ? 'timetable' : 'routine') : 'events';
+  const draft = recurrence ? {
+    label: fields.title, day: recurrence.day, from: recurrence.from, to: recurrence.to,
+    start: hm(fields.start), end: hm(fields.end), personIds: fields.personIds, kind: fields.kind,
+    club: fields.club || '', place: fields.place, note: fields.notes || '',
+  } : fields;
+  return { value: collection, needsReview, series: Boolean(recurrence), entryDrafts: { [collection]: draft } };
+}
 function reviewDescription(s, u, m, text, open, person) {
   if (!text) throw Error('Describe the event first.');
   m.text = text;
   if (m.review?.description !== text || m.review.selectedPerson !== person) {
-    const today = todayOf(s);
-    const { needsReview, recurrence, recurrenceIssue, clubName, ...fields } = parseEventDescription(text, {
-      today, selectedDate: u.view === 'calendar' ? (u.date || today) : today, people: s.people,
-    });
-    if (recurrenceIssue) throw Error(recurrenceIssue);
-    if (!fields.personIds.length && person && !['both', 'all'].includes(person) && !needsReview.length)
-      fields.personIds = [person];
-    if (clubName) fields.club = describedClub(s, clubName);
-    const collection = recurrence ? (['work', 'school'].includes(fields.kind) ? 'timetable' : 'routine') : 'events';
-    const draft = recurrence ? {
-      label: fields.title, day: recurrence.day, from: recurrence.from, to: recurrence.to,
-      start: hm(fields.start), end: hm(fields.end), personIds: fields.personIds, kind: fields.kind,
-      club: fields.club || '', place: fields.place, note: fields.notes || '',
-    } : fields;
     m.review = {
-      name: 'calendar-entry', value: collection, description: text, selectedPerson: person, needsReview,
-      series: Boolean(recurrence), shareId: m.shareId, entryDrafts: { [collection]: draft },
+      name: 'calendar-entry', description: text, selectedPerson: person, shareId: m.shareId,
+      ...describedEntry(s, u, text, person),
     };
   }
   open(m.review.savedEvent || m.review);
@@ -142,9 +165,9 @@ function attrs(values) {
     '</dl>'
   );
 }
-function personCheckboxes(s, assigned, hint = 'Leave empty for the whole household.') {
+function personCheckboxes(s, assigned, hint = 'Leave empty for the whole household.', legend = 'Who') {
   return (
-    '<fieldset class="people-field"><legend>Who</legend>' +
+    '<fieldset class="people-field"><legend>' + H(legend) + '</legend>' +
     (s.people || [])
       .map(
         (p) =>
@@ -199,7 +222,9 @@ function eventDetail(s, id, date) {
     stateChips(eventStates(s, r), 'detail-states') +
     (r.games?.length ? '' : opponents(s, r)) +
     attrs([
-      ['Date', shortDate(r.date)],
+      ...(r.collection === 'breaks'
+        ? [['From', rangeDate(original.from)], ['Through', rangeDate(original.to)]]
+        : [['Date', shortDate(r.date)]]),
       ['Meet', displayTime(r.meet)],
       ['Time', time],
       ...(weekly ? [['Repeats', 'Every ' + weekdays[original.day - 1] +
@@ -476,6 +501,7 @@ function editor(s, u, collection, id, entry = null) {
     ['breaks', 'School holiday'],
     ['todos', 'To-do'],
   ], collection)) : '';
+  const reviewingHoliday = collection === 'breaks' && Boolean(entry?.description);
   let b = '';
   if (collection === 'events') {
     const reviewing = Boolean(entry?.description);
@@ -589,16 +615,23 @@ function editor(s, u, collection, id, entry = null) {
       ) +
       field('Profile colour', 'color', { type: 'color', value: r.color || r.colour || '#1f4fd8' });
   } else if (collection === 'breaks') {
-    b =
+    const children = schoolChildren(s);
+    b = (reviewingHoliday && entry.needsReview.length
+      ? '<div class="description-check">' + entry.needsReview.map(hint => '<p>' + H(hint) + '</p>').join('') + '</div>'
+      : '') +
       field('Holiday name', 'label', { value: r.label, required: true }) +
-      entryType +
+      (reviewingHoliday ? '' : entryType) +
       grid(
-        field('From', 'from', { type: 'date', value: r.from || date, required: true }),
-        field('Through', 'to', { type: 'date', value: r.to || date, required: true }),
+        field('From', 'from', { type: 'date', value: r.from || (reviewingHoliday ? '' : date), required: true }),
+        field('Through', 'to', { type: 'date', value: r.to || (reviewingHoliday ? '' : date), required: true }),
       ) +
-      personCheckboxes(s, r.who || assigned) +
-      textarea('Notes', 'note', r.note);
-    if (entry && s.breaks?.length)
+      (reviewingHoliday
+        ? (children.length ? personCheckboxes({ people: children }, r.who || [],
+            'Weekly lessons pause for the selected children through the last day.', 'Children') : '') +
+          '<details class="entry-details"><summary>More details</summary><div class="entry-fields">' +
+          textarea('Notes', 'note', r.note) + entryType + '</div></details>'
+        : personCheckboxes(s, r.who || assigned) + textarea('Notes', 'note', r.note));
+    if (entry && !reviewingHoliday && s.breaks?.length)
       b += btn('View saved holidays', 'holidays', { cls: 'text-button' });
   } else {
     const routine = collection === 'routine';
@@ -674,12 +707,13 @@ function editor(s, u, collection, id, entry = null) {
       textarea('Notes', 'note', r.note);
   }
   return [
-    entry?.description && collection === 'events' ? 'Review event' : entry ? 'Enter details' : title,
+    reviewingHoliday ? 'Review school holiday' : entry?.description && collection === 'events'
+      ? 'Review event' : entry ? 'Enter details' : title,
     '<form data-form="edit" data-id="' +
       H(id) +
       '" data-collection="' +
       H(collection) +
-      '">' +
+      '"' + (reviewingHoliday ? ' data-holiday-review' : '') + '>' +
       b +
       save(
         old
@@ -786,8 +820,13 @@ export function editData(s, form, validating = true) {
       priority: v('priority'),
     };
   if (coll === 'people') return { name: v('name'), kind: v('kind'), color: v('color') };
-  if (coll === 'breaks')
+  if (coll === 'breaks') {
+    if (validating && (!validDate(v('from')) || !validDate(v('to')) || v('to') < v('from')))
+      throw Error('Choose a first and last day. The last day must be on or after the first.');
+    if (validating && form.hasAttribute('data-holiday-review') && schoolChildren(s).length && !people.length)
+      throw Error('Select the children whose lessons should pause.');
     return { label: v('label'), from: v('from'), to: v('to'), who: people, note: v('note') };
+  }
   const common = { label: v('label'), start: v('start'), end: v('end'), place: v('place'), note: v('note') };
   if (validating && (!common.start || !common.end || common.end === common.start))
     throw Error('Choose a start time and a different end time.');
@@ -1106,7 +1145,7 @@ function settings(s) {
         'users',
       ),
   );
-  if (s.spark && s.households?.length > 1)
+  if (!s.privateFamily && s.spark && s.households?.length > 1)
     body += section('Switch household', s.households.filter(h => h.id !== s.household.id)
       .map(h => rowButton(h.name, h.role, 'select-household', h.id, 'users')).join(''));
   if (s.mode === 'demo')
@@ -1121,9 +1160,9 @@ function settings(s) {
   );
   body += section(
     'Imports and calendars',
-    (canEdit(s) ? (manualEmailOnly(s)
-      ? rowButton('Add from email', 'Paste a whole email or open an email file.', 'forwarding', '', 'mail')
-      : rowButton('Email forwarding', '', 'forwarding', '', 'mail')) : '') +
+    (canEdit(s) ? rowButton('Add from email', 'Paste a whole email or open an email file.', 'describe', '', 'mail', 'email') : '') +
+    (!s.deviceOnly && (canEdit(s) || canUseFamilyGmail(s))
+      ? rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail') : '') +
       (s.spark ? rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar')
         : rowButton('Calendar subscriptions', 'Subscribe on another calendar app.', 'feeds', '', 'calendar')) +
       (!s.spark && usage
@@ -1132,13 +1171,13 @@ function settings(s) {
   );
   body += section(
     'This phone',
-    rowButton(
+    (s.privateFamily ? '' : rowButton(
       s.spark ? 'Offline access' : 'Reminders and offline access',
       s.spark ? 'Choose whether to keep the schedule on this phone.' : 'Manage notifications and what stays on this device.',
       'devices',
       '',
       'bell',
-    ) +
+    )) +
       (s.spark ? '' : rowButton(
         'Home screen widget',
         'Approve an Android widget or revoke its access.',
@@ -1165,7 +1204,9 @@ function settings(s) {
       'Conflicting changes',
       rowButton(conflicts.length + ' to review', 'Choose which edit to keep.', 'conflicts', '', 'alert'),
     );
-  body += section(
+  body += s.privateFamily ? section('Access',
+    rowButton('Private household access', s.deviceOnly ? 'Backup, close or delete this family.' : s.localFamily ? 'Back up this device or share across phones.' :
+      isOwner(s) ? 'Sharing, recovery and deletion.' : 'Manage access on this device.', 'private-access', '', 'users')) : section(
     'Account',
     (isOwner(s) ? rowButton('Export household data', 'Download a JSON copy.', 'export', '', 'upload') : '') +
       (s.mode === 'demo' ? '' : rowButton('Sign out', s.user?.email, 'signout') + rowButton(
@@ -1174,7 +1215,8 @@ function settings(s) {
         'account',
         '',
         'settings',
-      )),
+      )) +
+      (s.spark && s.mode === 'firebase' && isOwner(s) ? rowButton('Copy to a private household', 'Save a copy of your schedule on this device.', 'private-migrate') : ''),
   );
   return ['Settings', body + '<p class="privacy-link">' + privacyLink + '</p>'];
 }
@@ -1187,10 +1229,12 @@ function members(s) {
   });
   const list = section(
     'Schedule profiles',
-    '<p>Add a profile to put someone on the schedule. To give an adult access on their phone, send them an invitation.</p>' +
+    '<p>Add a profile to put someone on the schedule.' + (s.privateFamily ? '' : ' To give an adult access on their phone, send them an invitation.') + '</p>' +
       (owner ? btn('Add family member', 'person-add', { cls: 'button primary', glyph: 'plus' }) : '') +
       (profiles.join('') || '<p class="hint">Your household has no profiles yet.</p>'),
   );
+  if (s.privateFamily) return ['Family members', list + (owner ? rowButton('Private household access',
+    s.deviceOnly ? 'Manage this family on this device.' : s.localFamily ? 'Share this schedule across phones.' : 'Share an editor or viewer link.', 'private-access', '', 'users') : '')];
   if (s.mode === 'demo')
     return [
       'Family members',
@@ -1238,10 +1282,14 @@ function inviteAdult(s) {
 }
 function forwarding(s, m) {
   const title = 'Email forwarding', cfg = s.settings || {};
+  if (canUseFamilyGmail(s)) return gmailForwardingView(s, copyBox);
   if (!canEdit(s)) return [title, '<p>A household editor can add events from email.</p>'];
-  if (manualEmailOnly(s)) return emailEntry(s, m);
   const paste = btn('Add from email', 'describe', { value: 'email' });
-  const addr = cfg.address || cfg.forwardingAddress || cfg.alias?.address;
+  if (manualEmailOnly(s))
+    return [title, '<p><strong>This household has no forwarding address.</strong></p><p>' +
+      (s.mode === 'demo' ? 'The demo reads email on this device.' : 'The mail receiving service is not connected to this installation.') +
+      ' Use <b>Add from email</b> to paste a whole message or open an email file.</p>' + paste];
+  const addr = forwardingAddress(cfg);
   if (!addr && !Object.hasOwn(cfg, 'address') && !Object.hasOwn(cfg, 'forwardingAvailable'))
     return [title, '<p>' + (s.online === false ? 'Connect to check your forwarding address.' : 'Checking your forwarding settings…') + '</p>' +
       btn('Check forwarding status', 'refresh-forwarding', { disabled: s.online === false }) + paste];
@@ -1474,6 +1522,9 @@ function conflictView(s) {
   ];
 }
 export function modalContent(s, u, m) {
+  if (m.name.startsWith('private-')) return privatePanel(s, m, copyBox);
+  if (s.privateFamily && ['account', 'member', 'invite', 'invite-adult', 'devices', 'confirm-deletion', 'verify-deletion'].includes(m.name))
+    return privateAccess(s);
   switch (m.name) {
     case 'fixtures':
       return possibleEventPicker(s, m);
@@ -1498,6 +1549,8 @@ export function modalContent(s, u, m) {
       return m.value === 'email' ? emailEntry(s, m) : describeEvent(m);
     case 'email-review':
       return emailReviewView(s, m);
+    case 'forwarded-mail':
+      return forwardedMailView(s, m);
     case 'import':
       return imageImportView(s, u, m);
     case 'inbox':
@@ -1711,7 +1764,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
   if (type === 'gmail-filter') {
-    const cfg = s.settings || {}, recipient = cfg.address || cfg.forwardingAddress || cfg.alias?.address;
+    const cfg = s.settings || {}, recipient = forwardingAddress(cfg);
     if (m.name !== 'gmail-forwarding' || !canEdit(s) || s.mode !== 'firebase' || s.spark ||
       cfg.forwardingAvailable === false || !recipient || form.dataset.recipient !== recipient)
       throw Error('Open Email forwarding to check your receiving address.');
@@ -1736,7 +1789,12 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     return submitHouseholdImport({ store, s, m, open }, form);
   if (type.startsWith('symbol-') || type === 'club-edit')
     return symbolSubmit({ s, store, m, open, notify }, form);
-  if (type === 'household') {
+  if (type === 'private-open') {
+    await store.openPrivateFamily(v('link'));
+    close();
+    return;
+  }
+  if (type === 'household' || type === 'private-create') {
     const people = ['children', 'adults'].flatMap((k) =>
       v(k)
         .split(',')
@@ -1744,7 +1802,12 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
         .filter(Boolean)
         .map((name) => ({ name, kind: k === 'children' ? 'child' : 'adult' })),
     );
-    await store.createHousehold(v('name'), v('timezone'), people);
+    if (type === 'private-create') {
+      const localOnly = s.deviceOnly || v('storage') !== 'shared';
+      await store.createPrivateFamily(v('name'), v('timezone'), people, { localOnly });
+      if (localOnly) close();
+      else open({ name: 'private-recovery' }, true);
+    } else await store.createHousehold(v('name'), v('timezone'), people);
     return;
   }
   if (type === 'email-auth') {
@@ -1766,7 +1829,13 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     const collection = form.dataset.collection,
       id = form.dataset.id,
       fields = editData(s, form);
-    let recordId = id;
+    const sameHoliday = !id && collection === 'breaks' && m.description && (s.breaks || []).find(row => {
+      const who = row.who || row.personIds || [];
+      return row.from === fields.from && row.to === fields.to && (row.note || '') === fields.note &&
+        row.label?.trim().toLowerCase() === fields.label.toLowerCase() &&
+        who.length === fields.who.length && who.every(person => fields.who.includes(person));
+    });
+    let recordId = id || sameHoliday?.id;
     if (id) {
       const changed = {},
         base = {};
@@ -1782,9 +1851,11 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
         base.statusByHand = m.original?.statusByHand ?? null;
       }
       if (Object.keys(changed).length) await store.patch(collection, id, changed, base);
-    } else {
+    } else if (!recordId) {
       const result = await store.add(collection, fields, m.sourceImages, m.shareId);
       recordId = result.id;
+    } else if (m.shareId) {
+      await store.removeDraft(m.shareId);
     }
     if (['events', 'routine', 'timetable', 'breaks'].includes(collection)) {
       const category = calendarCategory({ ...fields, collection }, new Map(s.clubs.map((club) => [club.id, club])));
@@ -1808,6 +1879,11 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
       const event = { name: 'event', id: recordId, value: u.date };
       if (m.description) m.savedEvent = event;
       open(event, true);
+    } else if (collection === 'breaks' && (m.description || id)) {
+      u.period = 'day';
+      const event = { name: 'event', id: 'b:' + recordId + ':' + fields.from, value: fields.from };
+      if (m.description) m.savedEvent = event;
+      open(event, true);
     } else if (m.series) {
       u.period = 'day';
       const prefix = collection === 'timetable' ? 's:' : 'r:';
@@ -1819,7 +1895,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
       return;
     } else if (collection === 'todos') open({ name: 'task', id: recordId }, true);
     else close();
-    notify('Saved to the schedule.');
+    notify(sameHoliday ? 'This school holiday is already on the calendar.' : 'Saved to the schedule.');
     return;
   }
   if (type === 'import') return submitImageImport({ store, s, u, m, open, notify }, form);

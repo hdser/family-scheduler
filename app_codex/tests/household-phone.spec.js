@@ -25,7 +25,7 @@ test('a parent creates a personal forwarding address and checks Gmail confirmati
   await newHousehold(page, 'Fictional mail family');
   await openSettings(page);
   const sheet = dialog(page);
-  await button(sheet, 'Email forwarding').click();
+  await sheet.getByRole('button', { name: /^Email forwarding\b/ }).click();
   await button(sheet, 'Create forwarding address').click();
   const address = sheet.getByLabel('Your forwarding address');
   await expect(address).toHaveValue(/@mail\.example\.invalid$/);

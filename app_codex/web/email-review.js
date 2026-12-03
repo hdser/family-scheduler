@@ -1,8 +1,26 @@
 import { parseEmailEvents } from '../shared/email-events.js';
+import { canUseFamilyGmail } from './gmail-forwarding-ui.js';
 import { cleanFields, complete } from '../shared/records.js';
 import { dayKey } from '../shared/schedule.js';
 import { calendarCategory, normalizeCalendarScopes } from './calendar.js';
-import { H, btn, canEdit, dateLabel, displayTime, field, hm, who } from './ui.js';
+import { H, btn, canEdit, dateLabel, displayTime, empty, field, hm, rowButton, who } from './ui.js';
+
+export const canReadForwardedMail = s => canUseFamilyGmail(s) && s.gmailAvailable &&
+  s.role === 'owner' && s.settings?.gmailForwarding?.status === 'connected';
+
+export function forwardedMailView(s, m) {
+  if (!canReadForwardedMail(s)) return ['Forwarded emails', empty('Connect Gmail in Email forwarding first.')];
+  const messages = m.messages || [];
+  const list = messages.map(message => rowButton(message.subject || '(No subject)',
+    message.receivedAt ? new Date(message.receivedAt).toLocaleDateString(undefined, {
+      timeZone: s.household.timezone, day: 'numeric', month: 'short', year: 'numeric',
+    }) : '', 'review-forwarded-mail', message.id)).join('');
+  return ['Forwarded emails', list + (m.loading ? '<p role="status">Checking Gmail…</p>' :
+    (m.error ? '<p class="error-line" role="alert">' + H(m.error) + '</p>' :
+      (!messages.length && m.loaded && !m.nextPageToken ? empty('No forwarded emails to review', 'Forward a message, then refresh this list.', 'mail') : '')) +
+    '<div class="actions">' + btn('Refresh', 'refresh-forwarded-mail') +
+    (m.nextPageToken ? btn('Show more', 'more-forwarded-mail') : '') + '</div>')];
+}
 
 function itemDate(row) {
   return row.collection === 'todos' ? row.fields.due : row.fields.start;
@@ -18,15 +36,16 @@ async function emailItemId(candidate) {
 }
 
 export async function openEmailReview(s, entry, text, open) {
+  if (entry.forwardedId && !canReadForwardedMail(s)) throw Error('Open Email forwarding as the connected household owner.');
   if (!canEdit(s)) throw Error('A household editor can add events from email.');
   const original = text.trim();
   if (!original) throw Error('Paste the email or open an email file first.');
   if (original.length > 200000) throw Error('This message is too long. Open the latest message in the email thread and try again.');
   const household = s.household.id, user = s.user?.uid;
-  entry.text = original;
+  if (!entry.forwardedId) entry.text = original;
   if (entry.emailReview?.text !== original) {
     const timezone = s.household.timezone;
-    const candidates = parseEmailEvents(original, { today: dayKey(s.now || new Date(), timezone), people: s.people, timezone });
+    const candidates = parseEmailEvents(original, { today: dayKey(entry.receivedAt || s.now || new Date(), timezone), people: s.people, timezone });
     const rows = await Promise.all(candidates.map(async candidate => ({
       ...candidate, id: await emailItemId(candidate),
       selected: !candidate.needsReview.length && Boolean(itemDate(candidate)) &&
@@ -43,7 +62,7 @@ export async function openEmailReview(s, entry, text, open) {
     }
     if (s.household?.id !== household || s.user?.uid !== user) return;
     entry.emailReview = { name: 'email-review', household, user, rows: [...new Map(rows.map(row => [row.id, row])).values()],
-      text: original, shareId: entry.shareId };
+      ...(entry.forwardedId ? { forwardedId: entry.forwardedId } : { text: original, shareId: entry.shareId }) };
   }
   for (const row of entry.emailReview.rows) {
     if (s[row.collection]?.some(record => record.id === row.id)) {
@@ -96,12 +115,15 @@ function reviewRow(row, i, s) {
 }
 
 export function emailReviewView(s, m) {
+  if (m.forwardedId && (!canReadForwardedMail(s) || !m.rows))
+    return ['Review email', btn('Back to forwarded emails', 'back')];
+  const hide = m.forwardedId ? btn('Hide for this session', 'hide-forwarded-mail', { cls: 'text-button' }) : '';
   if (!m.rows.length) return ['Review email', '<h3>No schedule items found</h3>' +
-    '<p>Team Sheet couldn’t identify an event or deadline in this message.</p>' + btn('Back to email', 'back')];
+    '<p>Team Sheet couldn’t identify an event or deadline in this message.</p>' + btn('Back to email', 'back') + hide];
   return ['Review email', '<form data-form="email-selection"><p>Choose what to add to your household schedule.</p>' +
     m.rows.map((row, i) => reviewRow(row, i, s)).join('') +
     '<div class="form-footer"><button class="button primary" type="submit"' +
-    (m.rows.some(row => row.selected && !row.saved) ? '' : ' disabled') + '>Add selected</button></div></form>'];
+    (m.rows.some(row => row.selected && !row.saved) ? '' : ' disabled') + '>Add selected</button></div></form>' + hide];
 }
 
 function readRow(item, row) {
@@ -145,7 +167,8 @@ export function updateEmailSelection(s, form, m, target) {
 }
 
 export async function saveEmailSelection({ s, m, u, store, form, open, close, notify }) {
-  const inHousehold = () => s.household?.id === m.household && s.user?.uid === m.user && canEdit(s);
+  const inHousehold = () => s.household?.id === m.household && s.user?.uid === m.user && canEdit(s) &&
+    (!m.forwardedId || canReadForwardedMail(s));
   if (!inHousehold()) throw Error('Open the email again in the household where you want to save it.');
   const chosen = [];
   for (const item of form.querySelectorAll('.email-item')) {
@@ -170,7 +193,15 @@ export async function saveEmailSelection({ s, m, u, store, form, open, close, no
   if (!chosen.length) throw Error('Choose at least one event or to-do.');
   // Save an event before any deadline that links to it, including on a partial retry.
   chosen.sort((a, b) => Number(a.row.collection === 'todos') - Number(b.row.collection === 'todos'));
-  for (const { row, fields, item, i } of chosen) {
+  if (m.forwardedId) {
+    const included = new Set([...chosen.map(({ row }) => row.id), ...m.rows.filter(row => row.saved).map(row => row.id)]);
+    await store.saveForwardedMail(m.forwardedId, chosen.map(({ row, fields, i }) => ({
+      id: row.id, index: i, collection: row.collection,
+      fields: row.relatedEventId && included.has(row.relatedEventId) ? { ...fields, eventId: row.relatedEventId } : fields,
+    })));
+    if (!inHousehold()) return;
+    m.rows = null;
+  } else for (const { row, fields, item, i } of chosen) {
     if (!inHousehold()) throw Error('The active household changed.');
     if (row.relatedEventId && m.rows.some(event => event.id === row.relatedEventId && event.saved))
       fields.eventId = row.relatedEventId;

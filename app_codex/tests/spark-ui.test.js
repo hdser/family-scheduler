@@ -47,7 +47,8 @@ test('free-plan household screens offer working settings, calendar export and of
     { ...full, settings: { forwardingAvailable: false } }]) {
     const settings = modal(local, 'settings');
     assert.match(settings, />Add from email</);
-    assert.doesNotMatch(settings, />Email forwarding</);
+    assert.match(settings, />Email forwarding</);
+    assert.match(settings, /No receiving address/);
   }
   assert.ok(hasAction(modal(full, 'settings'), 'feeds'));
   assert.ok(hasAction(shell(full, ui), 'inbox'));
@@ -57,20 +58,26 @@ test('email setup exposes only actions that the current member and service suppo
   const addr = 'test@forward.example.org', code = '86753099';
   const connected = { ...state, spark: false, settings: { address: addr, forwardingAvailable: true,
     verification: { code, url: 'https://mail-settings.google.com/mail/vf-test', expiresAt: Date.now() + 60000 } } };
-  for (const s of [state, { ...state, mode: 'demo', spark: false }, { ...connected, settings: { forwardingAvailable: false } }]) {
-    const form = modal(s, 'forwarding');
+  for (const s of [state, { ...state, mode: 'demo', spark: false }, { ...connected, settings: { forwardingAvailable: false, address: addr } }]) {
+    const status = modal(s, 'forwarding');
+    assert.match(status, /This household has no forwarding address\./);
+    assert.match(status, />Add from email</);
+    assert.equal(hasAction(status, 'alias'), false);
+    assert.equal(hasAction(status, 'copy'), false);
+    assert.equal(hasAction(status, 'gmail-forwarding'), false);
+    assert.ok(!status.includes(addr));
+    const form = modalContent(s, ui, { name: 'describe', value: 'email' })[1];
     assert.match(form, /<textarea\b/);
-    assert.match(form, /This household has no forwarding address\./);
     assert.match(form, />Email message</);
     assert.match(form, />Find events and to-dos</);
-    assert.equal(hasAction(form, 'alias'), false);
-    assert.equal(hasAction(form, 'gmail-forwarding'), false);
+    assert.ok(hasAction(form, 'forwarding'));
   }
   assert.ok(hasAction(modal({ ...connected, settings: {} }, 'forwarding'), 'refresh-forwarding'));
   const setupNeeded = modal({ ...connected, settings: { address: '' } }, 'forwarding');
   assert.match(setupNeeded, /Create forwarding address/);
   assert.match(setupNeeded, />Add from email</);
   const address = modal(connected, 'forwarding');
+  assert.ok(address.includes('value="' + addr + '"'));
   assert.match(address, /Copy address/);
   assert.ok(hasAction(address, 'gmail-forwarding'));
   assert.ok(hasAction(address, 'alias'));
@@ -102,6 +109,36 @@ test('a Gmail filter has one literal sender and one verified forwarding destinat
     '{coach@example.com}', 'coach@club..example', 'team..notices@club.example', 'coach@club.example/'])
     assert.throws(() => gmailFilterXml(invalid, to), /one sender/);
   assert.throws(() => gmailFilterXml('team@club.example', ''), /receiving address/);
+});
+
+test('a configured Spark installation offers the owner a Gmail chooser and exposes only the connected local address', () => {
+  const ready = { ...state, gmailAvailable: true };
+  const setup = modal(ready, 'forwarding');
+  assert.ok(hasAction(setup, 'gmail-connect'));
+  assert.equal(hasAction(setup, 'copy'), false);
+  assert.doesNotMatch(setup, /<input|@gmail\.com/);
+  const address = 'fictional+family-test@gmail.com';
+  const connected = { ...ready, settings: { gmailForwarding: { address, status: 'connected' } } };
+  const owner = modal(connected, 'forwarding');
+  assert.ok(owner.includes('value="' + address + '"'));
+  for (const action of ['copy', 'forwarded-mail', 'gmail-disconnect']) assert.ok(hasAction(owner, action), action);
+  assert.equal(hasAction(owner, 'gmail-connect'), false);
+  assert.ok(!modal({ ...ready, settings: { gmailForwarding: { address, status: 'pending' } } }, 'forwarding').includes(address));
+  for (const role of ['viewer', 'adult']) {
+    const otherMember = modal({ ...connected, role }, 'forwarding');
+    assert.match(otherMember, /Ask the household owner/);
+    assert.ok(!otherMember.includes(address));
+    for (const action of ['gmail-connect', 'gmail-disconnect', 'forwarded-mail', 'copy'])
+      assert.equal(hasAction(otherMember, action), false);
+    const shared = modal({ ...ready, role, privateFamily: true, settings: { familyForwardingAddress: address } }, 'forwarding');
+    assert.ok(shared.includes('value="' + address + '"'));
+    assert.ok(hasAction(shared, 'copy'));
+    for (const action of ['gmail-connect', 'gmail-disconnect', 'forwarded-mail']) assert.equal(hasAction(shared, action), false);
+  }
+  assert.equal(hasAction(modal({ ...ready, online: false }, 'forwarding'), 'gmail-connect'), true);
+  assert.match(modal({ ...ready, online: false }, 'forwarding'), /data-action="gmail-connect"[^>]+disabled/);
+  assert.ok(!modal({ ...connected, gmailAvailable: false }, 'forwarding').includes(address));
+  assert.ok(!modal({ ...connected, mode: 'demo' }, 'forwarding').includes(address));
 });
 
 test('Google and email sign-in are available from the home screen and an invitation', () => {

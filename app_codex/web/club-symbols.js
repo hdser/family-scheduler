@@ -10,7 +10,7 @@ import {
   normalizeName,
   fixtureTeamNames,
 } from '../shared/club-symbols.js';
-import { localGet, updateLocal } from './local.js';
+import { readDeviceLogoPack, updateDeviceLogoPack } from './private-device.js';
 import { missingTeamSymbols } from '../shared/schedule-symbols.js';
 import {
   H,
@@ -42,7 +42,7 @@ export function loadSymbols(s, refresh) {
   imported = null;
   cache = null;
   loading = scope
-    ? localGet('club-symbols:' + scope)
+    ? readDeviceLogoPack(s)
         .then((pack) => {
           if (scope === activeScope && pack) {
             imported = parseLogoPack(pack);
@@ -511,12 +511,13 @@ export async function importLogoRows(s, rows) {
   const scope = scopeOf(s);
   await loading;
   if (!isOwner(s) || !scope || activeScope !== scope) throw Error('Open the household as its owner to import logos.');
-  const { result } = await updateLocal('club-symbols:' + scope, stored => {
-    if (scopeOf(s) !== scope || activeScope !== scope) throw Error('Household changed. Select the file again.');
+  const active = () => scopeOf(s) === scope && activeScope === scope;
+  const { result } = await updateDeviceLogoPack(s, stored => {
+    if (!active()) throw Error('Household changed. Select the file again.');
     const base = stored ? parseLogoPack(stored) : s.mode === 'demo' ? sample : [];
     const merged = mergeSymbols(withAssignedSymbols(base, s.clubs), rows);
     return { data: merged.pack, result: merged };
-  });
+  }, active);
   if (activeScope === scope) {
     imported = result.rows;
     cache = null;

@@ -1,0 +1,224 @@
+import { devices, expect, test } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import { button, dialog, openSettings, submitAccount } from './connected-household.js';
+import { origin, ports } from './spark-emulators.js';
+
+async function newFamily(page, name, shared = false) {
+  await page.goto('/');
+  await button(page, 'Create a private household').click();
+  const sheet = dialog(page);
+  await sheet.getByLabel('Household name').fill(name);
+  await sheet.getByLabel('Children’s names').fill('Juno Fixture');
+  await sheet.getByLabel('Adults’ names').fill('Robin Fixture');
+  if (shared) await sheet.getByRole('radio', { name: 'Sync privately across phones' }).check();
+  else await expect(sheet.getByRole('radio', { name: 'On this device' })).toBeChecked();
+  await button(sheet, 'Create household').click();
+  await expect(page.locator('.household-name')).toHaveText(name);
+}
+async function accessSettings(page) {
+  await openSettings(page);
+  await dialog(page).locator('[data-action=private-access]').click();
+  return dialog(page);
+}
+async function addEvent(page, title) {
+  await button(page, 'Add to the schedule').click();
+  const sheet = dialog(page);
+  await button(sheet, 'Enter details').click();
+  await sheet.getByLabel('Event name').fill(title);
+  await button(sheet, 'Add event').click();
+  await expect(sheet.getByRole('heading', { name: title, exact: true })).toBeVisible();
+}
+async function storedRecords(page) {
+  return page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('team-sheet-device-v1');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const all = db.transaction('records').objectStore('records').getAll();
+      all.onerror = () => reject(all.error);
+      all.onsuccess = () => { db.close(); resolve(JSON.stringify(all.result)); };
+    };
+  }));
+}
+
+test('default local family runs without Firebase and survives closing or clearing unrelated account data', async ({ page, context }) => {
+  const backend = [], home = 'Fictional Cypress Home', title = 'Orchard rehearsal fixture';
+  page.on('request', request => {
+    if ([ports.firestore, ports.auth].includes(Number(new URL(request.url()).port))) backend.push(request.method());
+  });
+  await newFamily(page, home);
+  await addEvent(page, title);
+  const stored = await storedRecords(page);
+  for (const text of [title, home, 'Juno Fixture', 'Robin Fixture']) expect(stored.includes(text)).toBe(false);
+  const access = await accessSettings(page);
+  await button(access, 'Close this family').click();
+  await expect(button(page, 'Open family on this device')).toBeVisible();
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await context.setOffline(true);
+  await page.reload();
+  const open = button(page, 'Open family on this device');
+  if (await open.isVisible()) await open.click();
+  await expect(page.locator('.household-name')).toHaveText(home);
+  await expect(page.locator('#content')).toContainText(title);
+  expect(backend).toEqual([]);
+  await context.setOffline(false);
+  await button(await accessSettings(page), 'Close this family').click();
+  await button(page, 'Continue with email').click();
+  await submitAccount(page, 'unrelated-' + randomUUID() + '@example.com', 'create');
+  await expect(page.getByRole('heading', { name: 'Set up your household.' })).toBeVisible();
+  await button(page, 'Sign out').click();
+  await button(page, 'Open family on this device').click();
+  await expect(page.locator('#content')).toContainText(title);
+});
+
+test('two phones open a private calendar by link and only the editor can add to it', async ({ page, browser }) => {
+  const home = 'Fictional Pine Lanterns', title = 'Night choir fixture';
+  const requests = [];
+  function observe(p) {
+    p.on('request', req => {
+      if ([ports.firestore, ports.auth, ports.hosting].includes(Number(new URL(req.url()).port)))
+        requests.push(req.url() + '\n' + (req.postData() || ''));
+    });
+  }
+  observe(page);
+  await newFamily(page, home, true);
+  await expect(dialog(page).getByRole('heading', { name: 'Save your recovery link' })).toBeVisible();
+  await button(dialog(page), 'Close').click();
+  const links = {};
+  for (const role of ['editor','viewer']) {
+    const settings = await accessSettings(page);
+    await settings.getByRole('button', { name: new RegExp('^Create ' + role + ' link') }).click();
+    links[role] = await settings.getByRole('textbox', { name: 'Private link', exact: true }).inputValue();
+    expect(new URL(links[role]).search).toBe('');
+    expect(new URL(links[role]).hash.startsWith('#family=')).toBe(true);
+  }
+  const guests = [];
+  try {
+    for (const role of ['editor','viewer']) {
+      const context = await browser.newContext({ ...devices['Pixel 7'], baseURL: origin });
+      guests.push(context);
+      const p = await context.newPage();
+      observe(p);
+      await p.goto(links[role]);
+      await expect(p.locator('.household-name')).toHaveText(home);
+      expect(new URL(p.url()).hash).toBe('');
+      if (role === 'editor') await addEvent(p, title);
+      else {
+        await expect(p.locator('#content')).toContainText(title);
+        await expect(button(p, 'Add to the schedule')).toHaveCount(0);
+      }
+    }
+    await button(dialog(page), 'Close').click();
+    await expect(page.locator('#content')).toContainText(title);
+    const wire = requests.join('\n');
+    for (const clear of [home, title, 'Juno Fixture', 'Robin Fixture',
+      ...Object.values(links).map(link => new URL(link).hash.slice('#family='.length))])
+      expect(wire.includes(clear) || wire.includes(encodeURIComponent(clear))).toBe(false);
+  } finally { await Promise.all(guests.map(context => context.close())); }
+});
+
+test('a trusted phone reopens a queued private edit offline and delivers it to the other phone after reconnect', async ({ page, context, browser }) => {
+  const home = 'Fictional Aspen House', title = 'Copper chimes fixture';
+  await newFamily(page, home, true);
+  await button(dialog(page), 'Close').click();
+  const settings = await accessSettings(page);
+  await button(settings, 'Trust this device').click();
+  await expect(button(settings, 'Forget saved key')).toBeVisible();
+  await settings.getByRole('button', { name: /^Create viewer link/ }).click();
+  const link = await settings.getByRole('textbox', { name: 'Private link', exact: true }).inputValue();
+  await button(settings, 'Close').click();
+  const viewer = await browser.newContext({ ...devices['Pixel 7'], baseURL: origin });
+  try {
+    const other = await viewer.newPage();
+    await other.goto(link);
+    await expect(other.locator('.household-name')).toHaveText(home);
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await context.setOffline(true);
+    await addEvent(page, title);
+    await page.goto('/');
+    await expect(page.locator('.household-name')).toHaveText(home);
+    await expect(page.locator('#content')).toContainText(title);
+    await expect(other.locator('#content')).not.toContainText(title);
+    const local = await storedRecords(page);
+    for (const text of [title, home, 'Juno Fixture', 'Robin Fixture', new URL(link).hash.slice('#family='.length)])
+      expect(local.includes(text)).toBe(false);
+    await context.setOffline(false);
+    await expect(other.locator('#content')).toContainText(title, { timeout: 20000 });
+    await page.reload();
+    await expect(page.locator('#content')).toContainText(title);
+  } finally { await viewer.close(); }
+});
+
+test('a family Gmail connection yields one shareable address and reviews only the mail sent there', async ({ page }) => {
+  const inbox = 'fictional.parent@gmail.com', subject = 'Garden rehearsal', expectedScope = 'https://www.googleapis.com/auth/gmail.readonly';
+  let chooserLoads = 0, address = '', loadedBodies = 0;
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ text }) => { window.fixtureShared = text; } });
+  });
+  await page.route('https://accounts.google.com/gsi/client', async route => {
+    chooserLoads++;
+    await route.fulfill({ contentType: 'text/javascript', body: `
+      window.google = { accounts: { oauth2: {
+        hasGrantedAllScopes: () => true,
+        initTokenClient: options => ({ requestAccessToken() {
+          window.fixtureScope = options.scope;
+          options.callback({ access_token: 'fictional-token', expires_in: 3600 });
+        } })
+      } } };
+    ` });
+  });
+  await page.route('https://gmail.googleapis.com/**', async route => {
+    const url = new URL(route.request().url()), path = url.pathname;
+    expect(route.request().method()).toBe('GET');
+    let data;
+    if (path.endsWith('/profile')) data = { emailAddress: inbox };
+    else if (path.endsWith('/messages')) {
+      expect(url.searchParams.get('q')).toContain('to:' + address);
+      data = { messages: [{ id: 'notice' }, { id: 'unrelated' }] };
+    } else {
+      const id = path.split('/').pop();
+      const headers = [{ name: 'To', value: id === 'notice' ? address : inbox }, { name: 'Subject', value: id === 'notice' ? subject : 'Private unrelated message' }];
+      data = { id, labelIds: ['INBOX'], internalDate: String(Date.UTC(2031, 1, 1)), payload: { headers } };
+      if (url.searchParams.get('format') === 'full') {
+        expect(id).toBe('notice'); loadedBodies++;
+        const content = Buffer.from('Hello parents,\nGarden rehearsal for Juno Fixture on 2031-02-04 from 16:00 to 18:00 at Maple Hall.\nBest regards,\nFictional confidential footer');
+        Object.assign(data.payload, { mimeType: 'text/plain', body: { data: content.toString('base64url'), size: content.length } });
+      }
+    }
+    await route.fulfill({ json: data });
+  });
+  await newFamily(page, 'Gmail local fixture');
+  await openSettings(page);
+  const sheet = dialog(page);
+  expect(chooserLoads).toBe(0);
+  await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
+  await expect.poll(() => chooserLoads).toBe(1);
+  await expect(button(sheet, 'Copy address')).toHaveCount(0);
+  await button(sheet, 'Connect family Gmail').click();
+  const field = sheet.getByRole('textbox', { name: 'Household forwarding address' });
+  await expect(field).toBeVisible();
+  address = await field.inputValue();
+  expect(address).toMatch(/^fictional\.parent\+teamsheet-[a-f0-9]{24}@gmail\.com$/);
+  expect(await page.evaluate(() => window.fixtureScope)).toBe(expectedScope);
+  await button(sheet, 'Share address').click();
+  expect(await page.evaluate(() => window.fixtureShared)).toBe(address);
+  await sheet.getByRole('button', { name: /^Review forwarded mail/ }).click();
+  await expect(sheet.getByRole('button', { name: new RegExp(subject) })).toBeVisible();
+  await expect(sheet).not.toContainText('Private unrelated message');
+  expect(loadedBodies).toBe(0);
+  await sheet.getByRole('button', { name: new RegExp(subject) }).click();
+  await expect(sheet.getByRole('heading', { name: 'Review email' })).toBeVisible();
+  await expect(sheet.locator('.email-item')).toHaveCount(1);
+  await button(sheet, 'Add selected').click();
+  await expect(sheet.getByRole('heading', { name: new RegExp(subject) })).toBeVisible();
+  expect(loadedBodies).toBe(1);
+  await openSettings(page);
+  await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
+  await expect(field).toHaveValue(address);
+  await sheet.getByText('Manage connection', { exact: true }).click();
+  await button(sheet, 'Disconnect Gmail').click();
+  await button(sheet, 'Disconnect').click();
+  await expect(button(sheet, 'Connect family Gmail')).toBeVisible();
+  await expect(button(sheet, 'Copy address')).toHaveCount(0);
+  expect(await storedRecords(page)).not.toMatch(/Fictional confidential footer|fictional-token/);
+});

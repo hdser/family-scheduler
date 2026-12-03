@@ -10,6 +10,8 @@ const dir = resolve(root, relativeDir);
 const sourceOnly = process.argv.includes('--source-only');
 const serve = process.argv.includes('--serve');
 const env = { ...process.env, TS_EMULATORS: '1', TS_SPARK: '1', TS_SPARK_TEST: '1' };
+// The phone tests intercept the Google chooser and Gmail API with fictional fixtures.
+if (!serve) env.GMAIL_WEB_CLIENT_ID = 'mock-device-test.apps.googleusercontent.com';
 
 function run(command, args, cwd = root) {
   return new Promise((ok, fail) => {
@@ -33,7 +35,7 @@ if (process.argv.includes('--inside-emulators')) {
   // The migration suite needs an isolated database while it enumerates existing households.
   await run(process.execPath, ['--test', 'tests/spark-member-counts.test.js']);
   // Exercise actual rules with authenticated SDK clients before bundling the phone app.
-  await run(process.execPath, ['--test', 'tests/spark-access.test.js', 'tests/spark-records.test.js', 'tests/spark-transfer.test.js', 'tests/spark-deletion.test.js', 'tests/schedule-persistence.test.js']);
+  await run(process.execPath, ['--test', 'tests/spark-access.test.js', 'tests/spark-records.test.js', 'tests/spark-transfer.test.js', 'tests/spark-deletion.test.js', 'tests/schedule-persistence.test.js', 'tests/private-cloud.test.js']);
   if (!sourceOnly) {
     await buildPhoneApp();
     await run(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', '--config', 'tests/playwright.spark.config.js']);
