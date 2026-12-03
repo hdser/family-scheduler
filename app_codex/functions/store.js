@@ -2,6 +2,7 @@ import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { possibleEvent } from '../shared/schedule.js';
+import { applyScheduleRecords, scheduleChunkSize, validateScheduleRecords } from '../shared/schedule-persistence.js';
 import {
   collections,
   id,
@@ -209,6 +210,20 @@ export async function record(h, user, collection, key, body, remove) {
     }
     if (replay) tx.create(replay, { at: nowISO() });
     return { id: key, revision: (current.revision || 0) + 1 };
+  });
+}
+
+export async function importSchedule(h, user, body) {
+  const records = validateScheduleRecords(body.records, scheduleChunkSize);
+  const targets = records.map(row => h.collection(row.collection).doc(row.id));
+  return db.runTransaction(async tx => {
+    await membership(h, user.uid, true, tx);
+    const [home, account, ...saved] = await tx.getAll(h, db.collection('users').doc(user.uid), ...targets);
+    requireThat(home.exists && !home.get('deleting') && !account.get('deleting'), 409, 'Deletion is in progress.');
+    return applyScheduleRecords(records, (_row, i) => saved[i].data(), (_row, i, value, patch) => {
+      if (patch) tx.update(targets[i], value);
+      else tx.create(targets[i], value);
+    });
   });
 }
 export async function timetable(h, user, body) {

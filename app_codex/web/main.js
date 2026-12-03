@@ -7,6 +7,7 @@ import { modalContent, submitFlow, editData, changeEntryType, itemFor, feedTeamO
 import { updateSeriesPreview } from './weekly-event.js';
 import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
+import { exportHouseholdSchedule } from './household-import.js';
 import { clearImagePreviews, openImageEntry, selectImportImages, showImportImages, updateImportSubmit } from './image-import.js';
 import { H, icon, mark, btn, canEdit, personName, shortDate } from './ui.js';
 
@@ -241,7 +242,7 @@ function drawSheet(force = false) {
   }
 }
 function applyQuery() {
-  if (stack.at(-1)?.name === 'auth' || pendingLink || signingOut || openedLink === location.search || s.loading || !s.user) return;
+  if (stack.at(-1)?.name === 'auth' || pendingLink || signingOut || s.deletingAccount || openedLink === location.search || s.loading || !s.user) return;
   openedLink = location.search;
   const p = new URLSearchParams(location.search),
     hid = p.get('household');
@@ -317,6 +318,12 @@ function applyQuery() {
   }
 }
 function draw() {
+  if (s.deletingAccount) {
+    if (sheet.open) dismiss();
+    const progress = '<main class="boot" id="content"><h1 role="status">Deleting your account…</h1></main>';
+    if (lastMarkup !== progress) { app.innerHTML = progress; lastMarkup = progress; }
+    return;
+  }
   loadSymbols(s, draw);
   if (scope && s.household?.id !== scope) {
     historyModals.clear();
@@ -666,6 +673,10 @@ async function handle(t) {
     else await run();
     return;
   }
+  if (a === 'schedule-export') {
+    if (await exportHouseholdSchedule(s, store, todayOf(s))) notify('Schedule and logos export ready.');
+    return;
+  }
   if (a === 'export') {
     const data = await act('export');
     if (await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'family-team-sheet-' + todayOf(s) + '.json'))
@@ -779,7 +790,36 @@ async function handle(t) {
     notify(result === 'pending' ? 'Your edit is waiting to sync.' : 'Conflict resolved.');
     return;
   }
-  if (['revoke-feed', 'revoke-widget', 'remove-member', 'leave-household', 'delete-account'].includes(a)) {
+  if (a === 'delete-account') {
+    const uid = s.user.uid;
+    const mustVerify = await store.deletionNeedsVerification(uid);
+    open({ name: mustVerify ? 'verify-deletion' : 'confirm-deletion', id: uid });
+    return;
+  }
+  if (a === 'verify-deletion-google') {
+    if (await store.verifyDeletion(id, 'google.com')) open({ name: 'confirm-deletion', id }, true);
+    return;
+  }
+  if (a === 'confirm-account-deletion') {
+    try {
+      await act('deleteAccount', { uid: id });
+    } catch (error) {
+      if (s.user?.uid === id && error.code === 'auth/requires-recent-login') {
+        open({ name: 'verify-deletion', id });
+        return;
+      }
+      if (s.user?.uid === id && !sheet.open) open({ name: 'account' });
+      throw error;
+    }
+    dismiss();
+    historyModals.clear();
+    history.replaceState({ tsSession: sessionKey, depth: 0 }, '', '/');
+    openedLink = '';
+    draw();
+    notify('Your Team Sheet account was deleted.');
+    return;
+  }
+  if (['revoke-feed', 'revoke-widget', 'remove-member', 'leave-household'].includes(a)) {
     const map = {
       'revoke-feed': [
         'Revoke subscription?',
@@ -805,21 +845,12 @@ async function handle(t) {
         'Leave household',
         'leaveHousehold',
       ],
-      'delete-account': s.spark ? [
-        'Request account deletion?', 'The staging administrator will review your request and remove your account and personal access.',
-        'Send request', 'requestDeletion',
-      ] : [
-        'Delete your account?',
-        'This permanently deletes your account and its membership data. An owner may need to transfer ownership before deletion.',
-        'Delete account',
-        'deleteAccount',
-      ],
     };
     const [title, msg, button, name] = map[a];
     confirm(title, msg, button, async () => {
       await act(name, id ? { id } : {});
       close();
-      notify(name === 'requestDeletion' ? 'Account deletion requested.' : 'Done.');
+      notify('Done.');
     });
     return;
   }

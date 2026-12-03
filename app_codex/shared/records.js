@@ -51,6 +51,12 @@ const fieldLists = {
   clubs: 'name short sport team kids personIds system contact web fees notes order symbol logoName',
   breaks: 'label from to who personIds note',
 };
+// Schedule backups contain editable fields only. Account, source-mail and revision metadata stay out.
+export function scheduleFields(collection, row) {
+  return Object.fromEntries(fieldLists[collection].split(' ')
+    .filter(key => Object.hasOwn(row, key))
+    .map(key => [key, row[key]]));
+}
 const humanOnly = new Set(
   'attend attendBy attendAt statusByHand hidden hiddenAt cancelReason yieldsTo done doneAt cancelsRoutine overrideRoutine'.split(
     ' ',

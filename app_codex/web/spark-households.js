@@ -1,9 +1,11 @@
 import {
-  Timestamp, collection, doc, getDocFromServer, getDocsFromServer, query, runTransaction,
+  Timestamp, collection, doc, getDocFromServer, getDocsFromServer, increment, query, runTransaction,
   serverTimestamp, setDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { id, label, Problem, requireThat, cleanFields, complete } from '../shared/records.js';
 import { dayKey } from '../shared/schedule.js';
+import { eraseAccountData } from './spark-deletion.js';
+import { applyScheduleRecords, scheduleChunkSize, validateScheduleRecords } from '../shared/schedule-persistence.js';
 
 const account = (db, uid) => doc(db, 'users', uid);
 const membership = (house, uid) => doc(house, 'members', uid);
@@ -35,7 +37,7 @@ async function createHousehold(db, user, body) {
   const profiles = body.people ?? [];
   requireThat(Array.isArray(profiles) && profiles.length <= 40, 400, 'Use up to 40 profiles.');
   const house = doc(collection(db, 'households')), batch = writeBatch(db);
-  batch.set(house, { name, timezone, ownerUid: user.uid, ownerVersion: 1, createdAt: serverTimestamp() });
+  batch.set(house, { name, timezone, ownerUid: user.uid, ownerVersion: 1, memberCount: 1, createdAt: serverTimestamp() });
   join(batch, house, user, name, 'owner');
   const ids = new Set();
   for (const profile of profiles) {
@@ -85,6 +87,7 @@ async function accept(db, user, token) {
       const existing = await tx.get(membership(house, user.uid));
       requireThat(!existing.exists(), 409, 'You already belong to this household.');
       tx.update(ref, { redeemedBy: user.uid, redeemedAt: serverTimestamp() });
+      tx.update(house, { memberCount: increment(1), membershipUid: null });
       join(tx, house, user, offer.householdName, offer.role, token);
       return { householdId: house.id, role: offer.role };
     });
@@ -94,7 +97,7 @@ async function accept(db, user, token) {
   }
 }
 
-async function mutateMember(db, house, user, body, leaving) {
+async function mutateMember(db, house, user, body, leaving, deletingAccount = false) {
   const target = leaving ? user.uid : id(body.uid || body.userId);
   const remove = leaving || body.action === 'remove';
   return runTransaction(db, async (tx) => {
@@ -106,13 +109,21 @@ async function mutateMember(db, house, user, body, leaving) {
       // Revoke any pending invitation for the departing address in this same commit.
       const recipient = slot(house, await recipientKey(member.get('email')));
       const previous = await tx.get(recipient);
-      const profile = leaving ? await tx.get(account(db, target)) : null;
+      const profile = leaving && !deletingAccount ? await tx.get(account(db, target)) : null;
       if (previous.exists()) {
         tx.delete(doc(db, 'sparkInvites', previous.get('token')));
         tx.delete(recipient);
       }
+      requireThat(Number.isInteger(home.get('memberCount')), 409, 'This household needs its membership count updated before removing a member.');
+      tx.update(house, { memberCount: increment(-1), membershipUid: leaving ? null : target });
       tx.delete(membership(house, target));
       tx.delete(index(house, target));
+      // Firestore keeps edit receipts below a deleted membership. Either party can later
+      // find that exact receipt collection when erasing their account or sole household.
+      if (!deletingAccount) {
+        tx.set(doc(account(db, target), 'departedHomes', house.id), { leftAt: serverTimestamp() });
+        tx.set(doc(house, 'departedMembers', target), { leftAt: serverTimestamp() });
+      }
       if (profile?.get('householdId') === house.id) tx.update(profile.ref, { householdId: null });
       return leaving ? { left: true } : { removed: true };
     }
@@ -137,6 +148,8 @@ async function mutateMember(db, house, user, body, leaving) {
 // Recover a removed household or choose another still-valid membership on sign-in.
 async function me(db, user) {
   const ref = account(db, user.uid);
+  if ((await getDocFromServer(doc(db, 'accountClosures', user.uid))).exists())
+    return { userId: user.uid, householdId: null, role: null, households: [], deleting: true };
   const [profile, links] = await Promise.all([getDocFromServer(ref), getDocsFromServer(collection(ref, 'households'))]);
   const households = rows(links), active = households.find((h) => h.id === profile.get('householdId')) || households[0];
   const householdId = active?.id || null;
@@ -158,9 +171,25 @@ async function settings(house) {
   };
 }
 
+async function importSchedule(db, house, user, rows) {
+  const records = validateScheduleRecords(rows, scheduleChunkSize);
+  const targets = records.map(row => doc(house, row.collection, row.id));
+  return runTransaction(db, async tx => {
+    const [home, closing] = await Promise.all([tx.get(house), tx.get(doc(db, 'accountClosures', user.uid))]);
+    requireThat(home.get('ownerUid') === user.uid && !closing.exists(), 403, 'Only the household owner can import a schedule.');
+    const saved = await Promise.all(targets.map(ref => tx.get(ref)));
+    return applyScheduleRecords(records, (_row, i) => saved[i].data(), (_row, i, value, patch) => {
+      if (patch) tx.update(targets[i], value);
+      else tx.set(targets[i], value);
+    });
+  });
+}
+
 export async function householdRequest(db, user, path, body = {}, method = 'POST') {
   if (method === 'POST' && path === 'households') return createHousehold(db, user, body);
   if (method === 'POST' && path === 'invites/accept') return accept(db, user, body.token);
+  if (method === 'POST' && path === 'delete-account')
+    return eraseAccountData(db, user, house => mutateMember(db, house, user, {}, true, true));
   if (method === 'POST' && path === 'deletion-request') {
     await setDoc(doc(db, 'deletionRequests', user.uid), { requestedAt: serverTimestamp() });
     return { requested: true };
@@ -171,6 +200,7 @@ export async function householdRequest(db, user, path, body = {}, method = 'POST
   const house = doc(db, 'households', id(decodeURIComponent(hid)));
   if (method === 'GET' && action === 'settings') return settings(house);
   if (method !== 'POST') return;
+  if (action === 'schedule-import') return importSchedule(db, house, user, body.records);
   if (action === 'invite') return invite(db, house, user, body);
   if (action === 'members' || action === 'leave') return mutateMember(db, house, user, body, action === 'leave');
   if (action === 'select') {

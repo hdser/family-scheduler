@@ -931,6 +931,58 @@ test('installed shell opens offline and Android shared text becomes a review dra
   await expect(sheet.getByLabel('Start time')).toHaveValue('09:00');
 });
 
+test('importing then exporting a board schedule and logos on a phone preserves the file across a reload', async ({ page, request }) => {
+  const pack = await (await request.get('/icons/fictional-clubs.json')).json();
+  const symbol = ['Handball', ['Fictional Blue'], pack.l[0][2]];
+  const board = {
+    format: 'family-team-sheet', version: 1,
+    family: { board: { title: 'Board household', timezone: 'Europe/Stockholm' }, kids: [], adults: [], clubs: [] },
+    records: { clubs: { fictionalblue: { name: 'Fictional Blue', sport: 'Handball' } },
+      events: { 'board-practice': { title: 'Afternoon training', club: 'fictionalblue', start: '2026-10-18T15:00' } } },
+    logos: { v: 2, l: [symbol] },
+  };
+  await page.goto('/');
+  const sheet = page.getByRole('dialog');
+  await page.getByRole('button', { name: 'Household settings' }).click();
+  const review = async data => {
+    await sheet.locator('[data-action=schedule-import]').click();
+    await sheet.getByLabel('Schedule or logo file').setInputFiles({
+      name: 'family.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
+    });
+    await sheet.getByRole('button', { name: 'Preview import' }).click();
+    await expect(sheet.getByRole('heading', { name: 'Review import' })).toBeVisible();
+  };
+  await review(board);
+  await expect(sheet).toContainText('1 event');
+  await expect(sheet).toContainText('1 club');
+  await sheet.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(sheet).toContainText('2 schedule items added');
+  await closeSheet(page);
+  await page.goto('/?event=board-practice');
+  await expect(sheet.getByRole('heading', { name: 'Afternoon training' })).toBeVisible();
+  await expect(sheet.locator('img.club-crest').first()).toHaveAttribute('src', symbol[2]);
+  await closeSheet(page);
+  await page.getByRole('button', { name: 'Household settings' }).click();
+  const [download] = await Promise.all([page.waitForEvent('download'), sheet.locator('[data-action=schedule-export]').click()]);
+  expect(download.suggestedFilename()).toMatch(/schedule-.*\.json$/);
+  const chunks = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk);
+  const exported = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  expect(exported.format).toBe('family-team-sheet');
+  expect(exported.logos.l.some(([, names, image]) => names.includes('Fictional Blue') && image === symbol[2])).toBe(true);
+  await review(exported);
+  // The demo's three original clubs previously resolved their images from its bundled catalog.
+  await expect(sheet).toContainText('3 existing clubs will receive their logos');
+  await sheet.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(sheet).toContainText('0 schedule items added');
+  await expect(sheet).toContainText('3 existing clubs received logos');
+  await closeSheet(page);
+  await page.getByRole('button', { name: 'Household settings' }).click();
+  await review(exported);
+  await expect(sheet.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
+  await expect(sheet).toContainText('already exist');
+});
+
 test('browse, assign, upload and export a complete club symbol library on a phone', async ({
   page,
   request,

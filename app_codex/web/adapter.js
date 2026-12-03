@@ -2,6 +2,7 @@ import { runtime } from './firebase-config.js';
 import { clearLocal, localGet, localSet, localDelete, saveDraft, listDrafts } from './local.js';
 import { readDemo, updateDemo, demoJSON, demoKey, demoImport, applyDemoReview } from './demo.js';
 import { editBase, reviewedEdit } from './edits.js';
+import { applyScheduleRecords, importCounts, scheduleChunkSize, validateScheduleRecords } from '../shared/schedule-persistence.js';
 const collections = [
   'people',
   'events',
@@ -21,6 +22,8 @@ const state = {
   mode: runtime.firebase ? 'firebase' : 'demo',
   user: null,
   googleLinkEmail: null,
+  accountClosing: false,
+  deletingAccount: false,
   household: null,
   households: [],
   role: null,
@@ -100,6 +103,7 @@ function clearView() {
 async function setDemo() {
   clearView();
   state.mode = 'demo';
+  state.accountClosing = false;
   state.spark = false;
   const openedAt = epoch;
   const data = await readDemo();
@@ -160,7 +164,7 @@ function requireSavedEdits(before) {
   if (state.pending.length) throw Error('Sync pending edits before ' + before + '.');
 }
 async function attach(hid) {
-  if (!state.user) return;
+  if (!state.user || state.accountClosing || state.deletingAccount) return;
   const target = state.user.uid + ':' + hid;
   if (scope === target) return;
   if (scope) {
@@ -198,7 +202,7 @@ async function attach(hid) {
       if (e.status !== 403 && active === epoch) errorNotice(e);
     });
   const fail = (err) => {
-    if (epoch !== active) return;
+    if (epoch !== active || state.accountClosing || state.deletingAccount) return;
     if (err.code === 'permission-denied') {
       localStorage.removeItem('ts-trust:' + scope);
       localStorage.removeItem('ts-active:' + state.user?.uid);
@@ -286,6 +290,7 @@ async function boot() {
       }
       clearView();
       state.user = user;
+      state.accountClosing = Boolean(runtime.spark && user && localStorage.getItem('ts-closing:' + user.uid));
       state.mode = 'firebase';
       state.spark = Boolean(runtime.spark);
       state.now = null;
@@ -298,28 +303,65 @@ async function boot() {
         notify();
         return;
       }
-      const key = 'ts-active:' + user.uid,
-        last = localStorage.getItem(key);
-      if (last) await attach(last);
+      const key = 'ts-active:' + user.uid, last = localStorage.getItem(key);
+      // A returning trusted phone can open its local copy offline. Online, wait
+      // for Firestore to confirm this account still has an active household.
+      if (last && (!runtime.spark || !state.online)) await attach(last);
       if (state.user?.uid !== user.uid) return;
-      stopUser = cloud.watchDoc(
-        ['users', user.uid],
-        (profile) => {
-          if (state.user?.uid !== user.uid || state.mode !== 'firebase') return;
-          if (profile?.householdId) {
-            void attach(profile.householdId).catch(errorNotice);
-          } else {
-            localStorage.removeItem(key);
-            if (scope) {
-              void clearLocal();
-              clearView();
-            }
-            state.loading = false;
-            notify();
+      let profile, checkedClosure = !runtime.spark || !state.online;
+      let completedClosure = false, verificationTimer;
+      const reportUserError = error => {
+        if (state.user?.uid === user.uid && !state.accountClosing && !state.deletingAccount) errorNotice(error);
+      };
+      const checkAuthRemoval = () => {
+        if (completedClosure && state.online && !state.deletingAccount && state.user?.uid === user.uid)
+          void cloud.checkDeletedUser(user.uid).catch(reportUserError);
+      };
+      const applyProfile = () => {
+        if (!checkedClosure || state.user?.uid !== user.uid || state.mode !== 'firebase' || state.deletingAccount) return;
+        if (state.accountClosing || profile === null || (profile && !profile.householdId)) {
+          localStorage.removeItem(key);
+          if (scope) {
+            localStorage.removeItem('ts-trust:' + scope);
+            void clearLocal().catch(errorNotice);
+            clearView();
           }
-        },
-        errorNotice,
-      );
+          state.loading = false;
+          notify();
+        } else if (profile?.householdId) {
+          void attach(profile.householdId).catch(errorNotice);
+        }
+      };
+      const stopProfile = cloud.watchDoc(['users', user.uid], (doc) => {
+        if (state.user?.uid !== user.uid || state.mode !== 'firebase') return;
+        if (!runtime.spark) state.accountClosing = Boolean(doc?.deleting);
+        profile = doc;
+        applyProfile();
+      }, reportUserError);
+      const stopClosure = runtime.spark && cloud.watchDoc(['accountClosures', user.uid], (doc) => {
+        if (state.user?.uid !== user.uid || state.mode !== 'firebase') return;
+        state.accountClosing = Boolean(doc);
+        const closingKey = 'ts-closing:' + user.uid;
+        if (doc) localStorage.setItem(closingKey, 'yes');
+        else localStorage.removeItem(closingKey);
+        checkedClosure = true;
+        applyProfile();
+        if (doc?.phase === 'complete' && !completedClosure) {
+          completedClosure = true;
+          checkAuthRemoval();
+          // Another phone may have finished the Firestore step just before its Auth deletion.
+          verificationTimer = setTimeout(checkAuthRemoval, 2500);
+        }
+      }, reportUserError);
+      window.addEventListener('focus', checkAuthRemoval);
+      window.addEventListener('online', checkAuthRemoval);
+      stopUser = () => {
+        stopProfile();
+        if (stopClosure) stopClosure();
+        clearTimeout(verificationTimer);
+        window.removeEventListener('focus', checkAuthRemoval);
+        window.removeEventListener('online', checkAuthRemoval);
+      };
     } catch (e) {
       errorNotice(e);
     }
@@ -503,20 +545,39 @@ async function action(name, p = {}) {
     if (data.householdId) await attach(data.householdId);
     return data;
   }
-  if (name === 'requestDeletion' && state.spark) return cloud.request('deletion-request', {});
   if (name === 'deleteAccount') {
-    requireSavedEdits('deleting your account');
-    const result = await cloud.request('delete-account', p);
-    if (scope) {
-      localStorage.removeItem('ts-push:' + scope);
-      localStorage.removeItem('ts-trust:' + scope);
+    if (state.user?.uid !== p.uid) throw Error('Open account settings for the current account.');
+    const uid = p.uid;
+    state.deletingAccount = true;
+    notify();
+    try {
+      await cloud.deleteAccount(uid);
+      for (const key of Object.keys(localStorage)) {
+        if (key === 'ts-active:' + uid || key === 'ts-closing:' + uid ||
+          ['ts-trust:', 'ts-push:', 'ts-widget:'].some(prefix => key.startsWith(prefix + uid + ':')))
+          localStorage.removeItem(key);
+      }
+      if (state.user && state.user.uid !== uid) return;
+      stopUser?.();
+      clearView();
+      state.user = null;
+      state.error = null;
+      state.googleLinkEmail = null;
+      state.accountClosing = false;
+      state.loading = false;
+      await clearLocal();
+    } finally {
+      state.deletingAccount = false;
+      if (state.user?.uid === uid && state.accountClosing) {
+        localStorage.removeItem('ts-active:' + uid);
+        if (scope) localStorage.removeItem('ts-trust:' + scope);
+        clearView();
+        await clearLocal().catch(errorNotice);
+        state.loading = false;
+      }
+      notify();
     }
-    if (state.user) localStorage.removeItem('ts-active:' + state.user.uid);
-    stopUser?.();
-    clearView();
-    await clearLocal();
-    await cloud.logout();
-    return result;
+    return;
   }
   if (!state.household) throw Error('Create or join a household first.');
   if (name === 'leaveHousehold') requireSavedEdits('leaving this household');
@@ -595,6 +656,8 @@ export const store = {
     return () => listeners.delete(fn);
   },
   demo: setDemo,
+  deletionNeedsVerification: (uid) => cloud.deletionNeedsVerification(uid),
+  verifyDeletion: (uid, method, password) => cloud.verifyDeletion(uid, method, password),
   async signIn(...args) {
     if (!cloud) throw Error('Configure Firebase for shared household accounts.');
     if (state.error) { state.error = null; notify(); }
@@ -640,6 +703,33 @@ export const store = {
     return result;
   },
   action,
+  async importSchedule(input) {
+    if (!state.household || state.role !== 'owner' || state.accountClosing || state.deletingAccount)
+      throw Error('Only the household owner can import a schedule.');
+    // Commit identities before any other chunks that may refer to them.
+    const identityFirst = row => ['people', 'clubs'].includes(row.collection) ? 0 : 1;
+    const records = validateScheduleRecords(input).sort((a, b) => identityFirst(a) - identityFirst(b));
+    if (state.mode === 'demo') return mutateDemo(data => {
+      const byId = Object.fromEntries([...new Set(records.map(row => row.collection))].map(name =>
+        [name, new Map(data[name].map(item => [item.id, item]))]));
+      return applyScheduleRecords(records, row => byId[row.collection].get(row.id), (row, _i, value, patch) => {
+        if (patch) Object.assign(byId[row.collection].get(row.id), value);
+        else data[row.collection].push({ ...value, id: row.id });
+      });
+    });
+    requireSavedEdits('importing a schedule');
+    const openedAt = epoch, hid = state.household.id, result = importCounts();
+    for (let i = 0; i < records.length; i += scheduleChunkSize) {
+      if (epoch !== openedAt || state.household?.id !== hid || state.role !== 'owner' ||
+          state.accountClosing || state.deletingAccount)
+        throw Error('Household access changed. Open the import again.');
+      if (!state.online) throw Error('Connect and reopen the same import to finish saving it.');
+      const part = await cloud.request('households/' + encode(hid) + '/schedule-import',
+        { records: records.slice(i, i + scheduleChunkSize) });
+      for (const key of Object.keys(result)) result[key] += part[key];
+    }
+    return result;
+  },
   patch: (c, id, fields, base) => queue(c, id, fields, false, base),
   async add(collection, fields, photos, shareId) {
     const id = idOf();

@@ -28,6 +28,7 @@ import {
   empty,
   rowButton,
   canEdit,
+  isOwner,
 } from './ui.js';
 
 export const todayOf = (s) => dayKey(s.now || new Date(), s.household?.timezone || 'Europe/Stockholm');
@@ -322,6 +323,9 @@ function today(s, u) {
     filters(s, u) +
     '<div class="dashboard"><div class="main-col">' +
     (next || !dayRows.length ? hero(s, next, t, u.person) : '') +
+    (s.mode === 'firebase' && isOwner(s) && s.members?.length === 1
+      ? rowButton('Invite an adult', 'Send someone a link to this household.', 'invite-adult', '', 'mail')
+      : '') +
     (!dayRows.length && next
       ? '<section class="schedule-list">' +
         sectionHead('Today’s schedule') +
@@ -669,7 +673,11 @@ export function onboarding(s, link) {
       btn('Continue with email', 'auth') +
       (link?.invite ? '' : btn('Explore the demo', 'demo', { cls: 'button' })) +
       '</div>';
-  } else if (link?.invite)
+  } else if (s.accountClosing)
+    card = '<h1>Finish deleting your account.</h1><p>Deletion started for ' + H(s.user.email) +
+      ' and was interrupted.</p>' + btn('Finish account deletion', 'delete-account', { cls: 'button danger' }) +
+      btn('Sign out', 'signout', { cls: 'text-button' });
+  else if (link?.invite)
     card =
       '<h1>Join a household.</h1><p>Accept this invitation to see your shared family schedule.</p>' +
       invitationControls(s, link.invite);

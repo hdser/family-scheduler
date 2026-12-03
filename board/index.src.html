@@ -1323,7 +1323,7 @@ function vOverview(){
       (items.length?'<div class="ulist">'+items.map(function(it){return upRow(it,now)}).join("")+'</div>':'<p class="empty" style="padding:2px 4px">Nothing else today.</p>');
   }
   main+='<div class="seg urange" role="group" aria-label="How far ahead">'+[[7,"7 days"],[14,"14 days"],[31,"Month"]].map(function(o){return '<button data-act="range" data-n="'+o[0]+'" aria-pressed="'+(UI.feedDays===o[0])+'">'+o[1]+'</button>'}).join("")+'</div>';
-  return h+'<div class="split up"><div class="primary">'+main+'</div><aside class="side">'+sideWork()+sideClashes()+'</aside></div>';
+  return h+'<div class="split up"><div class="primary">'+main+boardExportControl()+'</div><aside class="side">'+sideWork()+sideClashes()+'</aside></div>';
 }
 function todoSort(a,b){
   var pa=a.priority==="high"?0:1,pb=b.priority==="high"?0:1;if(pa!==pb)return pa-pb;
@@ -2321,6 +2321,58 @@ function fillSaveAll(){
   },function(e){renderFillList();writeFail(e)});
 }
 
+/* ---------- portable board snapshot ---------- */
+var boardCollections=["events","routine","todos","timetable","breaks","clubs","meta"];
+var boardSnapshots=Object.create(null);
+function captureBoardRows(name,snapshot){
+  var rows=Object.create(null);
+  snapshot.docs.forEach(function(doc){
+    if(!doc.exists)return;
+    if(name!=="meta"){rows[doc.id]=doc.data();return}
+    if(doc.id!=="gcal")return;
+    var gcal=doc.data(),exclusions={};
+    ["dismissed","workDismissed"].forEach(function(k){if(Array.isArray(gcal[k]))exclusions[k]=gcal[k]});
+    if(Object.keys(exclusions).length)rows.gcal=exclusions;
+  });
+  return rows;
+}
+function readyToExport(rows){return boardCollections.every(function(k){return Object.hasOwn(rows,k)})}
+function buildBoardExport(rows,family,logos){
+  if(!readyToExport(rows))throw Error("Waiting for all schedules to load.");
+  return {format:"family-team-sheet",version:1,family:family,records:rows,logos:{v:2,l:(logos&&logos.l)||[]}};
+}
+/* ---------- board export controls ---------- */
+function boardExportControl(){
+  var ready=readyToExport(boardSnapshots),logos=window.__LOGOS&&window.__LOGOS.l;
+  var hint=!ready?"Waiting for all schedules to load.":logos&&logos.length?
+    "Includes schedules, family profiles and "+logos.length+" club "+(logos.length===1?"logo.":"logos."):
+    "Includes schedules and family profiles. This board has no club logo images.";
+  return '<div><button class="btn" data-act="board-export"'+(ready?'':' disabled')+'>'+ICON.dl+'Export for Family Team Sheet</button><p class="note">'+esc(hint)+'</p></div>';
+}
+function offerBoardDownload(blob,filename){
+  var url=URL.createObjectURL(blob);
+  showDrawer("Save your board export",'<p>Save the JSON file, then open it in Family Team Sheet.</p><a class="btn primary" download="'+esc(filename)+'" href="'+esc(url)+'">'+ICON.dl+'Download JSON</a><button class="btn" data-act="copy-board-export">Copy JSON</button><label id="board-export-manual" hidden>Copy the JSON into a file ending in .json<textarea readonly></textarea></label>');
+  // Keep the link usable until this drawer is closed.
+  var link=drawerRoot.querySelector("a[download]");
+  var observer=new MutationObserver(function(){if(!link.isConnected){observer.disconnect();URL.revokeObjectURL(url)}});
+  observer.observe(drawerRoot,{childList:true});
+  drawerRoot.querySelector('[data-act="copy-board-export"]').onclick=async function(){
+    var json=await blob.text();
+    try{await navigator.clipboard.writeText(json);toast("Export copied")}
+    catch(e){var label=document.getElementById("board-export-manual");if(label){label.hidden=false;var field=label.querySelector("textarea");field.value=json;field.focus();field.select()}}
+  };
+}
+async function saveBoardExport(){
+  if(S.dbState!=="ok"||!readyToExport(boardSnapshots)){toast("Waiting for all schedules to load.");return}
+  var data=buildBoardExport(boardSnapshots,{{js.export_family}},window.__LOGOS);
+  var filename="family-team-sheet-"+ymd(new Date())+".json";
+  var blob=new Blob([JSON.stringify(data)],{type:"application/json"});
+  if(S.downloads&&typeof S.downloads.save==="function"){
+    try{await S.downloads.save({filename:filename,data:blob});toast("Board export ready");return}
+    catch(error){if(error&&error.code==="declined")return}
+  }
+  offerBoardDownload(blob,filename);
+}
 /* ---------- calendar export ---------- */
 function icsDate(d,timed){return d.getFullYear()+String(d.getMonth()+1).padStart(2,"0")+String(d.getDate()).padStart(2,"0")+(timed?"T"+String(d.getHours()).padStart(2,"0")+String(d.getMinutes()).padStart(2,"0")+"00":"")}
 function icsEsc(s){return String(s||"").replace(/\\/g,"\\\\").replace(/;/g,"\\;").replace(/,/g,"\\,").replace(/\n/g,"\\n")}
@@ -2401,6 +2453,7 @@ document.addEventListener("click",function(ev){
   else if(a==="cal-goday"){UI.selDay=parseLocal(t.dataset.d);UI.weekStart=monday(UI.selDay);UI.calView="day";render();try{window.scrollTo(0,0)}catch(e){}}
   else if(a==="w-today"){UI.weekStart=monday(now);render()}
   else if(a==="ics"){saveIcs(visibleEvents().filter(function(e){return e._e>now&&e.status!=="cancelled"&&e.status!=="tentative"&&e.attend!=="not"&&!e.cancelsRoutine&&!e.overrideRoutine}),"kids-sports.ics")}
+  else if(a==="board-export")saveBoardExport();
   else if(a==="ics-one"){var e=allEvents().find(function(x){return x.id===t.dataset.id});if(e)saveIcs([e],(calTitle(e).normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^A-Za-z0-9]+/g,"-").replace(/^-|-$/g,"")||"event")+".ics")}
   else if(a==="fixtures"){UI.club=t.dataset.club;UI.kind="match";UI.tent="all";setView("agenda")}
   else if(a==="cancel-ask"){UI.cancelAsk=t.dataset.id;openEvent(t.dataset.id,true);var ri=document.getElementById("cx-reason");if(ri)ri.focus()}
@@ -2471,13 +2524,19 @@ renderNav();
 function subscribe(db){
   var docsToArr=function(snap){return snap.docs.filter(function(d){return d.exists}).map(function(d){return Object.assign({id:d.id},d.data())})};
   var onErr=function(e){if(e&&e.code==="revoked"){S.dbState="none";render()}};
-  db.collection("events").onSnapshot(function(s){S.events=docsToArr(s);S.loaded.events=1;render()},onErr);
-  db.collection("todos").onSnapshot(function(s){S.todos=docsToArr(s);S.loaded.todos=1;render()},onErr);
-  db.collection("routine").onSnapshot(function(s){S.routine=docsToArr(s).map(function(r){r.day=+r.day;return r});S.loaded.routine=1;render()},onErr);
-  db.collection("clubs").onSnapshot(function(s){S.clubs=docsToArr(s).sort(function(a,b){return (a.order||9)-(b.order||9)});S.loaded.clubs=1;render()},onErr);
-  db.collection("timetable").onSnapshot(function(s){S.timetable=docsToArr(s).map(function(r){if(r.day!=null)r.day=+r.day;return r});render()},onErr);
-  db.collection("breaks").onSnapshot(function(s){S.breaks=docsToArr(s);render()},onErr);
-  db.collection("meta").onSnapshot(function(s){var m=docsToArr(s);S.sync=m.find(function(x){return x.id==="sync"})||null;S.loaded.meta=1;render()},onErr);
+  function watch(name,update){
+    db.collection(name).onSnapshot(function(snapshot){
+      boardSnapshots[name]=captureBoardRows(name,snapshot);
+      update(snapshot);
+    },function(error){delete boardSnapshots[name];onErr(error);render()});
+  }
+  watch("events",function(s){S.events=docsToArr(s);S.loaded.events=1;render()});
+  watch("todos",function(s){S.todos=docsToArr(s);S.loaded.todos=1;render()});
+  watch("routine",function(s){S.routine=docsToArr(s).map(function(r){r.day=+r.day;return r});S.loaded.routine=1;render()});
+  watch("clubs",function(s){S.clubs=docsToArr(s).sort(function(a,b){return (a.order||9)-(b.order||9)});S.loaded.clubs=1;render()});
+  watch("timetable",function(s){S.timetable=docsToArr(s).map(function(r){if(r.day!=null)r.day=+r.day;return r});render()});
+  watch("breaks",function(s){S.breaks=docsToArr(s);render()});
+  watch("meta",function(s){var m=docsToArr(s);S.sync=m.find(function(x){return x.id==="sync"})||null;S.loaded.meta=1;render()});
 }
 var cl=window.claude;
 if(!cl||!cl.use){S.dbState="none";render()}

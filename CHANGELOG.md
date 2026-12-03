@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-03
+- Up next offers **Export for Family Team Sheet**. One JSON file carries the family's schedule,
+  profiles, clubs and available logos to the phone app. The download becomes available after all board collections load.
+
 ## 2026-10-29
 - "Fill in from a message" finds every event in a message (up to 6) and lists them; save them one by one in the form or with "Save all".
 - Each found event is matched against the board (same kid, within 3 days, same club / type / words in the title or place). A good match is pre-selected under "Save to: Update …", so a corrected time, date or place updates the existing event instead of adding a copy. Going / Not going and attached files are kept.

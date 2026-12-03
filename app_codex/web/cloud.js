@@ -2,6 +2,10 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  EmailAuthProvider,
+  deleteUser,
+  reauthenticateWithCredential,
+  reauthenticateWithPopup,
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
@@ -92,6 +96,60 @@ export const refreshUser = async () => {
 };
 export const verifyEmail = () => sendEmailVerification(auth.currentUser);
 export const logout = () => signOut(auth);
+export async function checkDeletedUser(uid) {
+  const user = auth.currentUser;
+  if (user?.uid !== uid) return;
+  try {
+    await user.reload();
+  } catch (error) {
+    if (!['auth/user-not-found', 'auth/user-token-expired', 'auth/invalid-user-token'].includes(error.code))
+      throw error;
+    if (auth.currentUser?.uid === uid) await signOut(auth);
+  }
+}
+function deletionUser(uid) {
+  const user = auth.currentUser;
+  if (!user || user.uid !== uid) throw Error('Your signed-in account changed. Open account settings again.');
+  return user;
+}
+export async function deletionNeedsVerification(uid) {
+  const token = await deletionUser(uid).getIdTokenResult();
+  return Date.now() >= Date.parse(token.authTime) + 5 * 60_000;
+}
+export async function verifyDeletion(uid, method, password) {
+  const user = deletionUser(uid);
+  try {
+    if (method === 'password') {
+      await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+    } else {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ login_hint: user.email || '' });
+      await reauthenticateWithPopup(user, provider);
+    }
+    await deletionUser(uid).getIdToken(true);
+  } catch (error) {
+    if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(error.code)) return false;
+    if (error.code === 'auth/user-mismatch') throw Error('Choose the Google account shown here.');
+    if (['auth/invalid-credential', 'auth/wrong-password'].includes(error.code))
+      throw Error('Check your Team Sheet password and try again.');
+    throw error;
+  }
+  return true;
+}
+export async function deleteAccount(uid) {
+  if (await deletionNeedsVerification(uid)) throw Object.assign(Error('Confirm your identity to delete this account.'),
+    { code: 'auth/requires-recent-login' });
+  if (runtime.spark) {
+    const { householdRequest } = await import('./spark-households.js');
+    await householdRequest(db, deletionUser(uid), 'delete-account', {});
+    await deleteUser(deletionUser(uid));
+  } else {
+    deletionUser(uid);
+    await request('delete-account', {});
+    if (auth.currentUser?.uid === uid) await signOut(auth);
+  }
+}
+
 export function watchDoc(path, callback, error) {
   return onSnapshot(
     doc(db, ...path),
