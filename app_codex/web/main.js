@@ -511,7 +511,11 @@ async function handle(t) {
   }
   if (a === 'signin') {
     signingInWithGoogle = true;
-    try { await store.signIn(); }
+    try {
+      const emailSheet = stack.at(-1);
+      const result = await store.signIn();
+      if (emailSheet?.name === 'auth' && stack.at(-1) === emailSheet && (result?.user || result?.linkEmail)) close();
+    }
     finally { signingInWithGoogle = false; }
     return;
   }

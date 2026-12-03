@@ -141,6 +141,7 @@ export function otherZone(zone) {
     : '';
 }
 export const privacyLink = '<a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy notice</a>';
+export const googleSignInButton = '<button type="button" class="button google-signin" data-action="signin"><img src="/icons/google-signin.svg" width="20" height="20" alt="">Continue with Google</button>';
 export function atLocal(now, zone) {
   const f = new Intl.DateTimeFormat('sv-SE', {
     timeZone: zone,

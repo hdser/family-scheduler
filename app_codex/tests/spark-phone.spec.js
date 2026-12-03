@@ -70,7 +70,8 @@ test('Google on a phone returns to the invitation and reopens the exact event on
   await expect(google).toBeVisible();
   await expect(button(page, 'Continue with email')).toBeVisible();
 
-  await google.click();
+  await button(page, 'Continue with email').click();
+  await button(sheet, 'Continue with Google').click();
   await addGoogleIdentity(page, guest);
   await expect(page).toHaveURL(invite);
   await expect(page.locator('main')).toContainText(guest);
@@ -101,12 +102,14 @@ test('Google on desktop opens the household of an existing verified email user',
     await createHousehold(page, home);
     await page.locator('.household-name').click();
     await dialog(page).locator('[data-action=signout]').click();
-    const google = button(page, 'Continue with Google');
+    await button(page, 'Continue with email').click();
+    const google = button(dialog(page), 'Continue with Google');
     const [chooser] = await Promise.all([page.waitForEvent('popup'), google.click()]);
     const signin = page.waitForResponse(r => r.url().startsWith(authOrigin) && r.url().includes('accounts:signInWithIdp?'));
     await addGoogleIdentity(chooser, email);
     expect((await (await signin).json()).localId).toBe(localId);
     await expect(page.locator('.household-name')).toHaveText(home);
+    await expect(dialog(page)).not.toBeVisible();
     await page.reload();
     await expect(page.locator('.household-name')).toHaveText(home);
   } finally {
@@ -389,6 +392,23 @@ test('a second trusted phone clears the deleted family and signs out when it rec
   } finally {
     await second.close();
   }
+});
+
+test('a household-free adult can see their identity, switch sign-in and delete from setup', async ({ page, request }) => {
+  const email = 'setup-' + randomUUID() + '@example.com';
+  const signup = page.waitForResponse(r => r.url().startsWith(authOrigin) && r.url().includes('accounts:signUp?'));
+  await signUp(page, email);
+  const account = await (await signup).json();
+  await expect(page.locator('main')).toContainText('Signed in as ' + email);
+  await button(page, 'Sign out').click();
+  await expect(button(page, 'Continue with Google')).toBeVisible();
+  await button(page, 'Continue with email').click();
+  await submitAccount(page, email, 'signin');
+  await button(page, 'Account settings').click();
+  await button(dialog(page), 'Delete my account').click();
+  await expect(dialog(page)).toContainText(email);
+  await button(dialog(page), 'Delete account').click();
+  await expectAccountGone(page, request, account.idToken);
 });
 
 test('a signed-out adult with an old request can delete their household-free account from the public page', async ({ page, request }) => {
