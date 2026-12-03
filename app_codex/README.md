@@ -4,7 +4,9 @@ A private shared household agenda with an Android home-screen widget. The same i
 
 ## Try the app
 
-On Android 8 or later, download the APK, tap **Install** or **Update**, then open **Family Team Sheet Demo**. The demo opens offline with the fictional Autumn Cup schedule and saves edits on that phone. Android may ask you to allow the browser or file manager to install the APK. To build the demo locally, run `npm run android:demo` and look in `build/artifacts/`. [Download the Android phone demo](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.7/family-team-sheet-demo.apk)
+**Shared households.** With the local Firebase emulators running, open the connected app, create an account and a household, then invite a second adult from **Settings → Family members**. The invitation shows the account currently signed in. Choose **Use a different account** if it was sent to another address. For an Android phone, the connected test APK reaches the same backend over USB. [Open the connected app](http://localhost:15000) · [Android USB setup](android/README.md#try-the-connected-apk-over-usb)
+
+**Offline demo.** On Android 8 or later, download the APK, tap **Install** or **Update**, then open **Family Team Sheet Demo**. The demo opens with the fictional Autumn Cup schedule and saves edits on that phone. Android may ask you to allow the browser or file manager to install the APK. To build the demo locally, run `npm run android:demo` and look in `build/artifacts/`. [Download the Android phone demo](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.7/family-team-sheet-demo.apk)
 
 - **Add to the calendar.** Tap **+** and choose **Describe an event**, **Enter details** or **Import an image**. For a description, write the event in your own words and tap **Fill in details**. Try “Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik.” Review the date, person, times, and place, then tap **Add event**. The description works offline. The demo clock starts on Saturday 17 October 2026, so tomorrow is Sunday 18 October. In the offline demo, select a photo and tap **Add event** to save it on that date. You can change the suggested name or add a time. Open the saved entry to see the image again. A connected household can extract entries from an image and review them before saving.
 - **Add a weekly series.** Try “Handball training for Alva every Monday starting next week until the end of February, 16:00–18:30, club Northside HF.” Review the weekday, people, times, club and final session, then tap **Save series**. On the demo clock this adds 19 Mondays from 19 October 2026 through 22 February 2027.
@@ -62,7 +64,7 @@ Install a Java 21 JDK for Firebase emulators. The Android Gradle project support
 npm run emulators
 ```
 
-Open [the connected app](http://127.0.0.1:15000) and [the emulator console](http://127.0.0.1:14000). The command stages Functions, installs their locked dependencies, builds the browser client with emulator settings, and uses the isolated project `demo-team-sheet`. Create two fictional accounts using two browser profiles. The Auth emulator logs the verification link for an email/password account. Each invited adult signs in with the address on their invitation.
+Open [the connected app](http://localhost:15000) and [the emulator console](http://127.0.0.1:14000). The command stages Functions, installs their locked dependencies, builds the browser client with emulator settings, and uses the isolated project `demo-team-sheet`. Use the same `http://localhost:15000` address on your computer and USB-connected phones. Create two fictional accounts using two browser profiles. The Auth emulator logs the verification link for an email/password account. Each invited adult opens the copied invitation and signs in with the address it was sent to.
 
 | Emulator | Local port |
 |---|---|
@@ -89,7 +91,7 @@ npm exec playwright install chromium
 npm run test:phone
 ```
 
-With the emulators running, use:
+Run `npm run test:connected` to start fresh local Firebase emulators, exercise the backend and signed-in phone journeys, and shut the emulators down. The test run uses fictional data and the default local settings. If the emulators are already running, use:
 
 ```sh
 npm run test:backend

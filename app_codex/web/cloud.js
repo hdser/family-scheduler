@@ -30,7 +30,9 @@ export async function login(email, password, create = false) {
     return result;
   }
   if (email) return signInWithEmailAndPassword(auth, email, password);
-  return signInWithPopup(auth, new GoogleAuthProvider());
+  const provider = new GoogleAuthProvider();
+  if (new URLSearchParams(location.search).has('invite')) provider.setCustomParameters({ prompt: 'select_account' });
+  return signInWithPopup(auth, provider);
 }
 export const refreshUser = async () => {
   await auth.currentUser.reload();

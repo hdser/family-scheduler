@@ -263,7 +263,8 @@ function applyQuery() {
     return;
   }
   if (p.has('invite')) {
-    open({ name: 'invite', id: p.get('invite') }, false, false);
+    if (s.household) open({ name: 'invite', id: p.get('invite') }, false, false);
+    else openedLink = ''; // Onboarding shows it inline until the signed-in household loads.
     return;
   }
   if (hid && hid !== s.household?.id) {
@@ -510,6 +511,16 @@ async function handle(t) {
   if (a === 'signout') {
     await store.signOut();
     close();
+    return;
+  }
+  if (a === 'switch-invite-account') {
+    const invitation = location.href;
+    await store.signOut();
+    dismiss();
+    historyModals.clear();
+    history.replaceState({ tsSession: sessionKey, depth: 0 }, '', invitation);
+    openedLink = '';
+    draw();
     return;
   }
   if (a === 'verify-email') {

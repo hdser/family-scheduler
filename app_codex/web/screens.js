@@ -659,12 +659,12 @@ export function onboarding(s, link) {
       '<div class="intro-buttons">' +
       btn('Sign in with Google', 'signin', { cls: 'button primary', glyph: 'arrow' }) +
       btn('Continue with email', 'auth', { cls: 'button' }) +
-      btn('Explore the demo', 'demo', { cls: 'button' }) +
+      (link?.invite ? '' : btn('Explore the demo', 'demo', { cls: 'button' })) +
       '</div>';
   } else if (link?.invite)
     card =
       '<h1>Join a household.</h1><p>Accept this invitation to see your shared family schedule.</p>' +
-      verificationControls(s, link.invite);
+      invitationControls(s, link.invite);
   else
     card =
       '<h1>Set up your household.</h1><form data-form="household"><label class="field">Household name<input name="name" required maxlength="70" placeholder="Family name"></label><label class="field">Children’s names<input name="children" placeholder="Names, separated by commas"></label><label class="field">Adults’ names<input name="adults" placeholder="Names, separated by commas"></label><label class="field">Time zone<input name="timezone" required value="' +
@@ -683,7 +683,14 @@ export function onboarding(s, link) {
   );
 }
 
-export function verificationControls(s, token = '') {
+export function invitationControls(s, token) {
+  const identity = s.user.email || s.user.displayName;
+  return (identity ? '<p>Signed in as <strong>' + H(identity) + '</strong>.</p>' : '') +
+    (verificationControls(s) || btn('Accept invitation', 'accept-invite', { id: token, cls: 'button primary' })) +
+    btn('Use a different account', 'switch-invite-account', { cls: 'text-button' });
+}
+
+export function verificationControls(s) {
   if (s.user?.emailVerified === false && s.mode === 'firebase')
     return (
       '<p>Verify ' +
@@ -693,5 +700,5 @@ export function verificationControls(s, token = '') {
       btn('I verified my email', 'refresh-user', { cls: 'button primary' }) +
       '</div>'
     );
-  return token ? btn('Accept invitation', 'accept-invite', { id: token, cls: 'button primary' }) : '';
+  return '';
 }

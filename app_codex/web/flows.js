@@ -44,7 +44,7 @@ import {
   empty,
   itemKey,
 } from './ui.js';
-import { todayOf, entries, changeLabel, verificationControls } from './screens.js';
+import { todayOf, entries, changeLabel, invitationControls, verificationControls } from './screens.js';
 import { calendarCategories, calendarCategory, normalizeCalendarPreferences, normalizeCalendarScopes } from './calendar.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription } from '../shared/event-description.js';
@@ -1609,7 +1609,7 @@ export function modalContent(s, u, m) {
     case 'invite':
       return [
         'Household invitation',
-        '<p>Accept this invitation using the account it was sent to.</p>' + verificationControls(s, m.id),
+        '<p>Accept this invitation using the account it was sent to.</p>' + invitationControls(s, m.id),
       ];
     case 'unavailable':
       return [

@@ -1,18 +1,25 @@
 import { spawn } from 'node:child_process';
 import { cp, access, writeFile } from 'node:fs/promises';
 import { buildApp } from './build.mjs';
+const args = process.argv.slice(2);
+const runTests = args.includes('--test');
+const emulatorDir = runTests ? 'build/emulator-test' : 'build/emulator';
 process.env.TS_EMULATORS = '1';
-await buildApp();
+await buildApp({ emulatorDir });
 for (const [file, defaults] of [
   ['.secret.local', 'INBOUND_HMAC_SECRET=local-demo-mail-only\nANTHROPIC_API_KEY=local-fixture-only\n'],
-  ['.env.local', 'FORWARD_DOMAIN=mail.example.invalid\nAPP_ORIGIN=http://127.0.0.1:15000\n'],
+  ['.env.local', 'FORWARD_DOMAIN=mail.example.invalid\n'],
 ]) {
+  if (runTests) {
+    await writeFile(emulatorDir + '/server/' + file, defaults);
+    continue;
+  }
   try {
     await access('functions/' + file);
-    await cp('functions/' + file, 'build/emulator/server/' + file);
+    await cp('functions/' + file, emulatorDir + '/server/' + file);
   } catch (e) {
     if (e.code !== 'ENOENT') throw e;
-    await writeFile('build/emulator/server/' + file, defaults);
+    await writeFile(emulatorDir + '/server/' + file, defaults);
   }
 }
 function run(cmd, args) {
@@ -25,16 +32,17 @@ function run(cmd, args) {
 await run('npm', [
   'ci',
   '--prefix',
-  'build/emulator/server',
+  emulatorDir + '/server',
   '--ignore-scripts',
   '--no-audit',
   '--no-fund',
 ]);
 await run('firebase', [
-  'emulators:start',
+  runTests ? 'emulators:exec' : 'emulators:start',
   '--config',
-  'build/emulator/firebase.json',
+  emulatorDir + '/firebase.json',
   '--project',
   'demo-team-sheet',
-  ...process.argv.slice(2),
+  ...args.filter((arg) => arg !== '--test'),
+  ...(runTests ? ['npm run test:backend && npm run test:household-phone'] : []),
 ]);

@@ -1,0 +1,65 @@
+import { expect } from '@playwright/test';
+
+const authOrigin = 'http://127.0.0.1:19099';
+const password = 'Phone-test-password-2026';
+export const dialog = (page) => page.getByRole('dialog');
+export const button = (page, name) => page.getByRole('button', { name, exact: true });
+
+export async function verifyEmail(email) {
+  // Consume the verification message emitted by the local Auth emulator.
+  const codesURL = authOrigin + '/emulator/v1/projects/demo-team-sheet/oobCodes';
+  let code;
+  await expect.poll(async () => {
+    const response = await fetch(codesURL);
+    expect(response.ok).toBeTruthy();
+    const messages = (await response.json()).oobCodes || [];
+    code = messages.find((m) => m.email === email && m.requestType === 'VERIFY_EMAIL')?.oobCode;
+    return Boolean(code);
+  }).toBe(true);
+  const verified = await fetch(authOrigin + '/identitytoolkit.googleapis.com/v1/accounts:update?key=demo', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ oobCode: code }),
+  });
+  expect(verified.ok, await verified.text()).toBeTruthy();
+}
+
+export async function submitAccount(page, email, mode) {
+  const sheet = dialog(page);
+  await sheet.getByLabel('Email', { exact: true }).fill(email);
+  await sheet.getByLabel('Password').fill(password);
+  await sheet.getByLabel('Account').selectOption(mode);
+  await button(sheet, 'Continue').click();
+}
+
+export async function newHousehold(page, name) {
+  const signup = page.locator('form[data-form="household"]');
+  await signup.getByLabel('Household name').fill(name);
+  await signup.locator('[name=children]').fill('Robin');
+  await signup.getByLabel('Time zone').fill('UTC');
+  const response = page.waitForResponse((r) => r.url().endsWith('/api/households') && r.request().method() === 'POST');
+  await button(signup, 'Create household').click();
+  const created = await response;
+  expect(created.ok(), await created.text()).toBeTruthy();
+  await expect(page.locator('.household-name')).toHaveText(name);
+  return (await created.json()).householdId;
+}
+
+export async function openSettings(page) {
+  if (await dialog(page).isVisible()) await button(dialog(page), 'Close').click();
+  await button(page, 'Household settings').click();
+  await expect(dialog(page).getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+}
+
+export async function inviteCaregiver(page, email) {
+  await openSettings(page);
+  const sheet = dialog(page);
+  await sheet.locator('[data-action=people]').click();
+  await sheet.getByRole('button', { name: /Invite an adult/ }).click();
+  const form = sheet.locator('form[data-form=invite]');
+  await form.getByLabel('Email address').fill(email);
+  await button(form, 'Create invitation').click();
+  const link = sheet.getByRole('textbox', { name: 'Link or address' });
+  await expect(link).toBeVisible();
+  const invitation = new URL(await link.inputValue());
+  expect(invitation.origin).toBe(new URL(page.url()).origin);
+  return invitation.href;
+}

@@ -1,0 +1,48 @@
+name: Connected Family Team Sheet
+
+on:
+  pull_request:
+    paths:
+      - 'app_codex/**'
+      - '.github/workflows/app_codex.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'app_codex/**'
+      - '.github/workflows/app_codex.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  connected:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: app_codex
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            app_codex/package-lock.json
+            app_codex/functions/package-lock.json
+            app_codex/email-worker/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+      - run: npm ci --prefix functions
+      - run: npm ci --prefix email-worker
+      - run: npx playwright install --with-deps chromium
+      - name: Simulate source inputs before building
+        run: |
+          npm test
+          npm run test:relay
+          npm run test:descriptions
+      - name: Test shared households on Firebase emulators
+        run: npm run test:connected
