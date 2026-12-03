@@ -11,7 +11,11 @@ internal fun eventTime(value: String, zone: ZoneId): ZonedDateTime? = runCatchin
 }
 
 internal fun isUpcoming(start: String, end: String, now: ZonedDateTime): Boolean {
-    if (start.length == 10) return runCatching { !LocalDate.parse(start).isBefore(now.toLocalDate()) }.getOrDefault(false)
+    if (start.length == 10) return runCatching {
+        val firstDay = LocalDate.parse(start)
+        val endExclusive = if (end.isBlank()) firstDay.plusDays(1) else LocalDate.parse(end)
+        now.toLocalDate().isBefore(endExclusive)
+    }.getOrDefault(false)
     return (eventTime(end, now.zone) ?: eventTime(start, now.zone))?.isAfter(now) == true
 }
 

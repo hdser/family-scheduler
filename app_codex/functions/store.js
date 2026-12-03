@@ -1,6 +1,7 @@
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
+import { possibleEvent } from '../shared/schedule.js';
 import {
   collections,
   id,
@@ -14,7 +15,7 @@ import {
   cleanFields,
   complete,
   mergePatch,
-  patchAttendance,
+  applyRecordEdit,
   Problem,
 } from './domain.js';
 
@@ -196,15 +197,11 @@ export async function record(h, user, collection, key, body, remove) {
         );
       else tx.delete(ref);
     } else {
-      const { patch: raw, comparisons } =
-        collection === 'events'
-          ? patchAttendance(current, body.fields, body.base)
-          : { patch: body.fields, comparisons: body.base };
-      const patch = cleanFields(collection, raw);
-      const merged = mergePatch(current, patch, comparisons);
+      const merged = applyRecordEdit(collection, current, body.fields, body.base);
       complete(collection, merged);
       tx.set(ref, {
         ...merged,
+        ...(collection === 'events' && possibleEvent(current) ? { wasPossible: true } : {}),
         ...(!snap.exists ? { source: 'manual' } : {}),
         updatedAt: nowISO(),
         revision: (current.revision || 0) + 1,

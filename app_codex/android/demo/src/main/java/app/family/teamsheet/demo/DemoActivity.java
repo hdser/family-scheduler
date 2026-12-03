@@ -4,9 +4,12 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.net.Uri;
 import android.graphics.Bitmap;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.WindowInsets;
 import android.webkit.ServiceWorkerClient;
 import android.webkit.ServiceWorkerController;
 import android.webkit.ValueCallback;
@@ -16,6 +19,7 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -105,12 +109,21 @@ public final class DemoActivity extends Activity {
                 return true;
             }
         });
-        board.setOnApplyWindowInsetsListener((view, insets) -> {
-            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets;
-        });
-        setContentView(board);
+        // Inset the viewport itself so fixed headers, dialogs and bottom navigation stay reachable.
+        FrameLayout viewport = new FrameLayout(this);
+        viewport.setBackgroundColor(getColor(R.color.paper));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            viewport.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets edges = insets.getInsets(WindowInsets.Type.systemBars() |
+                    WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                view.setPadding(edges.left, edges.top, edges.right, edges.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        } else {
+            viewport.setFitsSystemWindows(true);
+        }
+        viewport.addView(board);
+        setContentView(viewport);
         if (state == null || board.restoreState(state) == null) board.loadUrl(BundledSite.ORIGIN + "/");
     }
 

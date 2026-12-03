@@ -1,4 +1,5 @@
 import { isClubImage } from '../shared/club-symbols.js';
+import { firstWeeklyDate } from '../shared/schedule.js';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export class Problem extends Error {
@@ -67,9 +68,9 @@ const fieldLists = {
   people: 'name kind color colour initial',
   events:
     'title short personIds kid club kind start end meet place notes optional status team series games rsvpBy rsvpUrl infoUrl infoLabel attend attendBy attendAt hidden hiddenAt cancelReason statusByHand cancelsRoutine overrideRoutine',
-  routine: 'kid personIds club label day start end place note yieldsTo from to',
+  routine: 'kid personIds club kind label day start end place note yieldsTo from to',
   todos: 'title kid personIds club priority due dueLabel detail url linkLabel eventId done doneAt',
-  timetable: 'person personId personIds kind label day date start end place note from to',
+  timetable: 'person personId personIds club kind label day date start end place note from to',
   clubs: 'name short sport team kids personIds system contact web fees notes order symbol logoName',
   breaks: 'label from to who personIds note',
 };
@@ -169,15 +170,22 @@ export function complete(collection, value) {
       400,
       'Choose an adult or child profile.',
     );
-  if (['routine', 'timetable'].includes(collection))
+  if (['routine', 'timetable'].includes(collection)) {
     requireThat(
       (validDate(value.date) || Number.isInteger(value.day)) &&
         time(value.start) &&
         time(value.end) &&
-        value.end > value.start,
+        value.end !== value.start,
       400,
       'Provide a weekday or date, start and end.',
     );
+    if (!value.date && value.from && value.to)
+      requireThat(
+        validDate(value.from) && validDate(value.to) && firstWeeklyDate(value.from, value.day) <= value.to,
+        400,
+        'The date range must include the selected weekday.',
+      );
+  }
   if (collection === 'breaks')
     requireThat(
       validDate(value.from) && validDate(value.to) && value.to >= value.from,
@@ -268,6 +276,31 @@ export function patchAttendance(current, fields, base) {
   }
   patch.attendBy = answers;
   return { patch, comparisons };
+}
+
+export function applyRecordEdit(collection, current, fields, base) {
+  try {
+    const { patch, comparisons } = collection === 'events'
+      ? patchAttendance(current, fields, base)
+      : { patch: fields, comparisons: base };
+    return mergePatch(current, cleanFields(collection, patch), comparisons);
+  } catch (error) {
+    if (error instanceof Problem && error.status === 409) {
+      // Capture the values that this transaction compared, even if the client's listener is behind.
+      const saved = {};
+      const allowed = fieldLists[collection].split(' ');
+      for (const key of Object.keys(fields)) {
+        if (allowed.includes(key)) saved[key] = current[key] ?? null;
+        else if (collection === 'events' && key.startsWith('attendBy.')) {
+          const person = id(key.slice('attendBy.'.length));
+          saved.attendBy ??= {};
+          saved.attendBy[person] = current.attendBy?.[person] ?? null;
+        }
+      }
+      error.current = saved;
+    }
+    throw error;
+  }
 }
 
 export function quietAt(wall, start, end) {

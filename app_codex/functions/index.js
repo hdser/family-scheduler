@@ -135,7 +135,10 @@ export async function handle(req, res) {
       console.error('Family API operation failed', { name: error.name, code: error.code || 'internal' });
     return res
       .status(known ? error.status : 500)
-      .json({ error: known ? error.message : 'This operation could not be completed. Try again.' });
+      .json({
+        error: known ? error.message : 'This operation could not be completed. Try again.',
+        ...(known && error.status === 409 && error.current ? { current: error.current } : {}),
+      });
   }
 }
 export const api = onRequest(

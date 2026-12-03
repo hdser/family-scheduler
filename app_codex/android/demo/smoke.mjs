@@ -2,6 +2,7 @@ import { _android as android, expect } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { verifyWeeklyTraining } from '../../tests/weekly-journey.js';
 
 const pkg = 'app.family.teamsheet.demo';
 const apk = fileURLToPath(new URL('../../build/artifacts/family-team-sheet-demo.apk', import.meta.url));
@@ -103,8 +104,47 @@ try {
   await page.locator('.bottom-nav [data-id="calendar"]').click();
   await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Day', exact: true }).click();
-  const scope = (name) => page.locator('[data-action=calendar-scope][data-id="' + name + '"]');
-  await scope('all').click();
+  const settingsButton = page.getByRole('button', { name: 'Calendar settings', exact: true });
+  const settings = page.getByRole('dialog', { name: 'Calendar settings', exact: true });
+  await settingsButton.click();
+  const weekStart = settings.getByLabel('Week starts on', { exact: true });
+  const hours = settings.getByLabel('Timeline hours', { exact: true });
+  const possible = settings.getByLabel('Show possible events', { exact: true });
+  const cancelled = settings.getByLabel('Show cancelled or skipped events', { exact: true });
+  await expect(weekStart).toHaveValue('monday');
+  await expect(hours).toHaveValue('fit');
+  await expect(possible).toBeChecked();
+  await expect(cancelled).toBeChecked();
+  await weekStart.selectOption('sunday');
+  await hours.selectOption('full');
+  await possible.uncheck();
+  await cancelled.uncheck();
+  await settings.getByRole('button', { name: 'Calendar subscriptions', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Calendar subscriptions' })).toBeVisible();
+  await shell('input keyevent KEYCODE_BACK');
+  await expect(settings).toBeVisible();
+  await shell('input keyevent KEYCODE_BACK');
+  await expect(settings).toBeHidden();
+  await expect(page.locator('.time-planner .hour-tick')).toHaveCount(24);
+  await expect(page.locator('.week-strip button').first()).toHaveAttribute('data-id', '2026-10-11');
+  await page.reload();
+  await settingsButton.click();
+  await expect(weekStart).toHaveValue('sunday');
+  await expect(hours).toHaveValue('full');
+  await expect(possible).not.toBeChecked();
+  await expect(cancelled).not.toBeChecked();
+  await weekStart.selectOption('monday');
+  await hours.selectOption('fit');
+  await possible.check();
+  await cancelled.check();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  async function chooseCategories(...names) {
+    await settingsButton.click();
+    const categories = settings.getByRole('group', { name: 'Calendar categories' });
+    for (const name of names) await categories.getByRole('button', { name, exact: true }).click();
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
+  }
+  await chooseCategories('All');
   const day = page.locator('.time-planner[data-period=day]');
   const saturday = '[data-date="2026-10-17"]';
   const cup = day.locator('.planner-day-column' + saturday + ' .planner-block[data-id="ev-20261017-northside-cup"]');
@@ -113,6 +153,12 @@ try {
   const week = page.locator('.time-planner[data-period=week]');
   const imageDir = process.argv[2] ? dirname(resolve(process.argv[2])) : null;
   if (imageDir) {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await capture(page, join(imageDir, 'calendar.png'));
+    await settingsButton.click();
+    await expect(settings.getByRole('group', { name: 'Calendar categories' })).toBeVisible();
+    await capture(page, join(imageDir, 'calendar-settings.png'));
+    await settings.getByRole('button', { name: 'Close', exact: true }).click();
     await day.evaluate((grid) => grid.scrollIntoView({ block: 'start' }));
     await capture(page, join(imageDir, 'calendar-day-offline-apk.png'));
   }
@@ -127,12 +173,11 @@ try {
     await week.evaluate((grid) => window.scrollTo(0, grid.getBoundingClientRect().top + scrollY - 54));
     await capture(page, join(imageDir, 'calendar-week-offline-apk.png'));
   }
-  await scope('school').click();
+  await chooseCategories('School');
   await expect(week.locator('.planner-block.kind-school').first()).toBeAttached();
-  await scope('all').click();
-  await scope('work').click();
+  await chooseCategories('All', 'Work');
   await expect(week.locator('.planner-block.kind-work').first()).toBeAttached();
-  await scope('all').click();
+  await chooseCategories('All');
   await week.locator('[data-action=planner-day][data-id="2026-10-17"]').click();
   await expect(cup).toBeVisible();
   await page.locator('.bottom-nav [data-id="today"]').click();
@@ -147,13 +192,57 @@ try {
   await page.locator('.hero').getByRole('button', { name: 'Details', exact: true }).click();
   await expect(page.getByRole('button', { name: answer, exact: true }), 'Acknowledged attendance survives process restart').toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await page.getByRole('button', { name: 'Add to the schedule' }).click();
+  const sheet = page.getByRole('dialog');
+  const choices = page.getByRole('dialog', { name: 'Add to calendar', exact: true });
+  await expect(choices.locator('.sheet-body button')).toHaveCount(3);
+  await expect(choices.getByRole('textbox')).toHaveCount(0);
+  for (const name of ['Describe an event', 'Enter details', 'Import an image']) {
+    const option = choices.getByRole('button', { name, exact: true });
+    await expect(option).toBeInViewport();
+    expect((await option.boundingBox()).height).toBeGreaterThanOrEqual(48);
+  }
+  if (imageDir) {
+    await choices.getByRole('heading', { name: 'Add to calendar' }).hover();
+    await capture(page, join(imageDir, 'add-to-calendar.png'));
+  }
+  await choices.getByRole('button', { name: 'Enter details', exact: true }).click();
+  await expect(sheet.getByLabel('Event name')).toBeVisible();
+  await shell('input keyevent KEYCODE_BACK');
+  await expect(choices).toBeVisible();
+  await choices.getByRole('button', { name: 'Import an image', exact: true }).click();
+  await expect(sheet.getByLabel('Photos or screenshots')).toBeVisible();
+  await shell('input keyevent KEYCODE_BACK');
+  await expect(choices).toBeVisible();
+  await choices.getByRole('button', { name: 'Describe an event', exact: true }).click();
+  await sheet.getByLabel('What’s happening?').fill('Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik');
+  if (imageDir) {
+    await sheet.getByLabel('What’s happening?').blur();
+    await capture(page, join(imageDir, 'describe-event.png'));
+  }
+  await sheet.getByRole('button', { name: 'Fill in details' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Review event' })).toBeVisible();
+  await expect(sheet.getByLabel('Event name')).toHaveValue('Party');
+  await expect(sheet.getByLabel('Date', { exact: true })).toHaveValue('2026-10-18');
+  await expect(sheet.getByLabel('Start time')).toHaveValue('17:00');
+  await expect(sheet.getByLabel('End time', { exact: true })).toHaveValue('20:00');
+  await expect(sheet.getByLabel('Place', { exact: true })).toHaveValue('Lönnvik');
+  await expect(sheet.getByLabel('Alva', { exact: true })).toBeChecked();
+  if (imageDir) await capture(page, join(imageDir, 'review-event.png'));
+  await sheet.getByRole('button', { name: 'Add event' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Party', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(sheet.getByRole('heading', { name: 'Party', exact: true })).toBeVisible();
+  await expect(sheet).toContainText('Lönnvik');
+  await sheet.getByRole('button', { name: 'Close', exact: true }).click();
+  await verifyWeeklyTraining(page, imageDir && (() => capture(page, join(imageDir, 'review-series.png'))));
   if (priorNightMode) {
     await forceStop();
     await shell('cmd uimode night yes');
     page = await start();
     await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(14, 17, 23)');
   }
-  console.log('Offline launch, durable RSVP, Day/Week slots, calendar categories and system themes passed on ' + serial + '.');
+  console.log('Offline party and weekly training entry, February cutoff, durable RSVP, Day/Week slots, calendar categories and system themes passed on ' + serial + '.');
 } finally {
   if (priorNightMode) await shell('cmd uimode night ' + priorNightMode);
   if (airplane !== '1') await shell('cmd connectivity airplane-mode disable');

@@ -21,6 +21,7 @@ const paths = {
   chevron: '<path d="m9 5 7 7-7 7"/>',
   left: '<path d="m15 5-7 7 7 7"/>',
   steps: '<path d="M4 19V9h5m0 10V5h5m0 14V2h5v17"/>',
+  sliders: '<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>',
   settings:
     '<circle cx="12" cy="12" r="3"/><path d="m9 3 1-1h4l1 3 3 1 3 2v3l-2 2 1 3-2 3-3-1-2 3h-3l-2-3-3 1-2-3 1-3-2-2V8l3-2 3-1 1-2Z"/>',
   repeat: '<path d="M4 10V8a3 3 0 0 1 3-3h12l-3-3m4 12v2a3 3 0 0 1-3 3H5l3 3"/>',

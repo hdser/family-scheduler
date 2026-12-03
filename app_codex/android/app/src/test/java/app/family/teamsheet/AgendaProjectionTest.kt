@@ -14,6 +14,8 @@ class AgendaProjectionTest {
     @Test fun preservesSharedCalendarDayAcrossClockChange() {
         assertTrue(isUpcoming("2026-10-25", "", midday))
         assertFalse(isUpcoming("2026-10-24", "", midday))
+        assertTrue(isUpcoming("2026-10-23", "2026-10-26", midday))
+        assertFalse(isUpcoming("2026-10-23", "2026-10-25", midday))
         assertEquals("All day", practicalLabel("2026-10-25", "", zone))
         assertEquals(13, eventTime("2026-10-25T12:00Z", zone)?.hour)
     }

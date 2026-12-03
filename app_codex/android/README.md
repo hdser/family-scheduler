@@ -4,7 +4,9 @@ The Play package opens the scheduler’s HTTPS site in a Trusted Web Activity, h
 
 ## Open the offline demo on your phone
 
-On Android 8 or newer, tap the downloaded APK in **Downloads**, choose **Install** or **Update**, then open **Family Team Sheet Demo**. Today opens to Alva’s Autumn Cup. The **+** button above the bottom tabs adds to the schedule. In **Calendar**, tap **Work**, **Sports**, or both to choose which time slots to see. Family profiles, club symbols and attendance edits stay on the phone. [Download family-team-sheet-demo.apk](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.0/family-team-sheet-demo.apk)
+On Android 8 or newer, open the APK from **Downloads**, tap **Install** or **Update**, then open **Family Team Sheet Demo**. Today opens to Alva’s Autumn Cup. Family profiles, club symbols and attendance edits stay on this phone. [Download family-team-sheet-demo.apk](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.7/family-team-sheet-demo.apk)
+
+Tap **+** and choose **Describe an event**, **Enter details** or **Import an image**. For a description, tap **Fill in details**, review it, then tap **Add event** or **Save series**. In **Calendar settings** you can change the first weekday, timeline hours, categories and event visibility. Open **Calendar subscriptions → Export possible events** to pick dates for another calendar. To remove an event, open its details.
 
 The `demo` module bundles the fictional web interface inside the APK. Build it from `app_codex` with `npm run android:demo`. To test shared households or the home-screen widget, use the connected package below.
 

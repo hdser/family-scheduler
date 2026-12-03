@@ -129,6 +129,23 @@ export function clubField(s, selected) {
   if (selected && !choices.some(([id]) => id === selected)) choices.push([selected, selected]);
   return selectField('Club', 'club', options([['', 'No club'], ...choices], selected || ''));
 }
+export function describedClub(s, text, validating = false) {
+  const name = normalizeName(text);
+  if (!name) return '';
+  const matches = (s.clubs || []).filter(c =>
+    [c.name, c.short, c.id, c.logoName, c.logo_name].some(alias => alias && normalizeName(alias) === name));
+  if (validating && matches.length > 1)
+    throw Error('More than one club uses this name. Enter the full club name.');
+  return matches.length === 1 ? matches[0].id : text;
+}
+export function editableClubField(s, selected) {
+  const clubs = s.clubs || [];
+  return field('Club', 'clubName', {
+    value: clubs.find(c => c.id === selected)?.name || selected || '',
+    attrs: 'list="household-club-names" maxlength="160" autocomplete="off"',
+  }) + '<datalist id="household-club-names">' +
+    clubs.map(c => '<option value="' + H(c.name) + '"></option>').join('') + '</datalist>';
+}
 export function clubDirectory(s) {
   const clubs = [...(s.clubs || [])].sort(
     (a, b) => (a.order ?? 999) - (b.order ?? 999) || a.name.localeCompare(b.name),
@@ -172,7 +189,7 @@ export function clubDetail(s, c, details) {
       '</span></div>' +
       details +
       external('Club website', c.web) +
-      rowButton('Possible matches', 'Look up a league fixture for this club.', 'fixtures', c.id, 'calendar') +
+      rowButton('Possible events', 'View possible events for this club.', 'fixtures', c.id, 'calendar') +
       (canEdit(s) ? '<div class="actions">' + controls + '</div>' : ''),
   ];
 }

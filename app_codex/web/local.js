@@ -26,6 +26,31 @@ export function localGet(key) {
 export function localSet(key, value) {
   return operation('readwrite', (s) => s.put(value, key));
 }
+// Read the latest value and commit its replacement in the same transaction.
+// A shared draft, when supplied, is consumed only if that commit succeeds.
+export async function updateLocal(key, change, consumeKey = null) {
+  let outcome, failure;
+  try {
+    await operation('readwrite', (records) => {
+      const source = consumeKey ? records.getKey(consumeKey) : null;
+      const current = records.get(key);
+      current.onsuccess = () => {
+        try {
+          if (source && source.result === undefined) throw Error('This shared draft is no longer available.');
+          outcome = change(current.result);
+          records.put(outcome.data, key);
+          if (source) records.delete(consumeKey);
+        } catch (error) {
+          failure = error;
+          records.transaction.abort();
+        }
+      };
+    });
+  } catch (error) {
+    throw failure || error;
+  }
+  return outcome;
+}
 export function localDelete(key) {
   return operation('readwrite', (s) => s.delete(key));
 }
@@ -62,7 +87,7 @@ export async function listDrafts(scope) {
     };
   });
 }
-export async function saveDraft({ text = '', files = [], kind = 'event', personId = null }, scope = null) {
+export async function saveDraft({ text = '', files = [], kind = null, personId = null }, scope = null) {
   if (
     files.length > 4 ||
     files.some(

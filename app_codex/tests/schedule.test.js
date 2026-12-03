@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
-import { agenda, addDays, dayKey, instant, remindersFor, calendarFeed } from '../shared/schedule.js';
+import { agenda, addDays, dayKey, instant, remindersFor, calendarFeed, widgetAgenda } from '../shared/schedule.js';
 import { prepare, readDump } from '../tools/migrate/import.mjs';
 const dump = await readDump(new URL('./fixtures/autumn-cup.json', import.meta.url));
 const cfg = JSON.parse(await readFile(new URL('./fixtures/family.json', import.meta.url)));
@@ -11,6 +11,21 @@ const base = Object.fromEntries(
 const zone = 'Europe/Stockholm',
   date = '2026-10-17';
 const cupId = 'ev-20261017-northside-cup';
+test('a bounded weekly activity keeps the same local time, occurrence links and last Monday across winter', () => {
+  const routine = [{ id: 'winter-training', label: 'Handball training', kind: 'training', personIds: ['alva'],
+    club: 'Fjord HC', start: '16:00', end: '18:30', day: 1, from: '2026-10-19', to: '2027-02-28' }];
+  const rows = agenda({ routine }, '2026-10-12', '2027-03-08', 'alva');
+  assert.equal(rows.length, 19);
+  assert.equal(rows[0].start, '2026-10-19T16:00');
+  assert.equal(rows.at(-1).end, '2027-02-22T18:30');
+  assert.equal(new Set(rows.map(r => r.occurrenceId)).size, rows.length);
+  assert.deepEqual(rows.slice(0, 2).map(row => remindersFor(row, zone)[0].toISOString()),
+    ['2026-10-19T13:00:00.000Z', '2026-10-26T14:00:00.000Z']);
+  const file = calendarFeed(rows, { timezone: zone, origin: 'https://example.test', householdId: 'home' });
+  assert.equal(file.match(/BEGIN:VEVENT/g).length, 19);
+  assert.match(file, /DTSTART:20270222T150000Z/);
+  assert.doesNotMatch(file, /DTSTART:202703/);
+});
 test('the first event, feed and reminder agree after a coach corrects the meeting and then cancels', () => {
   const data = structuredClone(base),
     event = data.events.find((r) => r.id === cupId);
@@ -51,6 +66,22 @@ test('date switches and persistent preferences only suppress an actual overlap',
   assert.deepEqual(active('2026-10-27'), ['b']);
   data.routine[1].start = '16:00';
   assert.deepEqual(active('2026-10-20'), ['a', 'b']);
+});
+test('the morning widget includes an overnight shift under its original link until it ends', () => {
+  const data = {
+    timetable: [{ id: 'night', day: 5, kind: 'work', person: 'p', start: '22:00', end: '06:00' }],
+    events: [
+      { id: 'past', start: '2026-10-16' },
+      { id: 'school-break', start: '2026-10-16', end: '2026-10-17' },
+      { id: 'training', start: '2026-10-17T09:00', meet: '08:30', end: '2026-10-17T10:00' },
+    ],
+  };
+  const read = (time) => widgetAgenda(data, instant(date + 'T' + time, zone), zone);
+  const morning = read('05:59');
+  assert.equal(morning[0].id, 'training');
+  assert.deepEqual(new Set(morning.map((row) => row.occurrenceId)), new Set(['training', 'school-break', 's:night:2026-10-16']));
+  assert.deepEqual(read('06:00').map((row) => row.id), ['training', 'school-break']);
+  assert.deepEqual(read('10:00').map((row) => row.id), ['school-break']);
 });
 test('school breaks omit weekly lessons while keeping a dated exception', () => {
   const data = structuredClone(base);

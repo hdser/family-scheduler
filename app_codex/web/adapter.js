@@ -1,6 +1,7 @@
 import { runtime } from './firebase-config.js';
 import { clearLocal, localGet, localSet, localDelete, saveDraft, listDrafts } from './local.js';
-import { readDemo, saveDemo, demoKey, demoImport, applyDemoReview } from './demo.js';
+import { readDemo, updateDemo, demoJSON, demoKey, demoImport, applyDemoReview } from './demo.js';
+import { editBase, reviewedEdit } from './edits.js';
 const collections = [
   'people',
   'events',
@@ -39,7 +40,6 @@ const notify = () => {
   for (const callback of listeners) callback(state);
 };
 const idOf = () => crypto.randomUUID();
-const field = (obj, path) => path.split('.').reduce((v, k) => v?.[k], obj) ?? null;
 function patchFields(row, fields) {
   const out = structuredClone(row || {});
   for (const [path, v] of Object.entries(fields)) {
@@ -113,20 +113,15 @@ async function setDemo() {
   await localSet('activeScope', scope);
   project();
 }
-async function mutateDemo(run) {
+async function mutateDemo(run, shareId) {
   const openedAt = epoch;
-  async function change() {
-    const data = await readDemo();
-    const result = await run(data);
-    await saveDemo(data);
-    if (openedAt !== epoch) return result;
-    remote = data;
-    state.household = data.household;
-    state.settings = data.settings;
-    project();
-    return result;
-  }
-  return navigator.locks ? navigator.locks.request('ts-demo-write', change) : change();
+  const { data, result } = await updateDemo(run, shareId);
+  if (openedAt !== epoch) return result;
+  remote = data;
+  state.household = data.household;
+  state.settings = data.settings;
+  project();
+  return result;
 }
 function errorNotice(e) {
   state.error = e.message || String(e);
@@ -155,18 +150,23 @@ async function unlinkInstallation() {
   localStorage.removeItem('ts-push:' + scope);
   localStorage.removeItem('ts-widget:' + scope);
 }
+function requireSavedEdits(before) {
+  if (state.conflicts.length)
+    throw Error('Review conflicting changes in Settings and choose which edit to keep before ' + before + '.');
+  if (state.pending.length) throw Error('Sync pending edits before ' + before + '.');
+}
 async function attach(hid) {
   if (!state.user) return;
   const target = state.user.uid + ':' + hid;
   if (scope === target) return;
-  if (scope && state.mode === 'firebase' && state.pending.length)
-    throw Error('Sync pending edits before switching households.');
   if (scope) {
+    requireSavedEdits('switching households');
     await unlinkInstallation();
     await clearLocal();
   }
   clearView();
   scope = target;
+  localStorage.setItem('ts-active:' + state.user.uid, hid);
   const active = epoch;
   await localSet('activeScope', scope);
   const stored = trusted() && (await localGet(cacheKey()));
@@ -176,7 +176,7 @@ async function attach(hid) {
     Object.assign(state, {
       household: stored.household,
       role: stored.role,
-      settings: stored.settings || {},
+      settings: { ...stored.settings, trustedDevice: trusted() },
       pending: stored.pending || [],
       conflicts: stored.conflicts || [],
       loading: false,
@@ -263,10 +263,19 @@ async function boot() {
   cloud.observeAuth(async (user) => {
     try {
       stopUser?.();
+      const identityChanged = scope && state.mode === 'firebase' && state.user?.uid !== user?.uid;
+      if (identityChanged) {
+        localStorage.removeItem('ts-trust:' + scope);
+        localStorage.removeItem('ts-active:' + state.user.uid);
+      }
       clearView();
       state.user = user;
       state.mode = 'firebase';
       state.now = null;
+      if (identityChanged) {
+        await clearLocal();
+        if (state.user?.uid !== user?.uid) return;
+      }
       if (!user) {
         state.loading = false;
         notify();
@@ -275,12 +284,12 @@ async function boot() {
       const key = 'ts-active:' + user.uid,
         last = localStorage.getItem(key);
       if (last) await attach(last);
+      if (state.user?.uid !== user.uid) return;
       stopUser = cloud.watchDoc(
         ['users', user.uid],
         (profile) => {
           if (state.user?.uid !== user.uid || state.mode !== 'firebase') return;
           if (profile?.householdId) {
-            localStorage.setItem(key, profile.householdId);
             void attach(profile.householdId).catch(errorNotice);
           } else {
             localStorage.removeItem(key);
@@ -318,7 +327,7 @@ async function refreshSettings(hid = state.household?.id, active = epoch) {
 async function live(path, body, method) {
   return cloud.request('households/' + encode(state.household.id) + '/' + path, body, method);
 }
-async function queue(collection, recordId, fields, isNew = false, base = null) {
+async function queue(collection, recordId, fields, isNew = false, base = null, shareId = null) {
   writable();
   if (collection === 'people' && state.role !== 'owner')
     throw Error('Only the household owner can manage family profiles.');
@@ -328,7 +337,7 @@ async function queue(collection, recordId, fields, isNew = false, base = null) {
     return mutateDemo((data) => {
       applyPending(data, { collection, recordId, fields });
       return { id: recordId };
-    });
+    }, shareId);
   if (!state.online && !trusted())
     throw Error('Enable trusted-device offline storage before editing offline.');
   const old = state[collection].find((r) => r.id === recordId);
@@ -337,7 +346,7 @@ async function queue(collection, recordId, fields, isNew = false, base = null) {
     collection,
     recordId,
     fields,
-    base: base || Object.fromEntries(Object.keys(fields).map((k) => [k, field(old, k)])),
+    base: base || editBase(old, fields),
     isNew,
   };
   state.pending.push(p);
@@ -390,15 +399,16 @@ async function action(name, p = {}) {
   if (name === 'trustedDevice') {
     if (!scope) throw Error('Open a household first.');
     const key = 'ts-trust:' + scope;
-    if (!p.enabled && state.pending.length) throw Error('Sync pending changes first.');
+    if (!p.enabled) requireSavedEdits('removing saved household data');
     if (p.enabled) {
       localStorage.setItem(key, 'yes');
+      state.settings.trustedDevice = true;
       await snapshot();
     } else {
       localStorage.removeItem(key);
+      state.settings.trustedDevice = false;
       await localDelete(cacheKey());
     }
-    state.settings.trustedDevice = trusted();
     notify();
     return;
   }
@@ -417,9 +427,9 @@ async function action(name, p = {}) {
     );
   if (name === 'preferRoutine') return queue('routine', p.otherId, { yieldsTo: p.id });
   if (state.mode === 'demo')
-    return mutateDemo(async (data) => {
-      if (name === 'export') return data;
-      if (name === 'submitImport') return demoImport(data, p);
+    return mutateDemo((data) => {
+      if (name === 'export') return JSON.parse(demoJSON(data));
+      if (name === 'submitImport') return demoImport(data, p, state.now);
       if (name === 'review') return applyDemoReview(data, p);
       if (name === 'preferences') {
         Object.assign(data.settings, p);
@@ -455,20 +465,22 @@ async function action(name, p = {}) {
     return;
   }
   if (name === 'selectHousehold') {
-    if (state.pending.length) throw Error('Sync pending edits before switching households.');
-    if (p.id !== state.household?.id) await unlinkInstallation();
+    if (p.id !== state.household?.id) {
+      requireSavedEdits('switching households');
+      await unlinkInstallation();
+    }
     await cloud.request('households/' + encode(p.id) + '/select', {});
     await attach(p.id);
     return;
   }
   if (name === 'acceptInvite') {
-    if (state.pending.length) throw Error('Sync pending edits before joining another household.');
+    requireSavedEdits('joining another household');
     const data = await cloud.request('invites/accept', p);
     if (data.householdId) await attach(data.householdId);
     return data;
   }
   if (name === 'deleteAccount') {
-    if (state.pending.length) throw Error('Sync pending edits first.');
+    requireSavedEdits('deleting your account');
     const result = await cloud.request('delete-account', p);
     if (scope) {
       localStorage.removeItem('ts-push:' + scope);
@@ -482,6 +494,7 @@ async function action(name, p = {}) {
     return result;
   }
   if (!state.household) throw Error('Create or join a household first.');
+  if (name === 'leaveHousehold') requireSavedEdits('leaving this household');
   if (name === 'device') {
     const key = 'ts-push:' + scope,
       old = localStorage.getItem(key);
@@ -554,7 +567,7 @@ export const store = {
     return cloud.login(...args);
   },
   async signOut() {
-    if (state.pending.length) throw Error('Sync or resolve pending changes before signing out.');
+    requireSavedEdits('signing out');
     if (state.mode === 'firebase' && scope) {
       await unlinkInstallation();
       localStorage.removeItem('ts-trust:' + scope);
@@ -571,32 +584,54 @@ export const store = {
   async createHousehold(name, timezone, people = []) {
     if (state.mode === 'demo')
       throw Error('Creating a household requires a configured Firebase deployment.');
+    requireSavedEdits('creating another household');
     const result = await cloud.request('households', { name, timezone, people });
     await attach(result.householdId);
     return result;
   },
   action,
   patch: (c, id, fields, base) => queue(c, id, fields, false, base),
-  add: (c, f) => queue(c, idOf(), f, true),
+  async add(collection, fields, photos, shareId) {
+    const id = idOf();
+    if (!photos?.length) return queue(collection, id, fields, true, null, shareId);
+    writable();
+    if (state.mode !== 'demo' || !['events', 'timetable', 'routine', 'breaks', 'todos'].includes(collection))
+      throw Error('Photo attachments are available in the device demo.');
+    const openedAt = epoch;
+    // Detach picker-backed files from the temporary Android content permission.
+    const files = await Promise.all(photos.map(async (photo) =>
+      new File([await photo.arrayBuffer()], photo.name || 'Calendar photo', { type: photo.type })));
+    if (openedAt !== epoch) throw Error('The active household changed. Open the image again.');
+    return mutateDemo((data) => {
+      data[collection].push({ ...fields, id, localPhotos: files });
+      return { id };
+    }, shareId);
+  },
   async resolve(id, useMine) {
     const c = state.conflicts.find((x) => x.id === id);
     if (!c) return;
     state.conflicts = state.conflicts.filter((x) => x.id !== id);
+    let retryId;
     if (useMine) {
-      c.base = Object.fromEntries(
-        Object.keys(c.fields).map((k) => [
-          k,
-          field(
-            remote[c.collection].find((r) => r.id === c.recordId),
-            k,
-          ),
-        ]),
-      );
-      state.pending.push({ ...c, id: idOf() });
+      const { fields, base } = reviewedEdit(c);
+      retryId = idOf();
+      state.pending.push({
+        id: retryId,
+        collection: c.collection,
+        recordId: c.recordId,
+        isNew: c.isNew,
+        fields,
+        base,
+      });
     }
     await snapshot();
     project();
     await drain();
+    if (useMine) {
+      const rejected = state.conflicts.find((x) => x.id === retryId);
+      if (rejected) throw Error(rejected.message);
+      if (state.pending.some((x) => x.id === retryId)) return 'pending';
+    }
   },
   listDrafts: () => listDrafts(scope),
   enqueueDraft: (p) => saveDraft(p, scope),

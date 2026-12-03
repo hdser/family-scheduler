@@ -26,6 +26,10 @@ export function dayKey(now, zone) {
 export function addDays(date, n) {
   return new Date(Date.parse(date + 'T12:00:00Z') + n * DAY).toISOString().slice(0, 10);
 }
+export function firstWeeklyDate(from, day) {
+  const weekday = new Date(from + 'T12:00:00Z').getUTCDay() || 7;
+  return addDays(from, (day - weekday + 7) % 7);
+}
 export function instant(wall, zone) {
   const local = wall.length === 10 ? wall + 'T00:00' : wall.slice(0, 16);
   const target = Date.parse(local + ':00Z');
@@ -128,22 +132,15 @@ function datedEvents(events, from, to, person) {
   }
   return result;
 }
-export function possibleMatch(row) {
-  return row.kind === 'match' && ['tentative', 'possible'].includes(row.status);
+export function possibleEvent(row) {
+  return row?.status === 'tentative' || row?.status === 'possible';
 }
-export function matchCalendarRows(
-  events,
-  { from, person = 'all', club = '', team = '', possibleOnly = false },
-) {
-  // Club seasons can run beyond the rolling agenda window. Only dated matches need expanding.
-  const matches = events.filter(
-    (event) =>
-      event.kind === 'match' &&
-      (!possibleOnly || possibleMatch(event)) &&
-      (!club || event.club === club) &&
-      (!team || event.team === team),
+export function eventCalendarRows(events, { from, person = 'all', club = '', team = '' }) {
+  // Proposed dates and club seasons can extend beyond the rolling agenda window.
+  const scoped = events.filter(
+    (event) => (!club || event.club === club) && (!team || event.team === team),
   );
-  return datedEvents(matches, from, '9999-12-31', person).sort(
+  return datedEvents(scoped, from, '9999-12-31', person).sort(
     (a, b) => a.practical.localeCompare(b.practical) || a.title.localeCompare(b.title),
   );
 }
@@ -245,16 +242,30 @@ export function agenda(data, from, to, person = 'all') {
   }
   return result.sort((a, b) => a.practical.localeCompare(b.practical) || a.title.localeCompare(b.title));
 }
+export function nextUpcomingCommitment(items, local) {
+  return items.find((r) => r.eligible && !r.allDay && r.practical > local) || null;
+}
 export function nextCommitment(items, now, zone) {
   const local = wallKey(now, zone).slice(0, 16),
     today = local.slice(0, 10);
+  const next = nextUpcomingCommitment(items, local);
+  if (next) return next;
   const rows = items.filter((r) => r.eligible && r.collection !== 'breaks');
   return (
-    rows.find((r) => !r.allDay && r.practical >= local) ||
-    rows.find((r) => !r.allDay && r.practical < local && r.end > local) ||
+    rows.find((r) => !r.allDay && r.practical <= local && r.end > local) ||
     rows.find((r) => r.allDay && r.date <= today && r.end > today) ||
     null
   );
+}
+export function widgetAgenda(data, now, zone) {
+  const local = wallKey(now, zone).slice(0, 16);
+  const today = local.slice(0, 10);
+  // A weekly shift that started yesterday can still be active on this morning's widget.
+  const rows = agenda(data, addDays(today, -1), today).filter(
+    (row) => row.eligible && row.collection !== 'breaks' && row.end > (row.allDay ? today : local),
+  );
+  const first = nextCommitment(rows, now, zone);
+  return first ? [first, ...rows.filter((row) => row !== first)] : rows;
 }
 export function remindersFor(row, zone) {
   if (!row.eligible || !['routine', 'events'].includes(row.collection)) return [];
@@ -369,7 +380,7 @@ export function calendarFile(rows, { timezone, origin, householdId, excluded = [
         'DTSTART:' + stamp(instant(row.practical, timezone)),
         'DTEND:' + stamp(instant(row.end, timezone)),
       );
-    if (['possible', 'tentative'].includes(row.status)) lines.push('STATUS:TENTATIVE', 'TRANSP:TRANSPARENT');
+    if (possibleEvent(row)) lines.push('STATUS:TENTATIVE', 'TRANSP:TRANSPARENT');
     else if (['cancelled', 'skipped'].includes(row.status))
       lines.push('STATUS:CANCELLED', 'TRANSP:TRANSPARENT');
     else lines.push('STATUS:CONFIRMED');

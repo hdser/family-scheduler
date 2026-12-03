@@ -1,11 +1,13 @@
 import { loadSymbols, symbolResults, saveSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
-import { addDays, possibleMatch } from '../shared/schedule.js';
+import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
-import { calendarCategories } from './calendar.js';
-import { modalContent, submitFlow, editData, itemFor, feedTeamOptions } from './flows.js';
+import { calendarCategories, normalizeCalendarPreferences, normalizeCalendarScopes } from './calendar.js';
+import { modalContent, submitFlow, editData, changeEntryType, itemFor, feedTeamOptions } from './flows.js';
+import { updateSeriesPreview } from './weekly-event.js';
 import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
+import { clearImagePreviews, openImageEntry, selectImportImages, showImportImages, updateImportSubmit } from './image-import.js';
 import { H, icon, mark, btn, canEdit, personName, shortDate } from './ui.js';
 
 const app = document.querySelector('#app'),
@@ -13,7 +15,7 @@ const app = document.querySelector('#app'),
   notice = document.querySelector('#notice');
 const ui = {
   view: 'today', person: 'all', date: null, period: 'day', todoView: 'open',
-  calendarScopes: [], includeSchool: true, routines: true,
+  calendarScopes: [], calendarPreferences: normalizeCalendarPreferences(),
 };
 const calendarPeriods = ['day', 'week', 'month'];
 const stack = [];
@@ -78,8 +80,8 @@ function remember() {
     localStorage.setItem(
       'ts-ui:' + s.household.id,
       JSON.stringify({
-        person: ui.person, calendarScopes: ui.calendarScopes, includeSchool: ui.includeSchool,
-        routines: ui.routines, period: ui.period,
+        person: ui.person, calendarScopes: ui.calendarScopes, period: ui.period,
+        calendarPreferences: ui.calendarPreferences,
       }),
     );
   } catch {}
@@ -99,14 +101,25 @@ function replaceRoute(m) {
   history.replaceState(history.state, '', url);
   openedLink = url.search;
 }
+function rememberEntryDraft() {
+  const m = stack.at(-1), form = sheet.querySelector('form[data-form="edit"]');
+  if (m?.name === 'calendar-entry' && form)
+    (m.entryDrafts ||= {})[form.dataset.collection] = editData(s, form, false);
+}
 function open(m, replace = false, writeRoute = true) {
-  if (s.household && !canEdit(s) && ['edit', 'add', 'import'].includes(m.name)) {
+  if (s.household && !canEdit(s) && ['edit', 'add', 'describe', 'calendar-entry', 'import'].includes(m.name)) {
     m = { name: 'unavailable', message: 'A caregiver with edit access can add or change household items.' };
+  }
+  const parent = stack.at(-1);
+  if (m.name === 'describe' && parent?.name === 'add') {
+    parent.descriptionDraft ??= m;
+    m = parent.descriptionDraft;
   }
   if (!sheet.open) {
     focusReturn = document.activeElement;
     stack.length = 0;
   }
+  if (!replace) rememberEntryDraft();
   if (replace) stack.pop();
   if (m.name === 'club-edit' && m.id) m.original = structuredClone(s.clubs.find((c) => c.id === m.id) || {});
   if (m.name === 'edit' && m.id)
@@ -122,6 +135,8 @@ function open(m, replace = false, writeRoute = true) {
   history[method]({ tsSession: sessionKey, depth }, '', destination);
   openedLink = destination.search;
   drawSheet(true);
+  if (m.name === 'import' && s.mode === 'demo' && m.draft?.files?.length)
+    openImageEntry(m, ui, sheet.querySelector('form'), open);
   if (m.name === 'inbox' && canEdit(s) && store.listDrafts) {
     const household = s.household.id;
     store
@@ -147,10 +162,13 @@ function back() {
   drawSheet(true);
 }
 function dismiss() {
+  clearImagePreviews(sheet);
   stack.length = 0;
   sheetVersion = '';
   if (sheet.open) sheet.close();
   if (focusReturn?.isConnected) focusReturn.focus({ preventScroll: true });
+  else if (focusReturn?.dataset.action === 'calendar-settings')
+    app.querySelector('[data-action="calendar-settings"]')?.focus({ preventScroll: true });
 }
 function close(clear = true) {
   const depth = pageDepth();
@@ -178,6 +196,7 @@ function drawSheet(force = false) {
       btn('Copy draft link', 'copy', { value: url.href }) +
       '</div>';
   } else [title, body] = modalContent(s, ui, m);
+  if (m.sourceImages?.length) body = '<div class="source-images" data-source-images></div>' + body;
   const markup =
     '<header class="sheet-head"><div class="title-line">' +
     (stack.length > 1 ? btn('', 'back', { cls: 'icon-button', glyph: 'left', title: 'Back' }) : '') +
@@ -189,6 +208,10 @@ function drawSheet(force = false) {
     body +
     '</div>';
   if (!force) {
+    if (m.name === 'import') {
+      const form = sheet.querySelector('form[data-form="import"]');
+      if (form && !busy) updateImportSubmit(form, m, s);
+    }
     if (sheetVersion === markup) return;
     if (
       sheet.querySelector('form') &&
@@ -198,14 +221,21 @@ function drawSheet(force = false) {
   }
   sheetVersion = markup;
   const pos = sheet.scrollTop;
+  clearImagePreviews(sheet);
   sheet.innerHTML = markup;
+  const saved = sheet.querySelector('[data-photo-record]');
+  const photoRecord = saved && s[saved.dataset.photoCollection].find((r) => r.id === saved.dataset.photoRecord);
+  showImportImages(sheet, photoRecord ? { sourceImages: photoRecord.localPhotos } : m, s);
   if (m.name === 'edit' && !m.formStart) {
     const form = sheet.querySelector('form[data-form="edit"]');
     if (form) m.formStart = editData(s, form, false);
   }
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = force ? 0 : pos;
-  if (force) sheet.querySelector('[data-action="close"]')?.focus({ preventScroll: true });
+  if (force) {
+    const focus = m.name === 'describe' ? sheet.querySelector('[name="description"]') : sheet.querySelector('[data-action="close"]');
+    focus?.focus({ preventScroll: true });
+  }
 }
 function applyQuery() {
   if (pendingLink || openedLink === location.search || s.loading || !s.user) return;
@@ -243,11 +273,13 @@ function applyQuery() {
       .then(() => {
         openedLink = '';
       })
-      .catch(() =>
+      .catch((e) =>
         open(
           {
             name: 'unavailable',
-            message: 'This account does not have access to the household that shared this link.',
+            message: [403, 404].includes(e.status)
+              ? 'This account does not have access to the household that shared this link.'
+              : e.message,
           },
           false,
           false,
@@ -294,17 +326,21 @@ function draw() {
   }
   if (s.household && s.household.id !== scope) {
     scope = s.household.id;
-    Object.assign(ui, { date: todayOf(s), person: 'all', calendarScopes: [], includeSchool: true, routines: true, period: 'day' });
+    Object.assign(ui, {
+      date: todayOf(s), person: 'all', calendarScopes: [], period: 'day',
+      calendarPreferences: normalizeCalendarPreferences(),
+    });
     try {
       const saved = JSON.parse(localStorage.getItem('ts-ui:' + scope) || '{}');
+      const savedScopes = Array.isArray(saved.calendarScopes) ? saved.calendarScopes : [];
+      const schoolWasHidden = !savedScopes.length && (saved.includeSchool ?? saved.layers) === false;
       Object.assign(ui, {
         ...(calendarPeriods.includes(saved.period) ? { period: saved.period } : {}),
         ...(saved.person ? { person: saved.person } : {}),
-        calendarScopes: Array.isArray(saved.calendarScopes)
-          ? [...new Set(saved.calendarScopes.filter((key) => Object.hasOwn(calendarCategories, key)))]
-          : [],
-        includeSchool: (saved.includeSchool ?? saved.layers) !== false,
-        ...(typeof saved.routines === 'boolean' ? { routines: saved.routines } : {}),
+        calendarPreferences: normalizeCalendarPreferences(saved.calendarPreferences),
+        calendarScopes: normalizeCalendarScopes(
+          schoolWasHidden ? Object.keys(calendarCategories).filter((key) => key !== 'school') : savedScopes,
+        ),
       });
     } catch {}
     const query = new URLSearchParams(location.search);
@@ -418,9 +454,10 @@ async function handle(t) {
     else if (Object.hasOwn(calendarCategories, id))
       ui.calendarScopes = ui.calendarScopes.includes(id)
         ? ui.calendarScopes.filter((key) => key !== id)
-        : [...ui.calendarScopes, id];
+        : normalizeCalendarScopes([...ui.calendarScopes, id]);
     remember();
     draw();
+    sheet.querySelector('[data-action="calendar-scope"][data-id="' + CSS.escape(id) + '"]')?.focus({ preventScroll: true });
     return;
   }
   if (a === 'person') {
@@ -611,13 +648,13 @@ async function handle(t) {
       notify('Calendar file ready.');
     return;
   }
-  if (a === 'confirm-match') {
+  if (a === 'confirm-event') {
     const row = s.events.find((event) => event.id === id);
-    if (!canEdit(s) || !row || !possibleMatch(row)) throw Error('This match cannot be confirmed.');
-    confirm('Confirm this match?', row.title + ' will count as a household commitment. Family attendance and club replies are managed separately.', 'Confirm match', async () => {
+    if (!canEdit(s) || !possibleEvent(row)) throw Error('This event cannot be confirmed.');
+    confirm('Confirm this event?', row.title + ' will be marked as confirmed in your household calendar.', 'Confirm event', async () => {
       await store.patch('events', id, { status: 'confirmed', statusByHand: true }, { status: row.status, statusByHand: row.statusByHand ?? null });
       back();
-      notify('Match confirmed in the household schedule.');
+      notify('Event confirmed in the household schedule.');
     });
     return;
   }
@@ -702,9 +739,9 @@ async function handle(t) {
     return;
   }
   if (a === 'resolve') {
-    await store.resolve(id, value === 'true');
+    const result = await store.resolve(id, value === 'true');
     drawSheet(true);
-    notify('Conflict resolved.');
+    notify(result === 'pending' ? 'Your edit is waiting to sync.' : 'Conflict resolved.');
     return;
   }
   if (['revoke-feed', 'revoke-widget', 'remove-member', 'leave-household', 'delete-account'].includes(a)) {
@@ -749,9 +786,7 @@ async function handle(t) {
     return;
   }
   const shortcuts = {
-    'slot-add': 'timetable',
     'task-add': 'todos',
-    'break-add': 'breaks',
     'person-add': 'people',
   };
   if (shortcuts[a]) {
@@ -803,10 +838,58 @@ function currentSymbolSearch(target, page = 0) {
   results.innerHTML = symbolResults(s, m);
 }
 document.addEventListener('input', (e) => {
+  if (e.target.form?.hasAttribute('data-weekly-review')) updateSeriesPreview(e.target.form, s);
   if (e.target.name === 'symbolSearch') currentSymbolSearch(e.target);
+  if (e.target.form?.dataset.form === 'description') {
+    stack.at(-1).text = e.target.value;
+    e.target.form.querySelector('[type="submit"]').disabled = !e.target.value.trim();
+  }
+  if (e.target.name === 'text' && e.target.form?.dataset.form === 'import') {
+    stack.at(-1).text = e.target.value;
+    updateImportSubmit(e.target.form, stack.at(-1), s);
+  }
 });
+document.addEventListener('invalid', (e) => {
+  const fields = e.target.closest('details[data-series-fields]');
+  if (fields) fields.open = true;
+}, true);
 document.addEventListener('change', (e) => {
   const el = e.target;
+  if (stack.at(-1)?.name === 'calendar-settings' && Object.hasOwn(ui.calendarPreferences, el.name)) {
+    ui.calendarPreferences = normalizeCalendarPreferences({
+      ...ui.calendarPreferences, [el.name]: el.type === 'checkbox' ? el.checked : el.value,
+    });
+    remember();
+    draw();
+    sheet.querySelector('[name="' + el.name + '"]')?.focus({ preventScroll: true });
+    return;
+  }
+  if (el.name === 'kind' && el.form?.hasAttribute('data-weekly-review') && !el.form.dataset.id) {
+    const timetable = ['school', 'work'].includes(el.value);
+    el.form.dataset.collection = timetable ? 'timetable' : 'routine';
+    stack.at(-1).value = el.form.dataset.collection;
+    el.form.querySelector('.people-field small').textContent = timetable
+      ? 'Choose the person whose timetable this belongs to.' : 'Leave empty for the whole household.';
+  }
+  if (el.name === 'files' && el.form?.dataset.form === 'import') {
+    const modal = stack.at(-1);
+    try {
+      selectImportImages(el, modal);
+      sheet.querySelector('.error-line').textContent = '';
+      if (s.mode === 'demo' && modal.pickedFiles.length) {
+        openImageEntry(modal, ui, el.form, open);
+        return;
+      }
+    } catch (error) { fail(error); }
+    showImportImages(sheet, modal, s);
+    return;
+  }
+  if (el.name === 'entryType' && stack.at(-1)?.name === 'calendar-entry') {
+    changeEntryType(s, ui, stack.at(-1), el.form);
+    drawSheet(true);
+    sheet.querySelector('[name="entryType"]')?.focus({ preventScroll: true });
+    return;
+  }
   if (el.form?.dataset.form === 'fixtures') {
     const modal = stack.at(-1);
     if (el.name === 'fixture') {
@@ -836,7 +919,7 @@ document.addEventListener('change', (e) => {
   if (el.form?.dataset.form === 'feed') {
     if (el.name === 'type') {
       el.form.querySelector('[data-work-person]').hidden = el.value !== 'work';
-      el.form.querySelector('[data-match-scope]').hidden = el.value !== 'matches';
+      el.form.querySelector('[data-match-scope]').hidden = !['possible', 'matches'].includes(el.value);
     } else if (el.name === 'club') {
       el.form.elements.team.innerHTML = feedTeamOptions(s, el.value);
     }
@@ -845,11 +928,6 @@ document.addEventListener('change', (e) => {
     const n = el.name.slice(9),
       tar = el.form.querySelector('[data-target-for="' + n + '"]');
     if (tar) tar.hidden = el.value !== 'update';
-  }
-  if (['includeSchool', 'routines'].includes(el.dataset.action)) {
-    ui[el.dataset.action] = el.checked;
-    remember();
-    draw();
   }
 });
 sheet.addEventListener('cancel', (e) => {
@@ -863,6 +941,7 @@ sheet.addEventListener('click', (e) => {
   }
 });
 window.addEventListener('popstate', () => {
+  rememberEntryDraft();
   const trail = historyModals.get(pageDepth());
   if (trail) {
     stack.splice(0, stack.length, ...trail);

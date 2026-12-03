@@ -45,14 +45,31 @@ function related(a, b) {
   return a.start < b.end && a.end > b.start;
 }
 export const calendarCategories = { sports: 'Sports', work: 'Work', school: 'School', other: 'Other' };
+export function normalizeCalendarPreferences(saved) {
+  return {
+    weekStartsOn: saved?.weekStartsOn === 'sunday' ? 'sunday' : 'monday',
+    timelineHours: saved?.timelineHours === 'full' ? 'full' : 'fit',
+    showPossible: saved?.showPossible !== false,
+    showCancelled: saved?.showCancelled !== false,
+  };
+}
+export function normalizeCalendarScopes(scopes) {
+  const categories = Object.keys(calendarCategories);
+  const selected = categories.filter((id) => scopes.includes(id));
+  return selected.length === categories.length ? [] : selected;
+}
 const sportsKinds = new Set(['match', 'training', 'tournament', 'team', 'meet', 'camp', 'fan', 'game', 'practice']);
 
 export function calendarCategory(row, clubs) {
+  if (row.collection === 'routine') {
+    if (!row.kind) return 'sports'; // Original board routines were all weekly practices.
+    if (row.kind === 'other' || row.kind === 'social') return 'other';
+  }
   const sport = String(clubs.get(row.club)?.sport || '').trim().toLowerCase();
   if (row.kind === 'work') return 'work';
   if (row.collection === 'breaks' || row.kind === 'school' || sport === 'school' || row.club === 'school')
     return 'school';
-  if (row.collection === 'routine' || sportsKinds.has(row.kind)) return 'sports';
+  if (sportsKinds.has(row.kind)) return 'sports';
   if (sport && !['other', 'family', 'work', 'none'].includes(sport)) return 'sports';
   return 'other';
 }
@@ -370,7 +387,7 @@ export function timePlanner({ s, u, dates, rows, workContext = [], status }) {
     now = minute(local);
   const days = dates.map((d) => dayItems(d, rows, workContext)),
     lanes = lanesFor(s, u.person, days);
-  const range = hoursFor(days, u.period, today, now),
+  const range = u.calendarPreferences?.timelineHours === 'full' ? { lo: 0, hi: 24 } : hoursFor(days, u.period, today, now),
     week = u.period === 'week';
   const headers = days
     .map((day) => {

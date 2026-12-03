@@ -85,6 +85,13 @@ test(
       403,
     );
     await api(prefix + 'members', parent.token, { uid: second.uid, role: 'adult' });
+    const training = { label: 'Winter training', kind: 'training', club: 'Fjord HC', personIds: ['kid'],
+      day: 1, start: '16:00', end: '18:30', from: '2026-10-19', to: '2027-02-28' };
+    const seriesPath = prefix + 'records/routine/winter-training';
+    await api(seriesPath, parent.token, { fields: training });
+    await api(seriesPath, second.token, { fields: { to: '2026-10-18' } }, 400);
+    const persisted = (await api(prefix + 'board', second.token)).routine.find(r => r.id === 'winter-training');
+    for (const key of Object.keys(training)) assert.deepEqual(persisted[key], training[key]);
     await api('delete-account', parent.token, {}, 409);
     const patch = (user, fields, base, expected) =>
       api(prefix + 'records/events/cup', user.token, { fields, base }, expected);
@@ -97,7 +104,14 @@ test(
       (await api(prefix + 'board', second.token)).events.find((x) => x.id === 'cup').attendBy.kid,
       'going',
     );
-    const input = { text: 'Fixture: Autumn Cup, 2026-10-17 at 09:00, meet 08:30 at North Arena.' };
+    const input = {
+      text: 'Fixture: Autumn Cup, 2026-10-17 at 09:00, meet 08:30 at North Arena.',
+      images: [{ mediaType: 'image/png', data: fictionalSymbols.l[0][2].split(',')[1] }],
+      personId: 'kid',
+    };
+    const { importContent } = await import('../functions/imports.js');
+    assert.deepEqual(importContent(input).hint, { personId: 'kid' });
+    assert.equal(importContent({ ...input, kind: 'work' }).hint.kind, 'work');
     const created = await api(prefix + 'imports', second.token, input, 202);
     const duplicate = await api(prefix + 'imports', parent.token, input, 202);
     assert.equal(created.id, duplicate.id);
@@ -328,6 +342,33 @@ test(
     const allClubs = await readCalendar(origin + new URL(allClubsFeed.url).pathname);
     assert.match(allClubs, /SUMMARY:Other club fixture/);
     assert.doesNotMatch(allClubs, /SUMMARY:Early fixture/);
+    // Already-stored possible events must appear before a parent edits them.
+    const events = family(house.householdId).collection('events');
+    const trip = events.doc('school-trip');
+    await trip.set({ kind: 'school', title: 'Museum visit', club: 'river', team: 'Blue', start: addDays(today, 30), status: 'possible' });
+    await api(prefix + 'records/events/ordinary', parent.token, {
+      fields: { title: 'Established family plan', start: addDays(today, 5), status: 'confirmed' },
+    });
+    const proposalsFeed = await api(prefix + 'feeds', parent.token, { type: 'possible' });
+    const proposalsURL = origin + new URL(proposalsFeed.url).pathname;
+    const allProposals = await readCalendar(proposalsURL);
+    assert.match(allProposals, /X-WR-CALNAME:Possible events/);
+    assert.match(allProposals, /SUMMARY:Museum visit/);
+    assert.match(allProposals, /SUMMARY:Other club fixture/);
+    assert.doesNotMatch(allProposals, /SUMMARY:Established family plan/);
+    const uidTrip = 'UID:' + house.householdId + '-ev%3Aschool-trip@familyteamsheet';
+    const tripEntry = (body) => body.split('BEGIN:VEVENT').find((entry) => entry.includes(uidTrip))?.split('END:VEVENT')[0];
+    assert.match(tripEntry(allProposals), /STATUS:TENTATIVE/);
+    for (const [status, date] of [['confirmed', addDays(today, 31)], ['cancelled', addDays(today, 31)]]) {
+      await api(prefix + 'records/events/school-trip', parent.token, { fields: { status, start: date } });
+      const updates = await readCalendar(proposalsURL);
+      assert.match(tripEntry(updates), new RegExp('STATUS:' + status.toUpperCase()));
+      assert(tripEntry(updates).includes('DTSTART;VALUE=DATE:' + date.replaceAll('-', '')));
+      assert.doesNotMatch(updates, /SUMMARY:Established family plan/);
+      assert.doesNotMatch(await readCalendar(matchesURL), /SUMMARY:Museum visit/);
+    }
+    await api(prefix + 'feeds/revoke', parent.token, { id: proposalsFeed.id });
+    assert.equal((await fetch(proposalsURL)).status, 404);
     await api(prefix + 'feeds/revoke', second.token, { id: matchesFeed.id }, 403);
     await api(prefix + 'feeds/revoke', parent.token, { id: matchesFeed.id });
     assert.equal((await fetch(matchesURL)).status, 404);

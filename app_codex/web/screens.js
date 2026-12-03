@@ -1,7 +1,7 @@
 import { eventStates, stateChips } from './event-states.js';
 import { clubBadge, opponents } from './club-symbols.js';
-import { timePlanner, calendarCategories, calendarCategory, personColor } from './calendar.js';
-import { agenda, dayKey, addDays, nextCommitment } from '../shared/schedule.js';
+import { timePlanner, calendarCategories, calendarCategory, normalizeCalendarPreferences, personColor } from './calendar.js';
+import { agenda, dayKey, addDays, wallKey, nextUpcomingCommitment, possibleEvent } from '../shared/schedule.js';
 import {
   H,
   icon,
@@ -61,9 +61,9 @@ export function changeLabel(r) {
   return '';
 }
 const dateOf = (t) => String(t || '').slice(0, 10);
-export function weekStart(d) {
+export function weekStart(d, startsOn = 'monday') {
   const w = new Date(d + 'T12:00:00Z').getUTCDay();
-  return addDays(d, -((w + 6) % 7));
+  return addDays(d, startsOn === 'sunday' ? -w : -((w + 6) % 7));
 }
 export function monthStart(d) {
   return d.slice(0, 8) + '01';
@@ -122,22 +122,35 @@ function filters(s, u) {
     '</div>'
   );
 }
-export function eventRow(s, r, person = 'all') {
+function timetableLabel(r) {
+  const label = r.collection === 'timetable' && { school: 'School', work: 'Work' }[r.kind];
+  return label && label.toLowerCase() !== r.title?.toLowerCase() ? label : '';
+}
+export function eventRow(s, r, person = 'all', inProgress = false) {
   const key = itemKey(r),
     states = eventStates(s, r, person),
-    time = displayTime(r.practical) || displayTime(r.start) || 'All day';
+    showEnd = !r.allDay && (inProgress || r.continuation),
+    time = displayTime(showEnd ? r.end : r.practical || r.start) || 'All day';
   const meet = hm(r.practical) && hm(r.practical) !== hm(r.start);
-  const meta = [who(s, r), r.place, meet ? 'Starts ' + displayTime(r.start) : ''].filter(Boolean).join(' · ');
+  const clockLabel = showEnd ? 'Ends' : meet ? 'Meet' : '';
+  const meta = [
+    who(s, r),
+    timetableLabel(r),
+    r.place,
+    meet && !r.continuation ? 'Starts ' + displayTime(r.start) : '',
+    showEnd && dateOf(r.end) !== r.date ? 'Ends ' + shortDate(r.end) : '',
+    r.allDay && r.end > addDays(r.date, 1) ? 'Through ' + shortDate(addDays(r.end, -1)) : '',
+  ].filter(Boolean).join(' · ');
   return (
     '<button type="button" class="event-row ' +
     (r.eligible === false ? 'muted-row' : '') +
     '" data-action="event" data-id="' +
     H(key) +
     '" data-value="' +
-    H(r.date) +
+    H(r.occurrenceDate || r.date) +
     '"><span class="time">' +
     H(time) +
-    (meet ? '<small>Meet</small>' : '') +
+    (clockLabel ? '<small>' + clockLabel + '</small>' : '') +
     '</span><span class="event-title"><strong>' +
     clubBadge(s, r.club, 'small-crest') +
     H(r.title || 'Untitled') +
@@ -170,13 +183,14 @@ function taskRow(t, s) {
     '</button>'
   );
 }
-function header(title, desc, action = 'add') {
+function header(title, desc, action = 'add', tools = '') {
   return (
     '<header class="page-head"><div class="title-stack"><h1>' +
     H(title) +
-    '</h1><p>' +
+    '</h1><p id="page-description">' +
     H(desc) +
     '</p></div>' +
+    tools +
     (action
       ? btn('Add', action, {
           cls: 'button primary add-main',
@@ -232,8 +246,11 @@ function hero(s, r, t, selectedPerson) {
     H(
       [
         who(s, r),
+        timetableLabel(r),
         meet ? 'Starts ' + displayTime(r.start) : '',
-        !r.allDay && r.end ? 'Finishes ' + displayTime(r.end) : '',
+        !r.allDay && r.end
+          ? 'Finishes ' + (dateOf(r.end) === r.date ? displayTime(r.end) : displayDateTime(r.end))
+          : '',
         r.place,
       ]
         .filter(Boolean)
@@ -265,29 +282,52 @@ function inboxButton(s) {
   );
 }
 function today(s, u) {
-  const t = todayOf(s),
+  const now = s.now || Date.now(),
+    local = wallKey(now, s.household.timezone).slice(0, 16),
+    t = dateOf(local),
     all = entries(s, t, addDays(t, 14), u.person),
     tasks = tasksSorted(s, u).filter((x) => !x.done);
-  const next = nextCommitment(all, s.now || Date.now(), s.household.timezone);
+  const next = nextUpcomingCommitment(all, local);
   const dayRows = all.filter((r) => r.date === t);
-  const dayList = dayRows.length
-    ? dayRows.map((r) => eventRow(s, r, u.person)).join('')
-    : empty('A clear day', 'There are no items for this selection.');
+  const groups = {
+    'In progress': [],
+    'All day': [],
+    'Later today': [],
+    'Other events': [],
+    'Earlier today': [],
+  };
+  for (const r of dayRows) {
+    if (r === next) continue;
+    if (r.allDay) groups['All day'].push(r);
+    else if (!r.eligible) groups['Other events'].push(r);
+    else if (r.end <= local) groups['Earlier today'].push(r);
+    else if (r.practical <= local) groups['In progress'].push(r);
+    else groups['Later today'].push(r);
+  }
+  const sections = Object.entries(groups)
+    .filter(([, rows]) => rows.length)
+    .map(
+      ([title, rows]) =>
+        '<section class="schedule-list">' +
+        sectionHead(title) +
+        rows.map((r) => eventRow(s, r, u.person, title === 'In progress')).join('') +
+        '</section>',
+    )
+    .join('');
   const alerts = openDrafts(s);
   const tmr = addDays(t, 1),
-    tomorrow = all.filter((r) => r.date === tmr);
+    tomorrow = all.filter((r) => r.date === tmr && !r.continuation && r !== next);
   return (
     header('Today', dateLabel(t), canEdit(s) ? 'add' : '') +
     filters(s, u) +
     '<div class="dashboard"><div class="main-col">' +
-    hero(s, next, t, u.person) +
-    '<section class="schedule-list">' +
-    sectionHead(
-      'Today’s schedule',
-      '<span class="count">' + dayRows.length + ' ' + (dayRows.length === 1 ? 'item' : 'items') + '</span>',
-    ) +
-    dayList +
-    '</section>' +
+    (next || !dayRows.length ? hero(s, next, t, u.person) : '') +
+    (!dayRows.length && next
+      ? '<section class="schedule-list">' +
+        sectionHead('Today’s schedule') +
+        empty('A clear day', 'There are no items for this selection.') +
+        '</section>'
+      : sections) +
     (tomorrow.length
       ? '<section class="schedule-list">' +
         sectionHead(
@@ -367,19 +407,19 @@ function selectDay(d, u, t, rows) {
   );
 }
 function planner(s, u) {
+  const { weekStartsOn, showPossible, showCancelled } = normalizeCalendarPreferences(u.calendarPreferences);
   const t = todayOf(s),
     d = u.date || t,
-    ws = weekStart(d),
+    ws = weekStart(d, weekStartsOn),
     start = monthStart(d);
-  const from = u.period === 'month' ? weekStart(start) : ws,
-    to = u.period === 'month' ? addDays(weekStart(monthMove(start, 1)), 6) : addDays(ws, 6);
+  const from = u.period === 'month' ? weekStart(start, weekStartsOn) : ws,
+    to = u.period === 'month' ? addDays(weekStart(addDays(monthMove(start, 1), -1), weekStartsOn), 6) : addDays(ws, 6);
   const scopes = u.calendarScopes || [];
   const clubs = new Map((s.clubs || []).map((club) => [club.id, club]));
-  const all = entries(s, from, to, u.person).filter((r) => {
-    if (r.collection === 'routine' && u.routines === false) return false;
-    const category = calendarCategory(r, clubs);
-    return scopes.length ? scopes.includes(category) : category !== 'school' || u.includeSchool !== false;
-  });
+  const statusVisible = (r) => (showPossible || !possibleEvent(r)) &&
+    (showCancelled || (r.status !== 'cancelled' && r.status !== 'skipped'));
+  const all = entries(s, from, to, u.person).filter((r) =>
+    statusVisible(r) && (!scopes.length || scopes.includes(calendarCategory(r, clubs))));
   const rows = (x) => all.filter((r) => r.date === x);
   const rangeLabel =
     u.period === 'month'
@@ -390,9 +430,7 @@ function planner(s, u) {
   let picker = '';
   if (u.period === 'month') {
     let cells = '';
-    for (let i = 0; i < 42; i++) {
-      const date = addDays(from, i);
-      if (i >= 28 && date >= monthMove(start, 1) && i % 7 === 0) break;
+    for (let date = from; date <= to; date = addDays(date, 1)) {
       const rd = rows(date);
       cells +=
         '<button type="button" class="month-cell ' +
@@ -415,7 +453,7 @@ function planner(s, u) {
     }
     picker =
       '<div class="month-grid">' +
-      ['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((w) => '<small>' + w + '</small>').join('') +
+      Array.from({ length: 7 }, (_, i) => '<small>' + H(dateLabel(addDays(from, i), { weekday: 'narrow' })) + '</small>').join('') +
       cells +
       '</div>';
   } else if (u.period === 'day') {
@@ -447,6 +485,7 @@ function planner(s, u) {
           (r) =>
             r.collection === 'timetable' &&
             r.kind === 'work' &&
+            statusVisible(r) &&
             !all.some((item) => item.date === r.date && itemKey(item) === itemKey(r)),
         )
       : [];
@@ -461,22 +500,18 @@ function planner(s, u) {
           workContext,
           status: (r) => eventStates(s, r, u.person),
         });
-  const switches = '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' +
-    Object.entries({ all: 'All', ...calendarCategories }).map(([id, name]) =>
-      '<button type="button" data-action="calendar-scope" data-id="' + id + '" aria-pressed="' +
-      (id === 'all' ? scopes.length === 0 : scopes.includes(id)) + '">' + name + '</button>'
-    ).join('') + '</div>';
-  const tools = '<div class="planner-switches">' +
-    btn('Possible matches', 'fixtures', { cls: 'text-button', glyph: 'calendar' }) +
-    btn('Calendar tools', 'calendar-tools', { cls: 'text-button', glyph: 'layers' }) +
-    (!scopes.length && u.includeSchool === false
-      ? btn('School hidden in All', 'calendar-tools', { cls: 'text-button' }) : '') + '</div>';
+  const summary = [...scopes.map((id) => calendarCategories[id]),
+    ...(!showPossible ? ['Possible events hidden'] : []),
+    ...(!showCancelled ? ['Cancelled and skipped hidden'] : []),
+  ].join(', ');
+  const description = summary ? rangeLabel + ' · ' + summary : rangeLabel;
+  const settings = '<button type="button" class="icon-button calendar-settings' + (summary ? ' is-filtered' : '') +
+    '" data-action="calendar-settings" aria-label="Calendar settings" title="Calendar settings" aria-haspopup="dialog"' +
+    (summary ? ' aria-describedby="page-description"' : '') + '>' + icon('sliders') + '</button>';
   return (
-    header('Calendar', rangeLabel, canEdit(s) ? 'add' : '') +
+    header('Calendar', description, canEdit(s) ? 'add' : '', settings) +
     filters(s, u) +
-    switches +
     controls(u, 'calendar') +
-    tools +
     '<div class="visual-planner">' +
     picker +
     board +

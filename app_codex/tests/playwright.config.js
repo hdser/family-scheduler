@@ -1,8 +1,10 @@
 import { defineConfig, devices } from '@playwright/test';
-const baseURL = process.env.TS_TEST_URL || 'http://127.0.0.1:4173';
+const sourceDescriptions = process.env.TS_DESCRIPTION_SOURCE === '1';
+const baseURL = sourceDescriptions ? 'http://127.0.0.1:4189' : process.env.TS_TEST_URL || 'http://127.0.0.1:4173';
 export default defineConfig({
   testDir: '.',
   testMatch: process.env.RUN_HOUSEHOLD_PHONE === '1' ? 'household-phone.spec.js' : 'phone.spec.js',
+  grep: sourceDescriptions ? /@description/ : undefined,
   fullyParallel: true,
   workers: 2,
   timeout: 30000,
@@ -12,12 +14,12 @@ export default defineConfig({
     channel: process.env.TS_CHROME_CHANNEL || undefined,
     trace: 'retain-on-failure',
   },
-  webServer: process.env.TS_TEST_URL
+  webServer: !sourceDescriptions && process.env.TS_TEST_URL
     ? undefined
     : {
-        command: 'npm run dev',
+        command: sourceDescriptions ? 'node tests/description-server.mjs' : 'npm run dev',
         cwd: new URL('../', import.meta.url).pathname,
         url: baseURL,
-        reuseExistingServer: true,
+        reuseExistingServer: !sourceDescriptions,
       },
 });
