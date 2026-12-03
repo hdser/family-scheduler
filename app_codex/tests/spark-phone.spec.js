@@ -21,16 +21,19 @@ async function createHousehold(page, name) {
   await expect(page.locator('.household-name')).toHaveText(name);
 }
 
-test('an email excerpt opens an editable calendar review from the free forwarding screen', async ({ page }) => {
+test('a parent can review copied event text directly from the free household settings', async ({ page }) => {
   await signUp(page, 'paste-' + randomUUID() + '@example.com');
   await createHousehold(page, 'Fictional mail family');
   await openSettings(page);
   const sheet = dialog(page);
-  await button(sheet, 'Email forwarding').click();
-  await expect(sheet).toContainText('no receiving email address');
-  await button(sheet, 'Paste an email').click();
-  await sheet.getByLabel('Event text from the email').fill('Basketball practice for Robin on 2031-02-04 from 16:00 to 18:00 at Maple Hall');
-  await button(sheet, 'Fill in details').click();
+  await sheet.getByRole('button', { name: /^Add from email/ }).click();
+  await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
+  await expect(sheet).toContainText('This household has no forwarding address.');
+  await expect(button(sheet, 'Paste')).toBeVisible();
+  await sheet.getByRole('textbox', { name: 'Event text', exact: true })
+    .fill('Basketball practice for Robin on 2031-02-04 from 16:00 to 18:00 at Maple Hall');
+  await expect(button(sheet, 'Paste')).toBeHidden();
+  await button(sheet, 'Review event').click();
   await expect(sheet.getByLabel('Date', { exact: true })).toHaveValue('2031-02-04');
   await expect(sheet.getByLabel('Start time', { exact: true })).toHaveValue('16:00');
   await expect(sheet.getByLabel('Place', { exact: true })).toHaveValue('Maple Hall');

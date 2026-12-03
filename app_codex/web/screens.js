@@ -1,6 +1,6 @@
 import { eventStates, stateChips } from './event-states.js';
 import { activityBadge, opponents } from './club-symbols.js';
-import { timePlanner, calendarCategories, calendarCategory, normalizeCalendarPreferences, personColor } from './calendar.js';
+import { timePlanner, calendarCategories, calendarCategory, normalizeCalendarPreferences, personColor, schoolDaySlots } from './calendar.js';
 import { agenda, dayKey, addDays, wallKey, nextUpcomingCommitment, possibleEvent } from '../shared/schedule.js';
 import {
   H,
@@ -139,6 +139,7 @@ export function eventRow(s, r, person = 'all', inProgress = false) {
     who(s, r),
     timetableLabel(r),
     r.place,
+    r.schoolLessons && !showEnd ? 'Ends ' + displayTime(r.end) : '',
     meet && !r.continuation ? 'Starts ' + displayTime(r.start) : '',
     showEnd && dateOf(r.end) !== r.date ? 'Ends ' + shortDate(r.end) : '',
     r.allDay && r.end > addDays(r.date, 1) ? 'Through ' + shortDate(addDays(r.end, -1)) : '',
@@ -153,13 +154,14 @@ export function eventRow(s, r, person = 'all', inProgress = false) {
     '"><span class="time">' +
     H(time) +
     (clockLabel ? '<small>' + clockLabel + '</small>' : '') +
-    '</span><span class="event-title"><strong>' +
+    '</span><span class="event-body"><span class="event-title"><strong>' +
     activityBadge(s, r, 'small-crest') +
     H(r.title || 'Untitled') +
     '</strong><small>' +
     H(meta) +
     '</small>' +
     opponents(s, r) +
+    '</span>' +
     stateChips(states, 'row-states') +
     '</span>' +
     icon('chevron') +
@@ -412,7 +414,7 @@ function selectDay(d, u, t, rows) {
   );
 }
 function planner(s, u) {
-  const { weekStartsOn, showPossible, showCancelled } = normalizeCalendarPreferences(u.calendarPreferences);
+  const { weekStartsOn, showPossible, showCancelled, schoolSchedule } = normalizeCalendarPreferences(u.calendarPreferences);
   const t = todayOf(s),
     d = u.date || t,
     ws = weekStart(d, weekStartsOn),
@@ -423,8 +425,9 @@ function planner(s, u) {
   const clubs = new Map((s.clubs || []).map((club) => [club.id, club]));
   const statusVisible = (r) => (showPossible || !possibleEvent(r)) &&
     (showCancelled || (r.status !== 'cancelled' && r.status !== 'skipped'));
-  const all = entries(s, from, to, u.person).filter((r) =>
+  const visible = entries(s, from, to, u.person).filter((r) =>
     statusVisible(r) && (!scopes.length || scopes.includes(calendarCategory(r, clubs))));
+  const all = schoolSchedule === 'slot' ? schoolDaySlots(visible, s.timetable || [], u.person) : visible;
   const rows = (x) => all.filter((r) => r.date === x);
   const rangeLabel =
     u.period === 'month'

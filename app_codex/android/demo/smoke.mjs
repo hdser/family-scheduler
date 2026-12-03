@@ -167,7 +167,11 @@ try {
   await page.getByRole('button', { name: 'Close', exact: true }).click();
   await page.getByRole('button', { name: 'Week', exact: true }).click();
   await expect(week.locator('.planner-day-column')).toHaveCount(7);
-  await expect(week.locator('.planner-state-key')).toContainText('Clash');
+  await expect(week.locator('.planner-state-key, .calendar-legend')).toHaveCount(0);
+  await settingsButton.click();
+  await settings.getByText('Calendar legend', { exact: true }).click();
+  await expect(settings.locator('.calendar-legend .state-word', { hasText: 'Clash' })).toBeVisible();
+  await settings.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(week.locator('[data-action=planner-day][data-id="2026-10-12"]')).toBeVisible();
   if (imageDir) {
     await week.evaluate((grid) => window.scrollTo(0, grid.getBoundingClientRect().top + scrollY - 54));

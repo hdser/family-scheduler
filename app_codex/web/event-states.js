@@ -1,19 +1,19 @@
 import { H, ids, personName } from './ui.js';
 import { possibleEvent } from '../shared/schedule.js';
 
-// The glyphs also identify very short appointments and narrow week columns. The grid provides a text key.
+// The same symbols identify narrow calendar slots and their entries in Calendar settings.
 const definitions = {
-  cancelled: ['Cancelled', '×'],
-  clash: ['Clash', '!'],
-  possible: ['Possible', '?'],
-  skipped: ['Skipped', '↷'],
-  going: ['Going', '✓'],
-  maybe: ['Maybe', '~'],
-  'not-going': ['Not going', '−'],
-  confirmed: ['Confirmed', '●'],
-  optional: ['Optional', '◇'],
-  mixed: ['Mixed attendance', '±'],
-  'work-overlap': ['Work overlap', 'W'],
+  confirmed: ['Confirmed', '●', 'The event is scheduled to take place.'],
+  possible: ['Possible', '?', 'The event is awaiting confirmation.'],
+  optional: ['Optional', '◇', 'Choose Going to count this as a commitment.'],
+  cancelled: ['Cancelled', '×', 'The event has been called off.'],
+  skipped: ['Skipped', '↷', 'This occurrence of a recurring activity is skipped.'],
+  clash: ['Clash', '!', 'The same person has overlapping commitments.'],
+  'work-overlap': ['Work overlap', 'W', 'A work shift overlaps the event or falls within 30 minutes of it.'],
+  going: ['Going', '✓', 'The household marked the person as attending.'],
+  maybe: ['Maybe', '~', 'The household marked attendance as undecided.'],
+  'not-going': ['Not going', '−', 'The person will miss this event.'],
+  mixed: ['Mixed attendance', '±', 'People on this event have different attendance choices.'],
 };
 const attendanceStates = { going: 'going', maybe: 'maybe', not: 'not-going' };
 function attendanceState(row, person) {
@@ -49,7 +49,7 @@ export function eventStates(s, row, person = 'all') {
 export function stateMark(value) {
   return '<span class="state-mark" aria-hidden="true">' + H(value.mark) + '</span>';
 }
-export function stateChips(values, cssClass = '', key = false) {
+export function stateChips(values, cssClass = '') {
   if (!values.length) return '';
   return (
     '<span class="event-states ' +
@@ -63,12 +63,17 @@ export function stateChips(values, cssClass = '', key = false) {
           '">' +
           stateMark(v) +
           '<span class="state-word">' +
-          H(key ? v.name : v.text) +
+          H(v.text) +
           '</span></span>',
       )
       .join('') +
     '</span>'
   );
+}
+export function eventStateLegend() {
+  const rows = Object.entries(definitions).map(([key, [, , meaning]]) =>
+    '<dt>' + stateChips([state(key)]) + '</dt><dd>' + H(meaning) + '</dd>');
+  return '<dl>' + rows.join('') + '</dl>';
 }
 export function compactState(values) {
   if (!values.length) return '';
