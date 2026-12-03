@@ -53,6 +53,11 @@ export async function inviteCaregiver(page, email) {
   const sheet = dialog(page);
   await sheet.locator('[data-action=people]').click();
   await sheet.getByRole('button', { name: /Invite an adult/ }).click();
+  return fillInvitation(page, email);
+}
+
+export async function fillInvitation(page, email) {
+  const sheet = dialog(page);
   const form = sheet.locator('form[data-form=invite]');
   await form.getByLabel('Email address').fill(email);
   await button(form, 'Create invitation').click();

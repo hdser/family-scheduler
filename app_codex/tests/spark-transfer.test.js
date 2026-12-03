@@ -24,25 +24,32 @@ test('ownership transfer retires pending links, leaving preserves other househol
     const accept = (user, invitation) => request(user, 'invites/accept', { token: invitation.token });
     const transfer = (from, to) => request(from, path + 'members', { uid: to.user.uid, role: 'owner' });
     const myHouseholds = (c) => request(c, 'me', null, 'GET');
+    const memberCount = async () => (await getDocFromServer(doc(owner.db, 'households', householdId))).get('memberCount');
 
+    assert.equal(await memberCount(), 1);
     const outstanding = await invite(owner, invitee);
     await accept(successor, await invite(owner, successor));
+    assert.equal(await memberCount(), 2);
     await assert.rejects(request(owner, path + 'leave', {}), /Transfer ownership/);
     await transfer(owner, successor);
     assert.equal((await myHouseholds(owner)).role, 'adult');
     assert.equal((await myHouseholds(successor)).role, 'owner');
     await assert.rejects(accept(invitee, outstanding));
     await transfer(successor, owner);
+    assert.equal(await memberCount(), 2);
     // The issuing owner is back, but this link was issued before ownership changed.
     await assert.rejects(accept(invitee, outstanding));
     await accept(invitee, await invite(owner, invitee));
+    assert.equal(await memberCount(), 3);
 
     await request(successor, path + 'leave', {});
+    assert.equal(await memberCount(), 2);
     assert.equal((await myHouseholds(successor)).householdId, secondHome);
     const membership = doc(successor.db, 'households', householdId, 'members', successor.user.uid);
     assert.equal((await getDocFromServer(membership)).exists(), false);
     await request(owner, path + 'members', { uid: invitee.user.uid, action: 'remove' });
     assert.equal((await myHouseholds(invitee)).householdId, null);
+    assert.equal(await memberCount(), 1);
 
     const ref = doc(owner.db, 'deletionRequests', owner.user.uid);
     assert.deepEqual(await request(owner, 'deletion-request', {}), { requested: true });

@@ -4,11 +4,17 @@ on:
   pull_request:
     paths:
       - 'app_codex/**'
+      - 'board/index.src.html'
+      - 'scripts/build_board.py'
+      - 'scripts/preview.py'
       - '.github/workflows/app_codex.yml'
   push:
     branches: [main]
     paths:
       - 'app_codex/**'
+      - 'board/index.src.html'
+      - 'scripts/build_board.py'
+      - 'scripts/preview.py'
       - '.github/workflows/app_codex.yml'
 
 permissions:
@@ -44,6 +50,8 @@ jobs:
           npm test
           npm run test:relay
           npm run test:descriptions
+      - name: Transfer the board export on a simulated phone
+        run: TS_BOARD_BROWSER_TEST=1 node --test tests/board-export.test.js
       - name: Test shared households on Firebase emulators
         run: npm run test:connected
       - name: Test the Spark shared agenda on two simulated phones

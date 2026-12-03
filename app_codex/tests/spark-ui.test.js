@@ -36,7 +36,7 @@ test('free-plan household screens offer working settings, calendar export and of
     assert.equal(hasAction(home, 'inbox'), false);
     assert.equal(hasAction(home, 'add'), role !== 'viewer');
     assert.equal(hasAction(modal(s, 'account'), 'leave-household'), role !== 'owner');
-    assert.match(modal(s, 'account'), /Request account deletion/);
+    assert.match(modal(s, 'account'), /Delete my account/);
   }
   assert.ok(hasAction(modal(full, 'settings'), 'widgets'));
   assert.ok(hasAction(modal(full, 'settings'), 'forwarding'));
@@ -56,10 +56,26 @@ test('Google and email sign-in are available from the home screen and an invitat
   }
 });
 
-test('a signed-in user can request account deletion before creating a household', () => {
+test('a signed-in user can delete their account before creating a household', () => {
   const signedIn = { ...state, household: null, role: null };
-  assert.match(modal(signedIn, 'account'), /Request account deletion/);
+  assert.match(modal(signedIn, 'account'), /Delete my account/);
   assert.equal(hasAction(modal(signedIn, 'account'), 'leave-household'), false);
+});
+
+test('account deletion confirmation names the account, and a stale session can verify with its own provider', () => {
+  const confirm = modalContent(state, ui, { name: 'confirm-deletion', id: state.user.uid })[1];
+  assert.match(confirm, /parent@example\.com/);
+  assert.match(confirm, /only member/);
+  assert.ok(hasAction(confirm, 'confirm-account-deletion'));
+  assert.ok(hasAction(confirm, 'back'));
+  assert.doesNotMatch(confirm, /type="password"/);
+  for (const providerId of ['google.com', 'password']) {
+    const s = { ...state, user: { ...state.user, providerData: [{ providerId }] } };
+    const reauth = modal(s, 'verify-deletion');
+    assert.equal(hasAction(reauth, 'verify-deletion-google'), providerId === 'google.com');
+    assert.equal(reauth.includes('data-form="verify-deletion"'), providerId === 'password');
+    assert.equal(hasAction(reauth, 'confirm-account-deletion'), false);
+  }
 });
 
 test('a provider collision asks for the password of the matching account during invitation sign-in', () => {

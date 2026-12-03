@@ -6,14 +6,31 @@ service cloud.firestore {
     function home(h) { return /databases/$(database)/documents/households/$(h); }
     function memberPath(h, u) { return /databases/$(database)/documents/households/$(h)/members/$(u); }
     function link(h, u) { return /databases/$(database)/documents/users/$(u)/households/$(h); }
+    function departedUser(h, u) { return /databases/$(database)/documents/users/$(u)/departedHomes/$(h); }
+    function departedHome(h, u) { return /databases/$(database)/documents/households/$(h)/departedMembers/$(u); }
+    function leavingReceiptIndex(h,u) {
+      return (self(u) || owner(h)) && exists(memberPath(h,u)) && !existsAfter(memberPath(h,u))
+        && request.resource.data.keys().hasOnly(['leftAt']) && request.resource.data.leftAt == request.time;
+    }
     function invitePath(token) { return /databases/$(database)/documents/sparkInvites/$(token); }
     function slotPath(h, key) { return /databases/$(database)/documents/households/$(h)/inviteRecipients/$(key); }
     function emailKey(email) { return hashing.sha256(email).toHexString().lower(); }
+    function closure(uid) { return /databases/$(database)/documents/accountClosures/$(uid); }
+    function active(uid) { return !exists(closure(uid)); }
+    function erasing() {
+      return signedIn() && exists(closure(request.auth.uid)) && get(closure(request.auth.uid)).data.phase == 'erasing';
+    }
+    function erasingOwnHome(h) {
+      return erasing() && owner(h) && get(home(h)).data.memberCount == 1;
+    }
+    function personalOffer(v) {
+      return erasing() && (v.issuedBy == request.auth.uid || v.get('redeemedBy','') == request.auth.uid || verifiedRecipient(v));
+    }
     function member(h) { return signedIn() && exists(memberPath(h, request.auth.uid)); }
     function editor(h) { return signedIn() && get(memberPath(h, request.auth.uid)).data.role in ['owner','adult']; }
     function owner(h) { return signedIn() && get(home(h)).data.ownerUid == request.auth.uid; }
     function bootstrapping(h) {
-      return signedIn() && !exists(home(h)) && getAfter(home(h)).data.ownerUid == request.auth.uid;
+      return signedIn() && active(request.auth.uid) && !exists(home(h)) && getAfter(home(h)).data.ownerUid == request.auth.uid;
     }
     function validText(value, max) { return value is string && value.size() > 0 && value.size() <= max; }
     function verifiedRecipient(data) {
@@ -21,14 +38,33 @@ service cloud.firestore {
     }
     function validToken(token) { return token is string && token.matches('[a-f0-9]{64}'); }
 
+    match /accountClosures/{uid} {
+      allow get: if self(uid);
+      allow create: if self(uid) && request.auth.token.auth_time is int
+        && request.time.toMillis() - request.auth.token.auth_time * 1000 < 300000
+        && request.resource.data.keys().hasOnly(['phase','createdAt'])
+        && request.resource.data.phase == 'checking' && request.resource.data.createdAt == request.time;
+      allow update: if self(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phase'])
+        && ((resource.data.phase == 'checking' && request.resource.data.phase == 'erasing')
+         || (resource.data.phase == 'erasing' && request.resource.data.phase == 'complete'));
+      allow delete: if self(uid) && resource.data.phase == 'checking';
+      match /households/{h} {
+        allow create: if self(uid) && erasingOwnHome(h)
+          && request.resource.data.keys().hasOnly(['deletedAt']) && request.resource.data.deletedAt == request.time
+          && getAfter(home(h)).data.deletedAt == request.time;
+      }
+    }
+
     match /deletionRequests/{uid} {
-      allow create, update: if self(uid) && request.resource.data.keys().hasOnly(['requestedAt'])
+      allow delete: if self(uid) && erasing();
+      allow create, update: if self(uid) && active(uid) && request.resource.data.keys().hasOnly(['requestedAt'])
         && request.resource.data.requestedAt == request.time;
     }
 
     match /users/{uid} {
       allow get: if self(uid);
-      allow create, update: if self(uid) && request.resource.data.keys().hasOnly(['householdId'])
+      allow delete: if self(uid) && erasing();
+      allow create, update: if self(uid) && active(uid) && request.resource.data.keys().hasOnly(['householdId'])
         && (request.resource.data.householdId == null || existsAfter(memberPath(request.resource.data.householdId, uid)));
 
       match /households/{h} {
@@ -39,12 +75,17 @@ service cloud.firestore {
           && request.resource.data.name == getAfter(home(h)).data.name;
         allow delete: if (self(uid) || owner(h)) && !existsAfter(memberPath(h, uid));
       }
+      match /departedHomes/{h} {
+        allow read: if self(uid) && erasing();
+        allow create, update: if leavingReceiptIndex(h,uid);
+        allow delete: if (self(uid) && erasing()) || (erasingOwnHome(h) && exists(departedHome(h,uid)));
+      }
     }
 
     match /sparkInvites/{token} {
       function validOffer(v) {
         return v.keys().hasOnly(['householdId','householdName','issuedBy','ownerVersion','email','role','recipientKey','createdAt','expiresAt'])
-          && validToken(token) && owner(v.householdId) && v.issuedBy == request.auth.uid
+          && validToken(token) && active(request.auth.uid) && owner(v.householdId) && v.issuedBy == request.auth.uid
           && v.householdName == get(home(v.householdId)).data.name
           && v.ownerVersion == get(home(v.householdId)).data.ownerVersion
           && v.role in ['adult','viewer'] && validText(v.email,254) && v.email == v.email.lower()
@@ -54,7 +95,7 @@ service cloud.firestore {
           && getAfter(slotPath(v.householdId, v.recipientKey)).data.token == token;
       }
       function canClaim(v) {
-        return verifiedRecipient(v) && !('redeemedBy' in v)
+        return verifiedRecipient(v) && active(request.auth.uid) && active(v.issuedBy) && !('redeemedBy' in v)
           && v.expiresAt > request.time && v.createdAt + duration.value(7, 'd') > request.time
           && get(home(v.householdId)).data.ownerUid == v.issuedBy
           && get(home(v.householdId)).data.ownerVersion == v.ownerVersion
@@ -67,19 +108,23 @@ service cloud.firestore {
           && request.resource.data.diff(v).affectedKeys().hasOnly(['redeemedBy','redeemedAt'])
           && request.resource.data.redeemedBy == request.auth.uid && request.resource.data.redeemedAt == request.time;
       }
-      allow get: if owner(resource.data.householdId) || verifiedRecipient(resource.data);
+      allow get: if signedIn() && ((active(request.auth.uid) && (owner(resource.data.householdId) || verifiedRecipient(resource.data)))
+          || erasingOwnHome(resource.data.householdId) || personalOffer(resource.data));
+      allow list: if personalOffer(resource.data) || erasingOwnHome(resource.data.householdId);
       allow create: if validOffer(request.resource.data);
       allow update: if signedIn() && redeeming(resource.data);
       allow delete: if owner(resource.data.householdId)
+        || (personalOffer(resource.data) && (!existsAfter(slotPath(resource.data.householdId,resource.data.recipientKey))
+          || getAfter(slotPath(resource.data.householdId,resource.data.recipientKey)).data.token != token))
         || (signedIn() && resource.data.email == get(memberPath(resource.data.householdId, request.auth.uid)).data.email
           && !existsAfter(memberPath(resource.data.householdId, request.auth.uid)));
     }
 
     match /households/{hid} {
       allow get: if member(hid);
-      allow create: if signedIn() && request.resource.data.keys().hasOnly(['name','timezone','ownerUid','ownerVersion','createdAt'])
+      allow create: if signedIn() && active(request.auth.uid) && request.resource.data.keys().hasOnly(['name','timezone','ownerUid','ownerVersion','memberCount','createdAt'])
         && validText(request.resource.data.name,160) && validText(request.resource.data.timezone,80)
-        && request.resource.data.ownerUid == request.auth.uid && request.resource.data.ownerVersion == 1
+        && request.resource.data.ownerUid == request.auth.uid && request.resource.data.ownerVersion == 1 && request.resource.data.memberCount == 1
         && request.resource.data.createdAt == request.time
         && getAfter(memberPath(hid,request.auth.uid)).data.role == 'owner';
 
@@ -87,16 +132,32 @@ service cloud.firestore {
       // issued under the old ownership, including when a former owner later becomes owner again.
       function transfer() {
         let target = request.resource.data.ownerUid;
-        return owner(hid) && target != request.auth.uid && request.resource.data.ownerVersion == resource.data.ownerVersion + 1
+        return owner(hid) && active(target) && active(request.auth.uid) && target != request.auth.uid && request.resource.data.ownerVersion == resource.data.ownerVersion + 1
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ownerUid','ownerVersion'])
           && get(memberPath(hid,target)).data.role == 'adult' && getAfter(memberPath(hid,target)).data.role == 'owner'
           && getAfter(memberPath(hid,request.auth.uid)).data.role == 'adult';
       }
-      allow update: if transfer();
+      function membershipCountChange() {
+        let next = request.resource.data;
+        let old = resource.data.memberCount;
+        let uid = next.get('membershipUid', null) == null ? request.auth.uid : next.membershipUid;
+        let m = memberPath(hid, uid);
+        return signedIn() && old is int && next.memberCount is int && next.memberCount >= 1
+          && next.diff(resource.data).affectedKeys().hasOnly(['memberCount','membershipUid'])
+          && ((next.memberCount == old + 1 && self(uid) && active(resource.data.ownerUid) && !exists(m) && existsAfter(m))
+           || (next.memberCount == old - 1 && (self(uid) || owner(hid)) && exists(m) && !existsAfter(m)));
+      }
+      function retireHome() {
+        return erasingOwnHome(hid)
+          && request.resource.data.keys().hasOnly(['deletedAt']) && request.resource.data.deletedAt == request.time
+          && !existsAfter(memberPath(hid, request.auth.uid)) && !existsAfter(link(hid,request.auth.uid))
+          && getAfter(/databases/$(database)/documents/accountClosures/$(request.auth.uid)/households/$(hid)).data.deletedAt == request.time;
+      }
+      allow update: if transfer() || membershipCountChange() || retireHome();
 
       match /members/{uid} {
         function memberIdentity(v) {
-          return self(uid) && v.uid == uid && v.email == request.auth.token.email.lower()
+          return self(uid) && active(uid) && v.uid == uid && v.email == request.auth.token.email.lower()
             && v.name is string && v.name.size() <= 256 && v.joinedAt == request.time
             && getAfter(link(hid, uid)).data.role == v.role;
         }
@@ -104,6 +165,8 @@ service cloud.firestore {
           let path = invitePath(v.inviteId);
           let offer = get(path).data;
           return validToken(v.inviteId) && offer.householdId == hid && offer.role == v.role
+            && getAfter(home(hid)).data.memberCount == get(home(hid)).data.memberCount + 1
+            && getAfter(home(hid)).data.get('membershipUid', null) == null
             && !('redeemedBy' in offer) && getAfter(path).data.redeemedBy == uid;
         }
         function joined(v) {
@@ -118,27 +181,44 @@ service cloud.firestore {
         allow list: if member(hid);
         allow get: if self(uid) || member(hid);
         allow create: if joined(request.resource.data);
-        allow update: if owner(hid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+        allow update: if owner(hid) && active(request.auth.uid) && active(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
           && allowedRole(request.resource.data.role)
           && getAfter(link(hid,uid)).data.role == request.resource.data.role;
-        allow delete: if (self(uid) || owner(hid)) && resource.data.role != 'owner'
-          && !existsAfter(link(hid,uid)) && !existsAfter(slotPath(hid,emailKey(resource.data.email)));
+        function countDecreased() {
+          let next = getAfter(home(hid)).data;
+          let who = next.get('membershipUid', null) == null ? request.auth.uid : next.membershipUid;
+          return who == uid && next.memberCount == get(home(hid)).data.memberCount - 1;
+        }
+        function receiptIndexesWritten() {
+          return (self(uid) && erasing()) || (getAfter(departedHome(hid,uid)).data.leftAt == request.time
+            && getAfter(departedUser(hid,uid)).data.leftAt == request.time);
+        }
+        allow delete: if (self(uid) || (owner(hid) && active(request.auth.uid) && active(uid))) && !existsAfter(link(hid,uid))
+          && ((resource.data.role != 'owner' && countDecreased() && !existsAfter(slotPath(hid,emailKey(resource.data.email))) && receiptIndexesWritten())
+            || (self(uid) && erasingOwnHome(hid) && getAfter(home(hid)).data.deletedAt == request.time));
+      }
+      match /departedMembers/{uid} {
+        allow read: if erasingOwnHome(hid);
+        allow create, update: if leavingReceiptIndex(hid,uid);
+        allow delete: if (self(uid) && erasing()) || erasingOwnHome(hid);
       }
       match /inviteRecipients/{key} {
         function departing() {
           let m = memberPath(hid, request.auth.uid);
           return signedIn() && key == emailKey(get(m).data.email) && !existsAfter(m);
         }
+        allow list: if erasingOwnHome(hid);
         allow get: if owner(hid) || (signedIn() && key == emailKey(get(memberPath(hid,request.auth.uid)).data.email));
-        allow create, update: if owner(hid) && request.resource.data.keys().hasOnly(['token'])
+        allow create, update: if owner(hid) && active(request.auth.uid) && request.resource.data.keys().hasOnly(['token'])
           && validToken(request.resource.data.token)
           && getAfter(invitePath(request.resource.data.token)).data.householdId == hid
           && getAfter(invitePath(request.resource.data.token)).data.recipientKey == key;
-        allow delete: if owner(hid) || departing();
+        allow delete: if owner(hid) || departing()
+          || (erasing() && personalOffer(get(invitePath(resource.data.token)).data) && !existsAfter(invitePath(resource.data.token)));
       }
 
       // Inbox is part of the shared agenda snapshot. Spark has no import processor.
-      match /inbox/{entry} { allow read: if member(hid); }
+      match /inbox/{entry} { allow read: if member(hid); allow delete: if erasingOwnHome(hid); }
 
       // Manually maintained schedule. Every successful edit advances one revision.
       function recordCollections() {
@@ -229,19 +309,25 @@ service cloud.firestore {
           && recordText(d,'kid',1000) && recordText(d,'club',1000) && recordText(d,'priority',1000)
           && recordText(d,'dueLabel',1000) && recordText(d,'linkLabel',1000) && recordText(d,'eventId',1000) && recordText(d,'doneAt',1000);
       }
+      function recordSymbol(symbol) {
+        return symbol is string && symbol.size() <= 180000 && symbol.matches('data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*');
+      }
       function recordClub(d) {
         let symbol = d.get('symbol',null);
         return recordKeys(d,['name','short','sport','team','kids','personIds','system','contact','web','fees','notes','order','symbol','logoName'])
           && recordLabel(d,'name') && recordLink(d,'web') && recordList(d,'personIds',40) && recordList(d,'kids',40)
           && (d.get('order',null) == null || d.order is number)
-          && (symbol in [null,''] || (symbol is string && symbol.size() <= 180000 && symbol.matches('data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*')))
+          && (symbol in [null,''] || recordSymbol(symbol))
           && recordText(d,'short',1000) && recordText(d,'sport',1000) && recordText(d,'team',1000) && recordText(d,'system',1000)
           && recordText(d,'contact',1000) && recordText(d,'fees',1000) && recordText(d,'notes',3000) && recordText(d,'logoName',1000);
+      }
+      function recordTimestamp(value) {
+        return value is string && value.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z');
       }
       function recordValid(c, key) {
         let d = request.resource.data;
         return recordIdOK(key) && d.source == 'manual' && d.revision is int && d.revision >= 1
-          && d.updatedAt is string && d.updatedAt.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}[.][0-9]{3}Z')
+          && recordTimestamp(d.updatedAt)
           && (c == 'people' ? recordPerson(d)
              : c == 'events' ? recordEvent(d)
              : c == 'todos' ? recordTodo(d)
@@ -250,9 +336,16 @@ service cloud.firestore {
              : c == 'breaks' && recordBreak(d));
       }
       function recordEditor(c) {
-        return c == 'people' ? owner(hid) : c in recordCollections() && editor(hid);
+        return signedIn() && active(request.auth.uid) && (c == 'people' ? owner(hid) : c in recordCollections() && editor(hid));
       }
       match /{c}/{key} {
+        // A club migrated before manual record metadata was introduced can still
+        // receive a missing crest. Its original record and source stay intact.
+        allow update: if c == 'clubs' && owner(hid) && active(request.auth.uid)
+          && resource.data.get('symbol',null) == null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['symbol','revision','updatedAt'])
+          && recordSymbol(request.resource.data.symbol) && recordTimestamp(request.resource.data.updatedAt)
+          && request.resource.data.revision is int && request.resource.data.revision == resource.data.get('revision',0) + 1;
         allow read: if c in recordCollections() && member(hid);
         allow create: if (recordEditor(c) || (c == 'people' && bootstrapping(hid)))
           && recordValid(c,key) && request.resource.data.revision == 1
@@ -261,10 +354,11 @@ service cloud.firestore {
           && request.resource.data.revision == resource.data.revision + 1
           && (c != 'events' || request.resource.data.get('wasPossible',false) ==
               (resource.data.get('wasPossible',false) || resource.data.get('status','') == 'tentative'));
-        allow delete: if recordEditor(c) && resource.data.source == 'manual';
+        allow delete: if c in recordCollections() && (erasingOwnHome(hid) || (recordEditor(c) && resource.data.source == 'manual'));
       }
       match /members/{uid}/recordReceipts/{key} {
         allow get: if editor(hid) && request.auth.uid == uid;
+        allow list, delete: if (self(uid) && erasing()) || erasingOwnHome(hid);
         allow create: if editor(hid) && request.auth.uid == uid && recordIdOK(key)
           && request.resource.data.keys().hasOnly(['collection','recordId','revision','remove','at'])
           && recordEditor(request.resource.data.collection) && recordIdOK(request.resource.data.recordId)

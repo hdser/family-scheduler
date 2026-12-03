@@ -7,7 +7,7 @@ A private household agenda for Android and the web. The original board runs inde
 Open [Family Team Sheet staging](https://phoneapp-bf45e.web.app/) in Chrome on each phone. In Chrome’s menu, choose **Install app** or **Add to Home screen**. The previously distributed standalone demo opens its own local example. The staging installation uses the shared Firebase schedule.
 
 1. Tap **Continue with Google**, choose your Google account, and create a household. You can also use **Continue with email**. Add the people whose schedules you want to track and confirm the household time zone.
-2. Open **Settings → Family members → Invite an adult**. Choose whether the person can edit or view, enter the email they will sign in with, and share the invitation link privately.
+2. Tap **Invite an adult** on Today, or open **Settings → Family members → Invite an adult**. A child or adult schedule profile can appear on the board without a login. Choose whether the person can edit or view, enter the email they will sign in with, and share the invitation link privately.
 3. On the second phone, open the link, choose the Google account or email login matching the invitation, then tap **Accept invitation**. If the app asks you to verify your email, open the verification message, return to the invitation and tap **I verified my email**.
 4. Add an event with **+**. Try changing its venue on one phone and marking the child **Going** on the other. On a personal phone, **Settings → Offline access → Trust this device** enables offline agenda access and queues changes. On reconnect, competing edits to the same field appear for review.
 5. The three entry choices let you describe an activity, enter its fields, or consult a photo while filling in the event. The text reader runs on-device. In this edition, household members see the saved fields. The original photo is only visible during entry.
@@ -16,7 +16,7 @@ Open [Family Team Sheet staging](https://phoneapp-bf45e.web.app/) in Chrome on e
 
 This edition uses Firebase Authentication (Google and email/password), Cloud Firestore and Hosting. Its security rules and build directory are separate from the Functions edition. The staging project is `phoneapp-bf45e` with its default Firestore database in `europe-west1`. Widget pairing, push reminders, email forwarding, AI extraction and continuously updating calendar subscriptions require the full-service backend. A one-time calendar file export is available for possible events.
 
-From this directory, install dependencies with `npm ci`. With Java 21 and Playwright Chromium installed, run:
+From this directory, install dependencies with `npm ci` and `npm ci --prefix functions` (the migration test uses the Firebase Admin SDK). With Java 21 and Playwright Chromium installed, run:
 
 ```sh
 npm test
@@ -29,12 +29,27 @@ To deploy the Spark edition, select a Firebase project with Google and email/pas
 
 ```sh
 npm run build:spark
-npx firebase deploy --project "$STAGING_PROJECT" --config firebase.spark.json --only firestore:rules,hosting
+npx firebase deploy --project "$STAGING_PROJECT" --config firebase.spark.json --only firestore:rules
+node tools/migrate/spark-member-counts.mjs --project "$STAGING_PROJECT"
+node tools/migrate/spark-member-counts.mjs --project "$STAGING_PROJECT" --apply
+npx firebase deploy --project "$STAGING_PROJECT" --config firebase.spark.json --only hosting
 ```
 
-Keep emulators off for staging builds. To recover a release, restore the previous Spark rules from its Git commit and redeploy them, then use Hosting’s release history to roll back the website. Deploying the Functions configuration to this project would replace the direct-client rules and break shared edits.
+On an existing project, run the membership count migration with Application Default Credentials after the new rules are active. It counts sign-in accounts for each legacy household. Child and adult schedule profiles are separate. The first run previews the number of affected families and the second writes missing counts. A rerun verifies none remain. Keep these rules active during a Hosting rollback. Earlier membership rules allow counts to diverge and must be reconciled before using self-service deletion again.
 
-**Staging account deletion.** Signed-in users can submit a private request in Settings or at `/delete-account`. A project administrator processes `deletionRequests/{uid}` in the Firebase console. Check each membership in `users/{uid}/households`. Arrange transfer with a remaining caregiver before removing an owner. For shared households, revoke the account’s invitations, remove its recipient slot, membership (including its edit receipts) and private household index. For a household whose last owner requests deletion, remove its schedule and subcollections as well. Delete the user's private profile and Auth account, then remove the completed request. Firestore subcollections require recursive deletion. [Firestore deletion guide](https://firebase.google.com/docs/firestore/manage-data/delete-data)
+**Delete an account.** Open **Settings → Account and membership → Delete my account**, then confirm **Delete account**. The app removes the sign-in identity, signs out and clears its cached household data. A sole account holder’s family and schedule are deleted too. An owner with other members transfers ownership to another adult in **Settings → Family members** first. An interrupted deletion can resume from sign-in. Older sessions may require identity verification. Previous administrator requests do not start a deletion automatically. The public entry point is `/delete-account`.
+
+Deletion retains minimal ID and timestamp markers to prevent stale clients from recreating erased data. Households track departures for cleanup of edit receipts. For members who left before these rules were installed, old receipt metadata can remain under an absent member document. Administrators can remove these receipts under the known historical membership path, or identify retired household IDs from `accountClosures/{uid}/households` and recursively clean their remaining member subcollections while keeping the retirement markers.
+
+## Transfer your current board
+
+For a complete transfer, open the signed-in original board and choose **Export for Family Team Sheet**. Save the JSON on your device. If the published Claude artifact still has the old page, update the HTML of the **same artifact** with the newly built `dist/index.html` to enable that button. Its existing database supplies the export. For events from the current calendar view, the older board already offers **Export to calendar**.
+
+In the destination household, open **Settings → Import schedule or logos**, choose the JSON, calendar file or original `logos.json`, then tap **Preview import**. Check the household, counts and warnings before choosing **Import**. The complete board export carries schedule profiles, events, weekly activities and their exceptions, tasks, clubs, timetables, breaks and the available logo library. The app matches existing profiles by name and role, keeps IDs for linked schedule items and adds missing records. The review counts existing and conflicting items so repeat imports preserve household edits. Assigned club crests appear for other signed-in family members. The complete searchable symbol library is stored on the importing device.
+
+A calendar file transfers its dated events and supported weekly activities. Use the complete JSON to carry the other board data. Attachments and the old Google Calendar synchronization are separate from the shared agenda. The calendar reader uses [ICAL.js](https://github.com/kewisch/ical.js).
+
+Use **Settings → Export schedule and logos** to make a portable backup of the current app schedule with the logo library on that device.
 
 ## Demo and full-service edition
 

@@ -50,6 +50,7 @@ import { addDays, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription } from '../shared/event-description.js';
 import { seriesSummary, weekdays, weeklyRecap, weeklySpan } from './weekly-event.js';
 import { exportPossibleEvents, possibleEventPicker, personalCalendarActions } from './match-calendars.js';
+import { householdImportView, submitHouseholdImport } from './household-import.js';
 
 const grid = (a, b) => '<div class="form-grid">' + a + b + '</div>';
 const save = (label) => '<div class="form-footer">' + submit(label) + '</div>';
@@ -1073,6 +1074,10 @@ function settings(s) {
       .map(h => rowButton(h.name, h.role, 'select-household', h.id, 'users')).join(''));
   if (s.mode === 'demo')
     body = '<p class="demo-info">This is a fictional household. Demo edits stay in this browser.</p>' + body;
+  if (isOwner(s))
+    body += section('Schedule files',
+      rowButton('Import schedule or logos', 'Add items from a board, calendar, or logo file.', 'schedule-import', '', 'upload') +
+      rowButton('Export schedule and logos', 'Save a file to import into another Team Sheet.', 'schedule-export', '', 'calendar'));
   body += section(
     'Clubs',
     rowButton('Club directory', s.clubs.length + ' clubs and organisations', 'clubs', '', 'flag'),
@@ -1126,14 +1131,13 @@ function settings(s) {
   body += section(
     'Account',
     (isOwner(s) ? rowButton('Export household data', 'Download a JSON copy.', 'export', '', 'upload') : '') +
-      (s.mode === 'demo' ? '' : rowButton('Sign out', s.user?.email, 'signout')) +
-      rowButton(
+      (s.mode === 'demo' ? '' : rowButton('Sign out', s.user?.email, 'signout') + rowButton(
         'Account and membership',
         'Manage your membership or delete your account.',
         'account',
         '',
         'settings',
-      ),
+      )),
   );
   return ['Settings', body + '<p class="privacy-link">' + privacyLink + '</p>'];
 }
@@ -1146,7 +1150,7 @@ function members(s) {
   });
   const list = section(
     'Schedule profiles',
-    '<p>Choose who an activity belongs to, from school lessons to work shifts.</p>' +
+    '<p>Add a profile to put someone on the schedule. To give an adult access on their phone, send them an invitation.</p>' +
       (owner ? btn('Add family member', 'person-add', { cls: 'button primary', glyph: 'plus' }) : '') +
       (profiles.join('') || '<p class="hint">Your household has no profiles yet.</p>'),
   );
@@ -1477,6 +1481,10 @@ export function modalContent(s, u, m) {
       return reviewView(s, m.id);
     case 'settings':
       return settings(s);
+    case 'schedule-import':
+    case 'review-schedule-import':
+    case 'import-complete':
+      return householdImportView(s, m);
     case 'clubs':
       return clubDirectory(s);
     case 'club-edit':
@@ -1535,6 +1543,26 @@ export function modalContent(s, u, m) {
       return feeds(s);
     case 'conflicts':
       return conflictView(s);
+    case 'confirm-deletion':
+      return [
+        'Delete your account?',
+        '<p>This permanently deletes the Team Sheet account for <strong>' + H(s.user?.email) +
+        '</strong> and signs you out. Any household where you are the only member, including its schedule, will also be deleted. Other households keep their schedules.</p>' +
+        (s.pending?.length || s.conflicts?.length ? '<p>Unsynced edits on this device will be discarded.</p>' : '') +
+        '<div class="actions">' + btn('Cancel', 'back') +
+        btn('Delete account', 'confirm-account-deletion', { id: m.id, cls: 'button danger' }) + '</div>',
+      ];
+    case 'verify-deletion': {
+      const providers = (s.user?.providerData || []).map(p => p.providerId);
+      return [
+        'Confirm your identity',
+        '<p>Sign in again as <strong>' + H(s.user?.email) + '</strong> to continue with account deletion.</p>' +
+        (providers.includes('google.com') ? btn('Verify with Google', 'verify-deletion-google', { id: m.id }) : '') +
+        (providers.includes('password') ? '<form data-form="verify-deletion">' +
+          field('Password', 'password', { type: 'password', required: true, attrs: 'autocomplete="current-password"' }) +
+          submit('Verify password') + '</form>' : '') + btn('Cancel', 'back', { cls: 'text-button' }),
+      ];
+    }
     case 'account':
       return [
         'Account and membership',
@@ -1547,7 +1575,7 @@ export function modalContent(s, u, m) {
             'Membership',
             '<div class="actions">' +
               (s.spark && (!s.household || isOwner(s)) ? '' : btn('Leave household', 'leave-household', { cls: 'button danger' })) +
-              btn(s.spark ? 'Request account deletion' : 'Delete my account', 'delete-account', { cls: 'button danger' }) +
+              btn('Delete my account', 'delete-account', { cls: 'button danger' }) +
               '</div>',
           ),
       ];
@@ -1662,6 +1690,8 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     if (await exportPossibleEvents(s, m, form)) notify('Possible events calendar ready.');
     return;
   }
+  if (type === 'preview-schedule-import' || type === 'apply-schedule-import')
+    return submitHouseholdImport({ store, s, m, open }, form);
   if (type.startsWith('symbol-') || type === 'club-edit')
     return symbolSubmit({ s, store, m, open, notify }, form);
   if (type === 'household') {
@@ -1678,6 +1708,11 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
   if (type === 'email-auth') {
     await store.signIn(v('email'), String(f.get('password')), v('mode') === 'create');
     close();
+    return;
+  }
+  if (type === 'verify-deletion') {
+    await store.verifyDeletion(m.id, 'password', String(f.get('password')));
+    open({ name: 'confirm-deletion', id: m.id }, true);
     return;
   }
   if (type === 'connect-google') {

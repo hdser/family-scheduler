@@ -9,7 +9,7 @@ import {
   symbolLimit,
   normalizeName,
 } from '../shared/club-symbols.js';
-import { localGet, localSet } from './local.js';
+import { localGet, updateLocal } from './local.js';
 import {
   H,
   btn,
@@ -344,7 +344,7 @@ export function symbolForm(s, m) {
     ];
   return [
     'Import club symbols',
-    '<form data-form="symbol-import"><label class="field">Original board or exported logos.json<input type="file" name="pack" accept="application/json,.json" required></label><p class="muted">This replaces this device’s symbol library for this household. Club assignments are kept. You can export the current library first.</p>' +
+    '<form data-form="symbol-import"><label class="field">Original board or exported logos.json<input type="file" name="pack" accept="application/json,.json" required></label><p class="muted">Add icons and club names to this device’s symbol library.</p>' +
       submit('Import library') +
       '</form>',
   ];
@@ -376,7 +376,7 @@ async function resizedImage(file, legacyVector = false) {
     URL.revokeObjectURL(url);
   }
 }
-async function decodeImport(doc) {
+export async function decodeImport(doc) {
   // Some original example libraries contain SVG crests. Decode them as inert images and store pixels.
   if (doc?.v === 2 && Array.isArray(doc.l) && doc.l.length <= symbolLimit) {
     for (const row of doc.l) {
@@ -401,11 +401,70 @@ async function decodeImport(doc) {
   }
   return parseLogoPack(doc);
 }
+export async function exportLogoPack(s) {
+  const scope = scopeOf(s);
+  await loading;
+  if (!scope || scope !== activeScope) throw Error('Open the household and try again.');
+  return logoPack(library(s).rows);
+}
+function mergeSymbols(base, incoming) {
+  const rows = base.map(r => ({ ...r, names: [...r.names] }));
+  const byArtwork = new Map();
+  const artwork = r => normalizeName(r.sport) + ':' + r.image;
+  const index = r => {
+    const key = artwork(r);
+    if (!byArtwork.has(key)) byArtwork.set(key, []);
+    byArtwork.get(key).push(r);
+  };
+  rows.forEach(index);
+  let added = 0;
+  const renamed = new Set();
+  for (const row of incoming) {
+    const names = new Set(row.names.map(normalizeName));
+    const found = byArtwork.get(artwork(row))?.find(r => r.names.some(n => names.has(normalizeName(n))));
+    if (found) {
+      const newNames = row.names.filter(n => !found.names.includes(n));
+      if (newNames.length) {
+        found.names = [...new Set([...row.names, ...found.names])];
+        renamed.add(found);
+      }
+    } else {
+      const copy = { ...row, names: [...row.names] };
+      rows.push(copy);
+      index(copy);
+      added++;
+    }
+  }
+  const pack = logoPack(rows);
+  parseLogoPack(pack);
+  return { pack, rows, added, updated: renamed.size };
+}
+export async function previewLogoImport(s, rows) {
+  const current = await exportLogoPack(s);
+  const merged = mergeSymbols(current.l.length ? parseLogoPack(current) : [], rows);
+  return { added: merged.added, updated: merged.updated };
+}
+export async function importLogoRows(s, rows) {
+  const scope = scopeOf(s);
+  await loading;
+  if (!isOwner(s) || !scope || activeScope !== scope) throw Error('Open the household as its owner to import logos.');
+  const { result } = await updateLocal('club-symbols:' + scope, stored => {
+    if (scopeOf(s) !== scope || activeScope !== scope) throw Error('Household changed. Select the file again.');
+    const base = stored ? parseLogoPack(stored) : s.mode === 'demo' ? sample : [];
+    const merged = mergeSymbols(withAssignedSymbols(base, s.clubs), rows);
+    return { data: merged.pack, result: merged };
+  });
+  if (activeScope === scope) {
+    imported = result.rows;
+    cache = null;
+  }
+  return { added: result.added, updated: result.updated };
+}
 export async function symbolSubmit({ s, store, m, open, notify }, form) {
   const type = form.dataset.form,
     f = new FormData(form);
   if (type === 'symbol-import') {
-    if (!isOwner(s)) throw Error('A household owner can replace the symbol library.');
+    if (!isOwner(s)) throw Error('A household owner can import symbols.');
     const captured = scopeOf(s);
     await loading;
     const file = f.get('pack');
@@ -418,12 +477,10 @@ export async function symbolSubmit({ s, store, m, open, notify }, form) {
     }
     const rows = await decodeImport(doc);
     if (activeScope !== captured) throw Error('Household changed. Please select the file again.');
-    await localSet('club-symbols:' + captured, logoPack(rows));
+    const result = await importLogoRows(s, rows);
     if (activeScope !== captured) return;
-    imported = rows;
-    cache = null;
     open({ name: 'symbol-library' }, true);
-    notify(rows.length + ' icons imported.');
+    notify(result.added + ' icons added. ' + result.updated + ' icons gained club names.');
     return;
   }
   if (!canEdit(s)) throw Error('An adult household member can edit clubs.');

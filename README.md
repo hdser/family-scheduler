@@ -69,6 +69,17 @@ Colours live at the top of `board/index.src.html` (`--k1`, `--k2` for the kids, 
 
 Republishing never touches the data: the page reads everything from the artifact database.
 
+### Move a schedule to the phone app
+
+Open the updated board while signed in. Under **Up next**, tap **Export for Family Team Sheet**
+below the day range. Save the JSON file. In the phone app, open **Settings → Import schedule or logos**,
+choose the file and review the destination household before importing.
+
+The export uses the full board, including hidden events, attendance, completed to-dos, weekly
+practices, school lessons, shifts, breaks and the club logo library embedded in the board.
+A board without logo images still exports its clubs. Attached files live in the original
+artifact. The export carries their references.
+
 ## Keeping personal data out of git
 
 - `private/` and `dist/` are in `.gitignore`.

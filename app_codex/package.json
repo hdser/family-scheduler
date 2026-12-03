@@ -27,7 +27,8 @@
     "dev:spark": "node tools/spark-test.mjs --serve"
   },
   "dependencies": {
-    "firebase": "12.10.0"
+    "firebase": "12.10.0",
+    "ical.js": "2.2.1"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

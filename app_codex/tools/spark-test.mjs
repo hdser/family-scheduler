@@ -30,8 +30,10 @@ if (process.argv.includes('--inside-emulators')) {
   if (process.env.FIRESTORE_EMULATOR_HOST !== host + ':' + ports.firestore ||
       process.env.FIREBASE_AUTH_EMULATOR_HOST !== host + ':' + ports.auth)
     throw Error('Start the isolated Spark emulators via npm run test:spark.');
+  // The migration suite needs an isolated database while it enumerates existing households.
+  await run(process.execPath, ['--test', 'tests/spark-member-counts.test.js']);
   // Exercise actual rules with authenticated SDK clients before bundling the phone app.
-  await run(process.execPath, ['--test', 'tests/spark-access.test.js', 'tests/spark-records.test.js', 'tests/spark-transfer.test.js']);
+  await run(process.execPath, ['--test', 'tests/spark-access.test.js', 'tests/spark-records.test.js', 'tests/spark-transfer.test.js', 'tests/spark-deletion.test.js', 'tests/schedule-persistence.test.js']);
   if (!sourceOnly) {
     await buildPhoneApp();
     await run(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', '--config', 'tests/playwright.spark.config.js']);

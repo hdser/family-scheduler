@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { devices, expect, test } from '@playwright/test';
-import { button, dialog, inviteCaregiver, openSettings, password, submitAccount, verifyEmail } from './connected-household.js';
+import { button, dialog, fillInvitation, inviteCaregiver, openSettings, password, submitAccount, verifyEmail } from './connected-household.js';
 import { authOrigin, host, origin, ports, projectId } from './spark-emulators.js';
 
 async function signUp(page, email, invite) {
@@ -175,7 +175,8 @@ test('two signed-in phones share an event and resolve offline edits on the free 
     await signUp(page, 'owner-' + run + '@example.com');
     await createHousehold(page, name);
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
-    const displayedLink = await inviteCaregiver(page, guestEmail);
+    await page.locator('main').getByRole('button', { name: /Invite an adult/ }).click();
+    const displayedLink = await fillInvitation(page, guestEmail);
     await button(dialog(page), 'Copy').click();
     await expect(page.getByRole('status')).toContainText('Copied.');
     const copiedLink = await page.evaluate(() => navigator.clipboard.readText());
@@ -281,27 +282,195 @@ test('two signed-in phones share an event and resolve offline edits on the free 
   }
 });
 
-test('a signed-out adult without a household can request deletion from the public page', async ({ page, request }) => {
+const authEndpoint = authOrigin + '/identitytoolkit.googleapis.com/v1/accounts:';
+const firestoreDocuments = 'http://' + host + ':' + ports.firestore + '/v1/projects/' + projectId +
+  '/databases/(default)/documents/';
+const emulatorAdmin = { Authorization: 'Bearer owner' };
+
+const savedHomes = (page) => page.evaluate(() => new Promise((resolve, reject) => {
+  const request = indexedDB.open('team-sheet-device-v1');
+  request.onerror = () => reject(request.error);
+  request.onsuccess = () => {
+    const db = request.result;
+    const read = db.transaction('records').objectStore('records').getAll();
+    read.onsuccess = () => { db.close(); resolve(read.result.flatMap(row => row?.household?.name || [])); };
+    read.onerror = () => { db.close(); reject(read.error); };
+  };
+}));
+
+async function expectAccountGone(page, request, token) {
+  await expect(button(page, 'Continue with Google')).toBeVisible();
+  await page.reload();
+  await expect(button(page, 'Continue with Google')).toBeVisible();
+  await expect(page.locator('.household-name')).toHaveCount(0);
+  const oldAccount = await request.post(authEndpoint + 'lookup?key=demo', { data: { idToken: token } });
+  expect(oldAccount.status()).toBe(400);
+  expect((await oldAccount.json()).error.message).toMatch(/USER_NOT_FOUND|INVALID_ID_TOKEN/);
+}
+
+test('deleting a sole-owner Google account removes its family and signs the phone out', async ({ page, request }) => {
+  const email = 'family-owner-' + randomUUID() + '@example.com';
+  await page.goto('/');
+  await button(page, 'Continue with Google').click();
+  const response = page.waitForResponse(r => r.url().startsWith(authOrigin) && r.url().includes('accounts:signInWithIdp?'));
+  await addGoogleIdentity(page, email);
+  const account = await (await response).json();
+  expect(account.localId).toBeTruthy();
+  await createHousehold(page, 'Fictional deletion family');
+  let hid;
+  await expect.poll(async () => {
+    const profile = await request.get(firestoreDocuments + 'users/' + account.localId, { headers: emulatorAdmin });
+    hid = (await profile.json()).fields?.householdId?.stringValue;
+    return hid;
+  }).toBeTruthy();
+  const homeUrl = firestoreDocuments + 'households/' + hid;
+  await openSettings(page);
+  const sheet = dialog(page);
+  await sheet.locator('[data-action=devices]').click();
+  await button(sheet, 'Trust this device').click();
+  await expect.poll(() => savedHomes(page)).toEqual(['Fictional deletion family']);
+  await openSettings(page);
+  await sheet.locator('[data-action=account]').click();
+  await button(sheet, 'Delete my account').click();
+  await button(sheet, 'Cancel').click();
+  await expect(button(sheet, 'Delete my account')).toBeVisible();
+  expect((await request.get(homeUrl, { headers: emulatorAdmin })).status()).toBe(200);
+  await button(sheet, 'Delete my account').click();
+  await button(sheet, 'Delete account').click();
+  await expectAccountGone(page, request, account.idToken);
+  await expect.poll(() => savedHomes(page)).toEqual([]);
+  const erased = await (await request.get(homeUrl, { headers: emulatorAdmin })).json();
+  expect(Object.keys(erased.fields)).toEqual(['deletedAt']);
+  for (const url of [homeUrl + '/members/' + account.localId, firestoreDocuments + 'users/' + account.localId]) {
+    expect((await request.get(url, { headers: emulatorAdmin })).status()).toBe(404);
+  }
+  expect((await (await request.get(homeUrl + '/people', { headers: emulatorAdmin })).json()).documents || []).toEqual([]);
+  // A later, explicit Google sign-in starts a fresh account.
+  await button(page, 'Continue with Google').click();
+  await googleChooserReady(page);
+  const nextSignin = page.waitForResponse(r => r.url().startsWith(authOrigin) && r.url().includes('accounts:signInWithIdp?'));
+  // The Auth emulator builds its Google account list from existing Firebase users.
+  await addGoogleIdentity(page, email);
+  const fresh = await (await nextSignin).json();
+  expect(fresh.localId).toBeTruthy();
+  expect(fresh.localId).not.toBe(account.localId);
+  await expect(page.getByRole('heading', { name: 'Set up your household.' })).toBeVisible();
+  await expect(page.locator('.household-name')).toHaveCount(0);
+});
+
+test('a second trusted phone clears the deleted family and signs out when it reconnects', async ({ browser, page }) => {
+  const second = await browser.newContext({ ...devices['Pixel 7'], baseURL: origin });
+  const email = 'two-phones-' + randomUUID() + '@example.com';
+  const name = 'Two trusted phones family';
+  try {
+    await signUp(page, email);
+    await createHousehold(page, name);
+    const other = await second.newPage();
+    await other.goto('/');
+    await button(other, 'Continue with email').click();
+    await submitAccount(other, email, 'signin');
+    await expect(other.locator('.household-name')).toHaveText(name);
+    await openSettings(other);
+    await dialog(other).locator('[data-action=devices]').click();
+    await button(dialog(other), 'Trust this device').click();
+    await expect.poll(() => savedHomes(other)).toEqual([name]);
+    await second.setOffline(true);
+    await openSettings(page);
+    await dialog(page).locator('[data-action=account]').click();
+    await button(dialog(page), 'Delete my account').click();
+    await button(dialog(page), 'Delete account').click();
+    await expect(button(page, 'Continue with Google')).toBeVisible();
+    await second.setOffline(false);
+    await expect(button(other, 'Continue with Google')).toBeVisible({ timeout: 25_000 });
+    await expect.poll(() => savedHomes(other)).toEqual([]);
+    await other.reload();
+    await expect(button(other, 'Continue with Google')).toBeVisible();
+    await expect(other.locator('.household-name')).toHaveCount(0);
+  } finally {
+    await second.close();
+  }
+});
+
+test('a signed-out adult with an old request can delete their household-free account from the public page', async ({ page, request }) => {
   const email = 'deletion-' + randomUUID() + '@example.com';
-  const signup = await request.post(authOrigin + '/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo', {
+  const signup = await request.post(authEndpoint + 'signUp?key=demo', {
     data: { email, password, returnSecureToken: true },
   });
-  expect(signup.ok()).toBe(true);
   const account = await signup.json();
+  expect(account.localId).toBeTruthy();
+  const legacy = firestoreDocuments + 'deletionRequests/' + account.localId;
+  expect((await request.patch(legacy, { headers: emulatorAdmin,
+    data: { fields: { requestedAt: { timestampValue: new Date().toISOString() } } },
+  })).ok()).toBe(true);
   await page.goto('/delete-account');
-  await page.getByRole('link', { name: 'Open deletion request' }).click();
+  await page.getByRole('link', { name: 'Open account settings' }).click();
   await button(page, 'Continue with email').click();
   await submitAccount(page, email, 'signin');
   const sheet = dialog(page);
   await expect(sheet).toContainText(email);
-  await button(sheet, 'Request account deletion').click();
-  await button(sheet, 'Send request').click();
-  const url = 'http://' + host + ':' + ports.firestore + '/v1/projects/' + projectId +
-    '/databases/(default)/documents/deletionRequests/' + account.localId;
-  await expect.poll(async () => (await request.get(url, { headers: { Authorization: 'Bearer owner' } })).status()).toBe(200);
-  const saved = await (await request.get(url, { headers: { Authorization: 'Bearer owner' } })).json();
-  expect(saved.fields.requestedAt.timestampValue).toBeTruthy();
-  expect((await request.get(url, { headers: { Authorization: 'Bearer ' + account.idToken } })).status()).toBe(403);
+  // Advance only this browser's session age. The account stays usable until confirmation.
+  await page.clock.setFixedTime(new Date(Date.now() + 15 * 60_000));
+  await button(sheet, 'Delete my account').click();
+  await expect(sheet.getByRole('heading', { name: 'Confirm your identity' })).toBeVisible();
+  expect((await request.get(legacy, { headers: emulatorAdmin })).status()).toBe(200);
+  await page.clock.setFixedTime(new Date());
+  await sheet.getByLabel('Password', { exact: true }).fill(password);
+  await button(sheet, 'Verify password').click();
+  await button(sheet, 'Delete account').click();
+  await expectAccountGone(page, request, account.idToken);
+  expect((await request.get(legacy, { headers: emulatorAdmin })).status()).toBe(404);
+});
+
+test('a board import reaches an invited phone with its club logo and preserves a later venue change', async ({ page, browser, request }) => {
+  const second = await browser.newContext({ ...devices['Pixel 7'], baseURL: origin });
+  try {
+    const viewer = await second.newPage(), ownerSheet = dialog(page);
+    const run = randomUUID(), home = 'Schedule family ' + run.slice(0, 6), email = 'reader-' + run + '@example.com';
+    await signUp(page, 'schedule-owner-' + run + '@example.com');
+    await createHousehold(page, home);
+    await page.locator('[data-action=invite-adult]').click();
+    await ownerSheet.getByLabel('Access').selectOption('viewer');
+    const invite = await fillInvitation(page, email);
+    await signUp(viewer, email, invite);
+    await button(viewer, 'Accept invitation').click();
+    await expect(viewer.locator('.household-name')).toHaveText(home);
+    await openSettings(viewer);
+    await expect(dialog(viewer).locator('[data-action=schedule-import]')).toHaveCount(0);
+    await dialog(viewer).locator('[data-action=clubs]').click();
+    const viewerClub = dialog(viewer).locator('[data-action=club][data-id=bluehk]');
+    const pack = await (await request.get('/icons/fictional-clubs.json')).json();
+    const crest = pack.l[0][2], records = { clubs: { bluehk: { name: 'Fictional Blue HK', sport: 'Handball' } },
+      events: { 'board-practice': { title: 'Family handball', start: '2027-01-17T17:00', end: '2027-01-17T18:00',
+        place: 'Practice hall', club: 'bluehk' } } };
+    const board = { format: 'family-team-sheet', version: 1, family: { board: { title: home, timezone: 'UTC' },
+      kids: [], adults: [], clubs: [] }, records, logos: { v: 2, l: [['Handball', ['Fictional Blue HK'], crest]] } };
+    const review = async () => {
+      await openSettings(page);
+      await ownerSheet.locator('[data-action=schedule-import]').click();
+      await ownerSheet.getByLabel('Schedule or logo file').setInputFiles({
+        name: 'board.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(board)),
+      });
+      await button(ownerSheet, 'Preview import').click();
+      await expect(ownerSheet.getByRole('heading', { name: 'Review import' })).toBeVisible();
+    };
+    await review();
+    await button(ownerSheet, 'Close').click();
+    await expect(viewerClub).toHaveCount(0);
+    await review();
+    await button(ownerSheet, 'Import').click();
+    await expect(ownerSheet).toContainText('2 schedule items added');
+    await expect(viewerClub.locator('img')).toHaveAttribute('src', crest);
+    await viewer.goto('/?event=board-practice');
+    await expect(dialog(viewer).getByRole('heading', { name: 'Family handball' })).toBeVisible();
+    await expect(dialog(viewer)).toContainText('Practice hall');
+    await page.goto('/?event=board-practice');
+    await changeVenue(page, 'Updated hall');
+    await expect(dialog(viewer)).toContainText('Updated hall');
+    await review();
+    await expect(ownerSheet).toContainText('same ID with different details');
+    await expect(button(ownerSheet, 'Import')).toHaveCount(0);
+    await expect(dialog(viewer)).toContainText('Updated hall');
+  } finally { await second.close(); }
 });
 
 test('a caregiver can return to their original household and clear its trusted offline copy on sign-out', async ({ page, browser }) => {
@@ -309,16 +478,6 @@ test('a caregiver can return to their original household and clear its trusted o
   const run = randomUUID();
   const email = 'caregiver-' + run + '@example.com';
   const home = 'First family ' + run.slice(0, 6), otherHome = 'Second family ' + run.slice(0, 6);
-  const savedHomes = () => page.evaluate(() => new Promise((resolve, reject) => {
-    const request = indexedDB.open('team-sheet-device-v1');
-    request.onerror = () => reject(request.error);
-    request.onsuccess = () => {
-      const db = request.result;
-      const read = db.transaction('records').objectStore('records').getAll();
-      read.onsuccess = () => { db.close(); resolve(read.result.flatMap(row => row?.household?.name || [])); };
-      read.onerror = () => { db.close(); reject(read.error); };
-    };
-  }));
   try {
     await signUp(page, email);
     await createHousehold(page, home);
@@ -342,11 +501,11 @@ test('a caregiver can return to their original household and clear its trusted o
     await expect(sheet.getByRole('button', { name: new RegExp(otherHome) })).toBeVisible();
     await sheet.locator('[data-action=devices]').click();
     await button(sheet, 'Trust this device').click();
-    await expect.poll(savedHomes).toEqual([home]);
+    await expect.poll(() => savedHomes(page)).toEqual([home]);
     await openSettings(page);
     await sheet.locator('[data-action=signout]').click();
     await expect(button(page, 'Continue with email')).toBeVisible();
-    await expect.poll(savedHomes).toEqual([]);
+    await expect.poll(() => savedHomes(page)).toEqual([]);
     await page.reload();
     await expect(button(page, 'Continue with email')).toBeVisible();
     await expect(page.locator('body')).not.toContainText(home);

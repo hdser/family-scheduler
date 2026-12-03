@@ -26,9 +26,16 @@ ID = re.compile(r"^[a-z][a-z0-9_]*$")
 
 def js_values(cfg):
     clubs = cfg["clubs"]
+    # This subset travels with the household's schedule. Keep the private config out of the download.
+    family = {
+        "board": {k: cfg["board"][k] for k in ("title", "timezone")},
+        **{group: [{"id": p["id"], "name": p["name"]} for p in cfg[group]] for group in ("kids", "adults")},
+        "clubs": [{"id": c["id"], "logo_name": c.get("logo_name") or c["id"], "sport": c["sport"]} for c in clubs],
+    }
     obj = lambda f: "{" + ",".join(f'{c["id"]}:{json.dumps(f(c), ensure_ascii=False)}' for c in clubs) + "}"
     match = "||".join(f'(e.club==={json.dumps(c["id"])}&&/{c["match"]}/i.test(t))' for c in clubs if c.get("match"))
     return {
+        "export_family": json.dumps(family, ensure_ascii=False).replace("</", "<\\/"),
         "ownclub": obj(lambda c: c.get("logo_name") or c["id"]),
         "clubsport": obj(lambda c: c["sport"]),
         "own_match": match or "false",
