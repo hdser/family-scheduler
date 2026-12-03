@@ -27,6 +27,21 @@ async function waitForOfflineShell(page) {
       await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
   });
 }
+async function shareTextFromAndroid(page, text) {
+  await page.evaluate(message => {
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.enctype = 'multipart/form-data';
+    form.action = '/share-target';
+    const input = document.createElement('textarea');
+    input.name = 'text';
+    input.value = message;
+    form.append(input);
+    document.body.append(form);
+    form.submit();
+  }, text);
+  await expect(page).toHaveURL(/share=/);
+}
 async function openPossibleEvents(page) {
   const settings = await openCalendarSettings(page);
   await settings.getByRole('button', { name: 'Calendar subscriptions', exact: true }).click();
@@ -40,10 +55,73 @@ async function readCalendarDownload(page, button) {
   for await (const chunk of await download.createReadStream()) chunks.push(chunk);
   return { filename: download.suggestedFilename(), ics: Buffer.concat(chunks).toString('utf8') };
 }
+async function openEmailEntry(page) {
+  await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: /^Add from email/ }).click();
+  await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
+  return sheet;
+}
+test('opening or sharing an HTML email file offline reads the table and leaves remote content unloaded', { tag: '@description' }, async ({page, context}) => {
+  const raw = ['Subject: Team training', 'Date: Thu, 3 Dec 2026 00:20:00 +0200', 'Content-Type: text/html; charset=utf-8', '',
+    '<html><head><style>.secret { color: red }</style></head><body><p>Dear parents,</p><table>',
+    '<tr><td><p>Basketball training on 22 December 2026</p></td><td>16:00–18:00</td><td>at North Arena</td></tr>',
+    '</table><img src="https://tracking.example.org/email.gif"><script>window.emailRan = true</script></body></html>'].join('\r\n');
+  const externalRequests = [];
+  page.on('request', request => { if (request.url().includes('tracking.example.org')) externalRequests.push(request.url()); });
+  await page.goto('/');
+  await waitForOfflineShell(page);
+  await context.setOffline(true);
+  const sheet = await openEmailEntry(page);
+  await sheet.locator('input[name=emailFile]').setInputFiles({ name:'invite.eml', mimeType:'message/rfc822', buffer:Buffer.from(raw) });
+  async function checkReview() {
+    await expect(sheet.getByRole('heading', {name:'Review email'})).toBeVisible();
+    await expect(sheet.locator('.email-item')).toHaveCount(1);
+    await sheet.getByRole('button', {name:'Back', exact:true}).click();
+    const text = await sheet.locator('textarea[name=description]').inputValue();
+    expect(text).toContain('Date: Thu, 3 Dec 2026 00:20:00 +0200');
+    expect(text).toContain('Basketball training on 22 December 2026 16:00–18:00 at North Arena');
+    expect(text).not.toMatch(/\.secret|emailRan|tracking\.example/);
+    expect(externalRequests).toEqual([]);
+    await closeSheet(page);
+  }
+  await checkReview();
+  await page.evaluate(source => {
+    const form = document.createElement('form'), input = document.createElement('input');
+    form.method = 'POST'; form.enctype = 'multipart/form-data'; form.action = '/share-target';
+    const files = new DataTransfer();
+    files.items.add(new File([source], 'invite.eml', {type:'message/rfc822'}));
+    input.type = 'file'; input.name = 'files'; input.files = files.files;
+    form.append(input); document.body.append(form); form.submit();
+  }, raw);
+  await expect(page).toHaveURL(/share=/);
+  await checkReview();
+});
+const forwardedWorkshop = [
+  '---------- Forwarded message ---------',
+  'From: The club <coach@example.org>',
+  'Date: 1 February 2031 at 09:00',
+  'Subject: Basketball practice',
+  '',
+  'Hello parents,',
+  'Basketball practice for Alva on 2031-02-04 from 16:00 to 18:00 at Maple Hall.',
+  '',
+  'Best regards,',
+  'The club',
+].join('\n');
+const swedishCup = [
+  'Hej alla föräldrar! Vintercupen 2026 närmar sig.',
+  'Vintercupen spelas 26–29 december i Nordhallen.',
+  'Kioskpass: 27 december kl. 16.30–18.30 i Nordhallen.',
+  'Svara senast 4 december.',
+  '',
+  'Vänliga hälsningar,',
+  'Klubbkansliet',
+].join('\n');
 for (const allowPaste of [true, false]) {
   const scenario = allowPaste ? 'reads the clipboard on request' : 'allows manual paste when clipboard access is denied';
   test('Add from email ' + scenario + ' and preserves the text through review', { tag: '@description' }, async ({ page }) => {
-    const text = 'Basketball practice for Alva on 2031-02-04 from 16:00 to 18:00 at Maple Hall';
+    const text = forwardedWorkshop;
     await page.addInitScript(({ allowPaste, text }) => {
       window.emailClipboardReads = 0;
       Object.defineProperty(navigator, 'clipboard', { value: {
@@ -55,13 +133,10 @@ for (const allowPaste of [true, false]) {
       } });
     }, { allowPaste, text });
     await page.goto('/?calendar=day&date=2031-02-04');
-    await page.getByRole('button', { name: 'Household settings', exact: true }).click();
-    const sheet = page.getByRole('dialog');
-    await sheet.getByRole('button', { name: /^Add from email/ }).click();
-    await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
-    const field = sheet.getByRole('textbox', { name: 'Event text', exact: true });
+    const sheet = await openEmailEntry(page);
+    const field = sheet.getByRole('textbox', { name: 'Email message', exact: true });
     const paste = sheet.getByRole('button', { name: 'Paste', exact: true });
-    const review = sheet.getByRole('button', { name: 'Review event', exact: true });
+    const review = sheet.getByRole('button', { name: 'Find events and to-dos', exact: true });
     await expect(field).toBeEmpty();
     await expect(paste).toBeVisible();
     expect(await page.evaluate(() => window.emailClipboardReads)).toBe(0);
@@ -73,18 +148,27 @@ for (const allowPaste of [true, false]) {
     await expect(field).toHaveValue(text);
     await expect(paste).toBeHidden();
     await review.click();
-    await expect(sheet.getByLabel('Date', { exact: true })).toHaveValue('2031-02-04');
-    await expect(sheet.getByLabel('Place', { exact: true })).toHaveValue('Maple Hall');
+    await expect(sheet.getByRole('heading', { name: 'Review email', exact: true })).toBeVisible();
+    const item = sheet.locator('.email-item');
+    await expect(item).toHaveCount(1);
+    await expect(item.getByRole('checkbox', { name: /basketball practice/i })).toBeChecked();
+    await item.getByText('Edit details', { exact: true }).click();
+    await expect(item.getByLabel('Date', { exact: true })).toHaveValue('2031-02-04');
+    await expect(item.getByLabel('Start time', { exact: true })).toHaveValue('16:00');
+    await expect(item.getByLabel('End time', { exact: true })).toHaveValue('18:00');
+    await expect(item.getByLabel('Place', { exact: true })).toHaveValue('Maple Hall');
+    const title = await item.getByLabel('Title', { exact: true }).inputValue();
+    expect(title).toMatch(/basketball practice/i);
+    expect(title).not.toMatch(/subject:|parents|forwarded|regards/i);
     await page.goBack();
     await expect(field).toHaveValue(text);
     await expect(paste).toBeHidden();
     expect(await page.evaluate(() => window.emailClipboardReads)).toBe(1);
     await review.click();
-    const title = await sheet.getByLabel('Event name', { exact: true }).inputValue();
     const entry = page.locator('.planner-agenda .event-row').filter({ hasText: title });
     await expect(entry).toHaveCount(0);
     if (allowPaste) {
-      await sheet.getByRole('button', { name: 'Add event', exact: true }).click();
+      await sheet.getByRole('button', { name: 'Add selected', exact: true }).click();
       await expect(sheet.getByRole('heading', { name: title, exact: true })).toBeVisible();
       await closeSheet(page);
       await expect(entry).toHaveCount(1);
@@ -94,6 +178,118 @@ for (const allowPaste of [true, false]) {
     }
   });
 }
+test('Describe an event recognizes a pasted whole email without extra instructions', { tag: '@description' }, async ({ page }) => {
+  await page.goto('/');
+  const sheet = await openDescription(page);
+  await sheet.getByLabel('What’s happening?').fill(swedishCup.replaceAll('\n', ' '));
+  await sheet.getByRole('button', { name: 'Fill in details' }).click();
+  await expect(sheet.getByRole('heading', { name: 'Review email' })).toBeVisible();
+  await expect(sheet.locator('.email-item')).toHaveCount(3);
+  await expect(sheet.locator('[data-email-title]').first()).toContainText('Vintercupen');
+});
+
+test('a whole Swedish club email keeps the tournament, shift and reply deadline separate', { tag: '@description' }, async ({ page }) => {
+  await page.goto('/?calendar=day&date=2026-12-03');
+  const sheet = await openEmailEntry(page);
+  await sheet.getByRole('textbox', { name: 'Email message' }).fill(swedishCup);
+  await sheet.getByRole('button', { name: 'Find events and to-dos' }).click();
+  const items = sheet.locator('.email-item');
+  await expect(items).toHaveCount(3);
+  const tournament = items.filter({ has: page.locator('[data-email-title]').filter({ hasText: /^Vintercupen(?: 2026)?$/i }) });
+  const shift = items.filter({ has: page.getByRole('checkbox', { name: /Kiosk/i }) });
+  const deadline = items.filter({ has: page.getByLabel('Due date', { exact: true }) });
+  await tournament.getByText('Edit details', { exact: true }).click();
+  await expect(tournament.getByLabel('Date', { exact: true })).toHaveValue('2026-12-26');
+  await expect(tournament.getByLabel('Last date', { exact: true })).toHaveValue('2026-12-29');
+  await shift.getByText('Edit details', { exact: true }).click();
+  await expect(shift.getByLabel('Start time', { exact: true })).toHaveValue('16:30');
+  await expect(shift.getByLabel('End time', { exact: true })).toHaveValue('18:30');
+  await expect(shift.getByLabel('Date', { exact: true })).toHaveValue('2026-12-27');
+  await shift.getByRole('checkbox').first().uncheck();
+  await deadline.getByText('Edit details', { exact: true }).click();
+  await expect(deadline.getByLabel('Due date', { exact: true })).toHaveValue('2026-12-04');
+  await deadline.getByLabel('Title', { exact: true }).fill('Answer the cup invitation');
+  await sheet.getByRole('button', { name: 'Add selected', exact: true }).click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('.planner-agenda')).toContainText('Vintercupen');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('teamsheet-demo-v1')));
+  const cups = saved.events.filter(row => row.title.includes('Vintercupen'));
+  expect(cups).toHaveLength(1);
+  expect(cups[0]).toMatchObject({ start: '2026-12-26', end: '2026-12-29' });
+  expect(cups[0].title).not.toMatch(/Hej|föräldrar|närmar sig/i);
+  expect(saved.events.some(row => /kiosk/i.test(row.title))).toBe(false);
+  expect(saved.todos.filter(row => row.title === 'Answer the cup invitation')).toMatchObject([{ due: '2026-12-04', eventId: cups[0].id }]);
+  await openEmailEntry(page);
+  await sheet.getByRole('textbox', { name: 'Email message' }).fill(swedishCup);
+  await sheet.getByRole('button', { name: 'Find events and to-dos' }).click();
+  await expect(sheet.getByRole('checkbox', { name: /Already added/ })).toHaveCount(2);
+  await expect(shift.getByRole('checkbox', { name: /Kiosk/i })).toBeEnabled();
+});
+test('adding a time to a multi-day email event validates all selected items before saving', { tag: '@description' }, async ({ page }) => {
+  const email = [
+    'Subject: Harbor Cup 2026', '', 'Hello families,',
+    'Please reply by 4 December.',
+    'Harbor Cup takes place 26–29 December at West Arena.',
+    'Kiosk shift on 27 December from 16:00 to 18:00 at West Arena.',
+  ].join('\n');
+  await page.goto('/?calendar=day&date=2026-12-03');
+  const sheet = await openEmailEntry(page);
+  await sheet.getByRole('textbox', { name: 'Email message' }).fill(email);
+  await sheet.getByRole('button', { name: 'Find events and to-dos' }).click();
+  const items = sheet.locator('.email-item');
+  await expect(items).toHaveCount(3);
+  await expect(items.first().getByRole('checkbox', { name: /Reply/ })).toBeChecked();
+  const tournament = items.filter({ has: page.getByText('Harbor Cup', { exact: true }) });
+  const skipped = items.filter({ has: page.getByText('Kiosk shift', { exact: true }) });
+  await skipped.getByRole('checkbox', { name: /Kiosk shift/ }).uncheck();
+  await skipped.getByText('Edit details', { exact: true }).click();
+  await skipped.getByLabel('Date', { exact: true }).fill('');
+  await tournament.getByText('Edit details', { exact: true }).click();
+  await tournament.getByLabel('Start time', { exact: true }).fill('14:00');
+  const add = sheet.getByRole('button', { name: 'Add selected', exact: true });
+  await add.click();
+  await expect(sheet.getByRole('alert')).toContainText(/end time/i);
+  const savedEmailItems = () => page.evaluate(() => {
+    const saved = JSON.parse(localStorage.getItem('teamsheet-demo-v1')) || {};
+    return [...(saved.events || []), ...(saved.todos || [])].filter(row => row.id.startsWith('email-'));
+  });
+  expect(await savedEmailItems()).toHaveLength(0);
+  await tournament.getByLabel('End time', { exact: true }).fill('18:30');
+  await add.click();
+  await expect(sheet).toBeHidden();
+  await expect(page.locator('.planner-agenda')).toContainText('Harbor Cup');
+  const records = await savedEmailItems();
+  expect(records).toHaveLength(2);
+  expect(records).toEqual(expect.arrayContaining([
+    expect.objectContaining({ title: 'Harbor Cup', start: '2026-12-26T14:00', end: '2026-12-29T18:30' }),
+    expect.objectContaining({ due: '2026-12-04' }),
+  ]));
+});
+test('a club thank-you email with no schedule does not create an event for today', { tag: '@description' }, async ({ page }) => {
+  await page.goto('/?calendar=day&date=2026-12-03');
+  const sheet = await openEmailEntry(page);
+  const email = 'Subject: Thank you\n\nHi parents,\nThanks for all your help at the raffle! We will send the new schedule once the venue is booked.\n\nThe club';
+  await sheet.getByRole('textbox', { name: 'Email message' }).fill(email);
+  await sheet.getByRole('button', { name: 'Find events and to-dos' }).click();
+  await expect(sheet.getByRole('heading', { name: 'No schedule items found' })).toBeVisible();
+  await expect(sheet.locator('.email-item')).toHaveCount(0);
+  await expect(sheet.getByRole('button', { name: 'Add selected' })).toHaveCount(0);
+  await sheet.getByRole('button', { name: 'Back to email' }).click();
+  await expect(sheet.getByRole('textbox', { name: 'Email message' })).toHaveValue(email);
+});
+test('sharing a whole club message on Android opens its calendar proposals without retyping', { tag: '@description' }, async ({ page }) => {
+  await page.goto('/');
+  await expect(page.locator('.hero')).toBeVisible();
+  await waitForOfflineShell(page);
+  await shareTextFromAndroid(page, forwardedWorkshop);
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading', { name: 'Review email', exact: true })).toBeVisible();
+  const item = sheet.locator('.email-item');
+  await expect(item).toHaveCount(1);
+  await expect(item.getByRole('checkbox', { name: /basketball practice/i })).toBeChecked();
+  await expect(sheet.getByRole('button', { name: 'Add selected' })).toBeEnabled();
+  await expect(sheet.getByRole('textbox', { name: 'Email message' })).toHaveCount(0);
+});
 test('calendar slots and title-only match details display the two club crests', async ({ page }) => {
   const id = 'ev-20261018-hoops-match';
   for (const [period, width] of [['day', 1200], ['week', 390]]) {
@@ -1026,19 +1222,7 @@ test('installed shell opens offline and Android shared text becomes a review dra
   await context.setOffline(true);
   await page.reload();
   await expect(page.locator('.hero')).toContainText('Autumn Cup');
-  await page.evaluate(() => {
-    const form = document.createElement('form');
-    form.method = 'POST';
-    form.enctype = 'multipart/form-data';
-    form.action = '/share-target';
-    const input = document.createElement('input');
-    input.name = 'text';
-    input.value = 'Autumn Cup meet 08:15';
-    form.append(input);
-    document.body.append(form);
-    form.submit();
-  });
-  await expect(page).toHaveURL(/share=/);
+  await shareTextFromAndroid(page, 'Autumn Cup meet 08:15');
   const sheet = page.getByRole('dialog');
   await expect(sheet.locator('textarea[name=text]')).toHaveValue('Autumn Cup meet 08:15');
   await context.setOffline(false);

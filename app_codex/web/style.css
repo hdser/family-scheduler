@@ -992,7 +992,7 @@ body:has(dialog[open]) {
   font-weight: 650;
   cursor: pointer;
 }
-.sheet-body [data-form="description"] textarea {
+.sheet-body :is([data-form="description"], [data-form="email-message"]) textarea {
   min-height: 7rem;
   line-height: 1.5;
 }
@@ -1007,6 +1007,38 @@ body:has(dialog[open]) {
 .email-field-heading .text-button {
   padding-inline: 12px;
 }
+.email-file-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  min-height: 48px;
+  color: var(--accent-ink);
+  font-weight: 650;
+}
+.email-file-picker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.email-file-picker:focus-within { outline: 2px solid var(--accent); }
+.email-item {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 14px;
+  overflow-wrap: anywhere;
+}
+.email-choice { display: flex; align-items: flex-start; gap: 10px; padding-block: 8px; min-height: 48px; }
+.email-choice > input { margin-top: 5px; width: 18px; height: 18px; flex: none; }
+.email-choice > span { display: grid; gap: 2px; }
+.email-choice small, .email-choice [data-email-meta] { color: var(--muted); }
+.email-item summary { padding-block: 13px; min-height: 48px; color: var(--accent-ink); cursor: pointer; }
+.email-fields { display: grid; gap: 12px; }
+.email-item blockquote { margin: 0 0 8px; padding-inline-start: 10px; border-inline-start: 2px solid var(--line); color: var(--muted); white-space: pre-line; }
+.email-check { color: var(--ink); }
 .entry-methods {
   display: grid;
   grid-auto-rows: 1fr;

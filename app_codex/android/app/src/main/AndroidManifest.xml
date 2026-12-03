@@ -31,6 +31,7 @@
                 <action android:name="android.intent.action.SEND"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <data android:mimeType="text/plain"/>
+                <data android:mimeType="message/rfc822"/>
                 <data android:mimeType="image/png"/>
                 <data android:mimeType="image/jpeg"/>
                 <data android:mimeType="image/webp"/>

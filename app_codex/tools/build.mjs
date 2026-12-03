@@ -115,7 +115,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
     .filter((f) => !f.endsWith('/sw.js') && !f.includes('/.well-known/'))
     .sort();
   const hash = createHash('sha256');
-  for (const path of [...assets, join(root, 'web/sw.js'), join(root, 'web/local.js')])
+  for (const path of [...assets, join(root, 'web/sw.js'), join(root, 'web/local.js'), join(root, 'web/email-share.js')])
     hash.update(await readFile(path));
   const sw = (await readFile(join(root, 'web/sw.js'), 'utf8')).replace(
     '__BUILD_ID__',

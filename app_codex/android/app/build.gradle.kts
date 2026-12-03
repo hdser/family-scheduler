@@ -18,7 +18,7 @@ fun com.android.build.api.dsl.VariantDimension.configureBoard(origin: String) {
     resValue("string", "asset_statements",
         """[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"$origin\"}}]""")
     resValue("string", "share_target",
-        """{\"action\":\"$origin/share-target\",\"method\":\"POST\",\"enctype\":\"multipart/form-data\",\"params\":{\"title\":\"title\",\"text\":\"text\",\"url\":\"url\",\"files\":[{\"name\":\"files\",\"accept\":[\"image/png\",\"image/jpeg\",\"image/webp\"]}]}}""")
+        """{\"action\":\"$origin/share-target\",\"method\":\"POST\",\"enctype\":\"multipart/form-data\",\"params\":{\"title\":\"title\",\"text\":\"text\",\"url\":\"url\",\"files\":[{\"name\":\"files\",\"accept\":[\"image/png\",\"image/jpeg\",\"image/webp\",\"message/rfc822\"]}]}}""")
 }
 
 android {
