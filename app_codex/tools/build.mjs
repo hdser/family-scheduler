@@ -132,7 +132,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
     ),
   );
   const assets = (await tree(publicDir))
-    .filter((f) => !f.endsWith('/sw.js') && !f.includes('/.well-known/') && !f.includes('/downloads/'))
+    .filter((f) => !f.endsWith('/sw.js') && !f.includes('/.well-known/'))
     .sort();
   const hash = createHash('sha256');
   for (const path of [...assets, join(root, 'web/sw.js'), join(root, 'web/local.js'), join(root, 'web/email-share.js')])

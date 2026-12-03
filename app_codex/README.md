@@ -6,7 +6,7 @@ A private household agenda for Android and the web. The original board runs inde
 
 Open [Family Team Sheet staging](https://phoneapp-bf45e.web.app/) in Chrome. Use **Install app** or **Add to Home screen**. The previously distributed standalone demo opens its own local example.
 
-For a completely offline Android installation, install **Family Team Sheet Local**. It bundles its interface, has no Android internet permission, and supports importing or exporting files on the phone. The staging download is an internal debug-signed APK. [Download Family Team Sheet Local for Android](https://phoneapp-bf45e.web.app/downloads/family-team-sheet-local-only.apk)
+For a completely offline Android installation, install **Family Team Sheet Local**. It bundles its interface, has no Android internet permission, and supports importing or exporting files on the phone. The test download is a debug-signed APK. [Download Family Team Sheet Local for Android](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-local-v0.1.0/family-team-sheet-local-only.apk)
 
 1. Choose **Create a private household** and leave **On this device** selected. Enter the names or nicknames you want on your calendar. No Team Sheet account is created. The app encrypts its primary schedule in browser storage with a device-held key. It works offline after the first visit. Export the schedule from Settings before clearing browser storage or switching phones. Anyone with an exported JSON file can read it.
 2. Use **+ → Describe an event**, enter it manually, or import an image. The description reader runs locally. A description such as “School Christmas break for Alva from 18 December to 6 January” opens a review with both dates and the child selected.
@@ -39,7 +39,7 @@ To offer **Connect family Gmail**, enable the Gmail API, register the Hosting or
 
 To deploy the Spark edition, enable **Anonymous** sign-in for private sync. For legacy login, enable Google and email/password in **Authentication → Sign-in method**, a default Firestore database and a registered web app. In the Google provider setup, choose the public app name and a support email you want sign-in users to see. Use the project’s registered Google OAuth web client and authorize the app’s hosting domain in Firebase Authentication. Put its browser SDK configuration JSON in `FIREBASE_WEB_CONFIG`. For a same-tab Google sign-in on phones, register the hosting origin’s `/__/auth/handler` redirect URI on the Google OAuth web client and set the SDK’s `authDomain` to that hostname. Keep Firebase’s default handler registered. For an Android package, set `ANDROID_SHA256` to its signing certificate fingerprint.
 
-To include the standalone Android test download in a Hosting release, run `npm run android:local-only`, build the Spark web client, then copy `build/artifacts/family-team-sheet-local-only.apk` into `build/spark/public/downloads/` before deploying. Hosting serves it as a download. The web app skips downloads when caching its interface.
+Build the standalone Android download with `npm run android:local-only`. Publish the resulting APK as a repository release asset. Firebase Spark Hosting accepts the web app and disallows APK uploads.
 
 Build and deploy the Spark rules and Hosting:
 
