@@ -2,19 +2,63 @@ import { localGet, saveDraft } from './local.js';
 // Lists and version are generated from the built client on every production build.
 const CACHE = 'team-sheet-__BUILD_ID__';
 const ASSETS = __PRECACHE_ASSETS__;
+const SHELL_CLIENTS = '/.team-sheet-shell-clients';
+
+async function olderShells() {
+  return (await caches.keys()).filter((name) => name !== CACHE && /^team-sheet-[a-f0-9]{16}$/.test(name));
+}
+
+// An open editor may still import a chunk from the release that created its document.
+// Remember those windows across worker restarts and subsequent updates.
+async function retireUnusedShells(activating) {
+  const names = await olderShells();
+  if (!names.length) return;
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const openIds = new Set(windows.map((client) => client.id));
+  for (const name of names) {
+    const cache = await caches.open(name);
+    const record = await cache.match(SHELL_CLIENTS);
+    if (record) {
+      if ((await record.json()).some((id) => openIds.has(id))) continue;
+    } else {
+      // On navigation a newly installing worker can already have opened its own cache.
+      if (!activating) continue;
+      if (openIds.size) {
+        await cache.put(SHELL_CLIENTS, Response.json([...openIds]));
+        continue;
+      }
+    }
+    // A rollback may be filling an already marked cache under its original name.
+    const registration = self.registration;
+    if (!activating && (registration.installing || registration.waiting || registration.active?.state === 'activating')) return;
+    await caches.delete(name);
+  }
+}
+
+async function oldChunk(request) {
+  for (const name of await olderShells()) {
+    const hit = await caches.match(request, { cacheName: name });
+    if (hit) return hit;
+  }
+  return fetch(request);
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     // Stable URLs such as /main.js can still be fresh in the previous release's HTTP cache.
     await cache.addAll(ASSETS.map((path) => new Request(path, { cache: 'reload' })));
-    if (__PREVIEW__) await self.skipWaiting();
+    await self.skipWaiting();
   })());
 });
 self.addEventListener('activate', (event) =>
   event.waitUntil(
     (async () => {
-      for (const name of await caches.keys())
-        if (name.startsWith('team-sheet-') && name !== CACHE) await caches.delete(name);
+      // A rollback can make an earlier release current again. Its next retirement
+      // must capture the windows using this activation.
+      const current = await caches.open(CACHE);
+      await current.delete(SHELL_CLIENTS);
+      await retireUnusedShells(true);
       await self.clients.claim();
     })(),
   ),
@@ -46,9 +90,14 @@ self.addEventListener('fetch', (event) => {
   }
   if (event.request.method !== 'GET' || url.pathname.startsWith('/api/') || url.pathname.startsWith('/__/'))
     return;
+  if (event.request.mode === 'navigate') event.waitUntil(retireUnusedShells(false));
   let asset = url.pathname;
   if (asset === '/privacy' || asset === '/delete-account') asset += '.html';
   if (!ASSETS.includes(asset)) {
+    if (event.request.destination === 'script' && /^\/chunks\/[\w.-]+-[A-Z0-9]{8}\.js$/.test(asset)) {
+      event.respondWith(oldChunk(event.request));
+      return;
+    }
     if (event.request.mode !== 'navigate') return;
     asset = '/index.html';
   }

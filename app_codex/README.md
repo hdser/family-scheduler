@@ -6,6 +6,8 @@ A private household agenda for Android and the web. The original board runs inde
 
 Open [Family Team Sheet staging](https://phoneapp-bf45e.web.app/) in Chrome on each phone. In Chrome’s menu, choose **Install app** or **Add to Home screen**. The previously distributed standalone demo opens its own local example. The staging installation uses the shared Firebase schedule.
 
+On a computer, open the same staging link in your browser. The signed-out welcome screen offers **Continue with Google** and **Continue with email**. If an older desktop tab still offers only email, hard-refresh it once with **Command–Shift–R** on Mac or **Ctrl–Shift–R** on Windows or Linux.
+
 1. Tap **Continue with Google**, choose your Google account, and create a household. You can also use **Continue with email**. Add the people whose schedules you want to track and confirm the household time zone.
 2. Tap **Invite an adult** on Today, or open **Settings → Family members → Invite an adult**. A child or adult schedule profile can appear on the board without a login. Choose whether the person can edit or view, enter the email they will sign in with, and share the invitation link privately.
 3. On the second phone, open the link, choose the Google account or email login matching the invitation, then tap **Accept invitation**. If the app asks you to verify your email, open the verification message, return to the invitation and tap **I verified my email**.
