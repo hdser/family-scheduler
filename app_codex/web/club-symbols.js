@@ -407,7 +407,7 @@ export async function exportLogoPack(s) {
   if (!scope || scope !== activeScope) throw Error('Open the household and try again.');
   return logoPack(library(s).rows);
 }
-function mergeSymbols(base, incoming) {
+export function mergeSymbols(base, incoming) {
   const rows = base.map(r => ({ ...r, names: [...r.names] }));
   const byArtwork = new Map();
   const artwork = r => normalizeName(r.sport) + ':' + r.image;
@@ -417,12 +417,26 @@ function mergeSymbols(base, incoming) {
     byArtwork.get(key).push(r);
   };
   rows.forEach(index);
+  const matched = new Set();
+  // Reserve exact rows across the entire file before reconciling new aliases.
+  const exact = incoming.map(row => {
+    const found = byArtwork.get(artwork(row))?.find(r => !matched.has(r) &&
+      r.names.length === row.names.length && row.names.every(n => r.names.includes(n)));
+    if (found) matched.add(found);
+    return found;
+  });
   let added = 0;
   const renamed = new Set();
-  for (const row of incoming) {
+  for (const [i, row] of incoming.entries()) {
+    if (exact[i]) continue;
     const names = new Set(row.names.map(normalizeName));
-    const found = byArtwork.get(artwork(row))?.find(r => r.names.some(n => names.has(normalizeName(n))));
+    // Reconcile catalog entries one-to-one. Different clubs can share artwork and aliases
+    // within the same board export, including entries whose badges are identical.
+    const candidates = (byArtwork.get(artwork(row)) || []).filter(r => !matched.has(r));
+    const found = candidates.find(r => row.names.every(n => r.names.includes(n))) ||
+      candidates.find(r => r.names.some(n => names.has(normalizeName(n))));
     if (found) {
+      matched.add(found);
       const newNames = row.names.filter(n => !found.names.includes(n));
       if (newNames.length) {
         found.names = [...new Set([...row.names, ...found.names])];
@@ -431,7 +445,6 @@ function mergeSymbols(base, incoming) {
     } else {
       const copy = { ...row, names: [...row.names] };
       rows.push(copy);
-      index(copy);
       added++;
     }
   }
