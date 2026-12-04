@@ -3,7 +3,6 @@ plugins { id("com.android.application") }
 val appRoot = rootProject.layout.projectDirectory.dir("..")
 val shell = rootProject.layout.projectDirectory.dir("demo")
 val bundledAssets = layout.buildDirectory.dir("generated/board-assets")
-val bundledResources = layout.buildDirectory.dir("generated/board-resources")
 val bundleLocalSite by tasks.registering(Exec::class) {
     inputs.dir(appRoot.dir("web"))
     inputs.dir(appRoot.dir("shared"))
@@ -12,8 +11,7 @@ val bundleLocalSite by tasks.registering(Exec::class) {
     inputs.file(shell.file("bundle.mjs"))
     inputs.file(shell.file("packaged-sw.js"))
     outputs.dir(bundledAssets)
-    outputs.dir(bundledResources)
-    commandLine("node", shell.file("bundle.mjs"), bundledAssets.get().asFile, bundledResources.get().asFile, "--local-only")
+    commandLine("node", shell.file("bundle.mjs"), bundledAssets.get().asFile, "--local-only")
 }
 
 android {
@@ -23,14 +21,13 @@ android {
         applicationId = "app.family.teamsheet.localonly"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.1.3-local"
+        versionCode = 5
+        versionName = "0.1.4-local"
     }
     sourceSets.getByName("main") {
         manifest.srcFile(shell.file("src/main/AndroidManifest.xml"))
         java.srcDir(shell.dir("src/main/java"))
         res.srcDir(rootProject.file("shared/res"))
-        res.srcDir(bundledResources)
         assets.srcDir(bundledAssets)
     }
     compileOptions {

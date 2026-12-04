@@ -2,7 +2,6 @@ plugins { id("com.android.application") }
 
 val appRoot = rootProject.layout.projectDirectory.dir("..")
 val bundledAssets = layout.buildDirectory.dir("generated/board-assets")
-val bundledResources = layout.buildDirectory.dir("generated/board-resources")
 val bundleDemoSite by tasks.registering(Exec::class) {
     inputs.dir(appRoot.dir("web"))
     inputs.dir(appRoot.dir("shared"))
@@ -12,8 +11,7 @@ val bundleDemoSite by tasks.registering(Exec::class) {
     inputs.file(project.file("bundle.mjs"))
     inputs.file(project.file("packaged-sw.js"))
     outputs.dir(bundledAssets)
-    outputs.dir(bundledResources)
-    commandLine("node", project.file("bundle.mjs"), bundledAssets.get().asFile, bundledResources.get().asFile)
+    commandLine("node", project.file("bundle.mjs"), bundledAssets.get().asFile)
 }
 
 android {
@@ -29,7 +27,6 @@ android {
     sourceSets.getByName("main") {
         res.srcDir(rootProject.file("shared/res"))
         assets.srcDir(bundledAssets)
-        res.srcDir(bundledResources)
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
