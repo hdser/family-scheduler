@@ -1,14 +1,24 @@
-# Family Team Sheet for Android
+# KinDay
 
 A private household agenda for Android and the web. The original board runs independently.
 
+## How KinDay works
+
+Open **Settings → How KinDay works** for illustrated steps and shortcuts for your household. The guide opens offline in the Android app and in a previously loaded web app.
+
+| What you want to do | KinDay Local for Android | KinDay on the web |
+|---|---|---|
+| Save an event | Tap **+**, describe the event or enter its details, then review and save it on this phone. | The calendar starts on this device. Enable private sharing to sync encrypted changes with family members. |
+| Use a second phone | In Settings, **Export schedule and logos**. Transfer the file privately and select **Import schedule or logos** on the other phone. Each phone gets its own copy. | In a private household, open **Private household access → Share across phones**. Send an editor or viewer link. Keep the owner recovery link private. |
+| Add an email | In **Add from email**, paste the whole message or open an `.eml` file. Review the suggested events and to-dos, then save your selection. | The same import works here. For ongoing forwarding, the owner can also connect Gmail, share one family address and review incoming messages. Connecting Gmail is a separate choice from calendar sharing. |
+
 ## Use the local-first agenda on Android
 
-Open [Family Team Sheet staging](https://phoneapp-bf45e.web.app/) in Chrome. Use **Install app** or **Add to Home screen**. The previously distributed standalone demo opens its own local example.
+Open [KinDay staging](https://phoneapp-bf45e.web.app/) in Chrome. Use **Install app** or **Add to Home screen**. The previously distributed standalone demo opens its own local example.
 
-For a completely offline Android installation, install **Family Team Sheet Local**. It bundles its interface, has no Android internet permission, and supports importing or exporting files on the phone. The test download is a debug-signed APK. [Download Family Team Sheet Local for Android](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-local-v0.1.0/family-team-sheet-local-only.apk)
+For a completely offline Android installation, install **KinDay Local**. If Family Team Sheet Local is already installed, open the APK and tap **Update** to keep the calendar on the phone. It bundles its interface, has no Android internet permission, and supports importing or exporting files on the phone. The test download is a debug-signed APK. [Download KinDay Local for Android](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-local-v0.1.1/kinday-local.apk)
 
-1. Choose **Create a private household** and leave **On this device** selected. Enter the names or nicknames you want on your calendar. No Team Sheet account is created. The app encrypts its primary schedule in browser storage with a device-held key. It works offline after the first visit. Export the schedule from Settings before clearing browser storage or switching phones. Anyone with an exported JSON file can read it.
+1. Choose **Create a private household** and leave **On this device** selected. Enter the names or nicknames you want on your calendar. No KinDay account is created. The app encrypts its primary schedule in browser storage with a device-held key. It works offline after the first visit. Export the schedule from Settings before clearing browser storage or switching phones. Anyone with an exported JSON file can read it.
 2. Use **+ → Describe an event**, enter it manually, or import an image. The description reader runs locally. A description such as “School Christmas break for Alva from 18 December to 6 January” opens a review with both dates and the child selected.
 3. For two phones, choose **Settings → Private household access → Share across phones**. The app checks the encrypted copy against the local schedule before switching. Save the **Owner recovery link** privately. Share an editor or viewer link with the people who need access. Their phones decrypt the schedule. You can revoke a role link in Settings. Recipients can keep previously downloaded information.
 4. New private families use no Google or email login for calendar access. Firebase sees encrypted records and pseudonymous connection and access metadata when private sync is enabled. The installed web client and the devices holding family keys must be trusted.
@@ -16,7 +26,7 @@ For a completely offline Android installation, install **Family Team Sheet Local
 
 **Add from email.** Open **Settings → Add from email**. Paste the whole message or open an `.eml` file, then tap **Find events and to-dos**. A Swedish or English notice can contain several events and a reply deadline. Check the items you want, use **Edit details** for any corrections and tap **Add selected**. The app reads the message on your device. Your family sees the items you save.
 
-**Forward to a family Gmail inbox.** On a Spark installation configured for Gmail, open **Settings → Email forwarding → Connect family Gmail** as the household owner. Choose the Gmail account that will receive mail and grant read-only access. Tap **Copy address** and share the displayed address with the family. Forward a whole message from any mail app, then tap **Review forwarded mail** to choose items for the calendar. Gmail receives mail even while Team Sheet is closed. Review takes place when you open the app. To stop using the connection on this device, choose **Manage connection → Disconnect Gmail**.
+**Forward to a family Gmail inbox.** On a Spark installation configured for Gmail, open **Settings → Email forwarding → Connect family Gmail** as the household owner. Choose the Gmail account that will receive mail and grant read-only access. Tap **Copy address** and share the displayed address with the family. Forward a whole message from any mail app, then tap **Review forwarded mail** to choose items for the calendar. Gmail receives mail even while KinDay is closed. Review takes place when you open the app. To stop using the connection on this device, choose **Manage connection → Disconnect Gmail**.
 
 **Direct email delivery on the full-service backend.** On an installation configured with its own mail domain, choose **Settings → Email forwarding → Create forwarding address**, then **Copy address**. For future messages, choose **Set up a Gmail filter**. Verify the address once from Gmail on a computer and choose the club or school senders to forward. The household owner can add a sender to **Trusted senders** to let clear notices update the schedule automatically. [Gmail forwarding](https://support.google.com/mail/answer/10957?hl=en) · [Sender filters](https://support.google.com/mail/answer/6579?hl=en)
 
@@ -82,7 +92,7 @@ Copying a household on the same device also preserves its imported icon library.
 - **Review and export possible events.** Open **Calendar settings → Calendar subscriptions → Export possible events**. Select the dates you want in one `.ics` file. Open **Details → Confirm in household schedule** when an event becomes a commitment. Its link and attendance choices carry over. To add a tentative school trip, family outing, or game, choose **+ → Enter details**, then set its status to **Possible** under **More details**.
 - **Subscribe to updates.** In a connected household, open **Settings → Calendar subscriptions** and choose **Possible events** to follow tentative dates through confirmation, time changes and cancellation. Choose **Club and team matches** for a sports fixture list. Add the private link to your calendar app to receive changes on its next refresh. A downloaded `.ics` file is a snapshot.
 
-On this Mac, double-click **Open Family Team Sheet.command** in Finder. It opens Today in your browser and starts the preview if needed. If it starts a server, keep its Terminal window open while you use the app. Double-click the launcher again after a restart.
+On this Mac, double-click **Open KinDay.command** in Finder. It opens Today in your browser and starts the preview if needed. If it starts a server, keep its Terminal window open while you use the app. Double-click the launcher again after a restart.
 
 Tap the sliders beside **Calendar** to open **Calendar settings**. Under **School schedule**, choose **School-day slot** for one block per child or **Individual lessons** for the full timetable. Tap a school-day block to see its lessons. The **Calendar legend** in settings explains the status symbols.
 
@@ -123,7 +133,7 @@ adb reverse tcp:18080 tcp:18080
 adb install -r build/artifacts/family-team-sheet-local.apk
 ```
 
-Open **Family Team Sheet** on the phone and create a fictional household. Long-press the home screen and choose **Widgets → Family agenda** to pair the widget. USB debugging requires approval on the phone. For this loopback test build the browser may display its toolbar. The Play build uses verified HTTPS links.
+Open **KinDay (local)** on the phone and create a fictional household. Long-press the home screen and choose **Widgets → Family agenda** to pair the widget. USB debugging requires approval on the phone. For this loopback test build the browser may display its toolbar. The Play build uses verified HTTPS links.
 
 ## Run a shared household locally
 

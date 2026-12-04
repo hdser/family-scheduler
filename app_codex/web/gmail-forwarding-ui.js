@@ -29,7 +29,7 @@ export function gmailForwardingView(s, copyBox) {
     return [title, '<p>Connect a Gmail inbox you control to get one forwarding address for your family.</p>' +
       connect + localNotice +
       '<p class="hint">' + (s.online === false ? 'Connect to the internet to choose a Gmail account. ' : '') +
-      'Google grants read-only access to the inbox you choose. Team Sheet reads messages addressed to the family when you open them for review.</p>'];
+      'Google grants read-only access to the inbox you choose. KinDay reads messages addressed to the family when you open them for review.</p>'];
   const share = typeof globalThis.navigator?.share === 'function' ? btn('Share address', 'gmail-share', { value: address }) : '';
   return [title, localNotice + section('Your household address', copyBox(address, 'Copy address', 'Household forwarding address') + share +
       '<p>In your mail app, tap <b>Forward</b> and paste this address in <b>To</b>. Share the same address with your family.</p>') +

@@ -617,13 +617,13 @@ export function shell(s, u) {
   return (
     '<div class="app-shell"><aside class="sidebar"><div class="wordmark">' +
     mark() +
-    'Team Sheet</div>' +
+    'KinDay</div>' +
     nav(s, u) +
     '<div class="sidebar-bottom">' +
     btn('Settings', 'settings', { cls: 'utility', glyph: 'settings' }) +
     '</div></aside><div class="workspace"><header class="topbar"><div class="mobile-brand">' +
     mark() +
-    'Team Sheet</div><button class="household-name" data-action="settings">' +
+    'KinDay</div><button class="household-name" data-action="settings">' +
     icon('users') +
     '<span>' +
     H(s.household.name || 'Household') +
@@ -663,7 +663,7 @@ export function onboarding(s, link) {
     card = link.invite ? '<h1>Join a household.</h1><p role="status">Switching accounts…</p>' :
       '<h1 role="status">Signing out…</h1>';
   } else if (!s.user && s.googleLinkEmail) {
-    card = '<h1>Connect your Google account.</h1><p>Enter your existing Team Sheet password once to keep using this account with Google.</p>' +
+    card = '<h1>Connect your Google account.</h1><p>Enter your existing KinDay password once to keep using this account with Google.</p>' +
       '<form data-form="connect-google"><label class="field">Email<input type="email" name="username" autocomplete="username" readonly value="' +
       H(s.googleLinkEmail) + '"></label><label class="field">Password<input type="password" name="password" autocomplete="current-password" required></label>' +
       '<button class="button primary" type="submit">Connect Google</button>' +
@@ -674,7 +674,7 @@ export function onboarding(s, link) {
     card =
       (link?.invite
         ? '<h1>Join a household.</h1><p>Sign in or create an account with the email address from your invitation.</p>'
-        : '<h1>Your family’s team sheet.</h1><p>Keep practices, school days, work shifts and replies together in one shared schedule.</p>') +
+        : '<h1>Your family calendar.</h1><p>Keep practices, school days, work shifts and replies together in one shared schedule.</p>') +
       '<div class="intro-buttons">' +
       googleSignInButton +
       btn('Continue with email', 'auth') +
@@ -699,7 +699,7 @@ export function onboarding(s, link) {
   return (
     '<main id="content" class="welcome"><div class="welcome-brand">' +
     mark() +
-    'Family Team Sheet</div><div class="welcome-card"><div class="welcome-art" aria-hidden="true">' +
+    'KinDay</div><div class="welcome-card"><div class="welcome-art" aria-hidden="true">' +
     calendarArt() +
     '</div><div>' +
     card +

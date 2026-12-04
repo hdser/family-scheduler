@@ -724,7 +724,7 @@ async function action(name, p = {}) {
   return result;
 }
 async function privateClient(householdId) {
-  if (!runtime.spark || !runtime.firebase) throw Error('Open the shared Team Sheet installation to sync a family.');
+  if (!runtime.spark || !runtime.firebase) throw Error('Open the shared KinDay installation to sync a family.');
   const { privateCloud } = await import('./private-cloud.js');
   return privateCloud(runtime.firebase, { householdId, ...(runtime.emulators ? { emulatorHost: location.hostname } : {}) });
 }

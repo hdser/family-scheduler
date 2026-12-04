@@ -74,7 +74,7 @@ export function householdImportView(s, m) {
   }
   return ['Import schedule or logos', '<form data-form="preview-schedule-import">' +
     '<label class="field">Schedule or logo file<input type="file" name="file" accept=".json,.ics,application/json,text/calendar" required></label>' +
-    '<p>Choose a Team Sheet export, a calendar (.ics), or a logos.json file. You can review what it adds before saving.</p>' +
+    '<p>Choose a KinDay or Family Team Sheet export, a calendar (.ics), or a logos.json file. You can review what it adds before saving.</p>' +
     submit('Preview import') + '</form>'];
 }
 export async function submitHouseholdImport({ store, s, m, open }, form) {
@@ -88,7 +88,7 @@ export async function submitHouseholdImport({ store, s, m, open }, form) {
     if (/^BEGIN:VCALENDAR\b/i.test(text)) data = await readCalendarSchedule(text, s);
     else {
       try { data = JSON.parse(text); }
-      catch { throw Error('Choose a Team Sheet JSON export or an iCalendar (.ics) file.'); }
+      catch { throw Error('Choose a KinDay or Family Team Sheet JSON export or an iCalendar (.ics) file.'); }
     }
     const pack = data?.v === 2 ? data : data?.logos;
     const logoRows = pack && !(pack.v === 2 && Array.isArray(pack.l) && !pack.l.length) ? await decodeImport(pack) : [];
@@ -125,5 +125,5 @@ export async function exportHouseholdSchedule(s, store, day) {
   const logos = await exportLogoPack(s);
   checkDestination(s, scope);
   const bundle = scheduleExport(snapshot, logos);
-  return saveFile(new Blob([JSON.stringify(bundle)], { type: 'application/json' }), 'family-team-sheet-schedule-' + day + '.json');
+  return saveFile(new Blob([JSON.stringify(bundle)], { type: 'application/json' }), 'kinday-schedule-' + day + '.json');
 }

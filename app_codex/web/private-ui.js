@@ -1,10 +1,10 @@
 import { btn, field, googleSignInButton, isOwner, rowButton, section, submit } from './ui.js';
 
 export function privateWelcome(s) {
-  if (s.deviceOnly) return '<h1>Your family’s team sheet.</h1><p>Your calendar is saved on this phone. You can import a schedule or create one here.</p>' +
+  if (s.deviceOnly) return '<h1>Your family calendar.</h1><p>Your calendar is saved on this phone. You can import a schedule or create one here.</p>' +
     '<div class="intro-buttons">' + (s.deviceFamilyAvailable ? btn('Open family on this device', 'private-device-open', { cls: 'button primary' }) :
       btn('Create a private household', 'private-create', { cls: 'button primary' })) + '</div>';
-  return '<h1>Your family’s team sheet.</h1><p>Keep a calendar on this device or share it privately with your family.</p>' +
+  return '<h1>Your family calendar.</h1><p>Keep a calendar on this device or share it privately with your family.</p>' +
     '<div class="intro-buttons">' + (s.deviceFamilyAvailable ? btn('Open family on this device', 'private-device-open', { cls: 'button primary' }) : '') +
     btn('Create a private household', 'private-create', { cls: s.deviceFamilyAvailable ? 'button' : 'button primary' }) +
     btn('Open a private household', 'private-open') + '</div>' +

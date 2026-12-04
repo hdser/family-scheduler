@@ -1,10 +1,10 @@
-# Family Team Sheet for Android
+# KinDay for Android
 
 The Play package opens the scheduler’s HTTPS site in a Trusted Web Activity, handles shared text and PNG, JPEG or WebP images, and provides a Jetpack Glance home-screen widget. The widget shows one household per device. Its compact size shows the next activity, person and practical time. Resizing adds the venue and later commitments.
 
 ## Install a private calendar on one phone
 
-From `app_codex`, run `npm run android:local-only`. Copy `build/artifacts/family-team-sheet-local-only.apk` to an Android 8 or newer phone, open it in Downloads and tap **Install**. Open **Family Team Sheet Local** and create your household. You can import an existing schedule or start with an empty calendar.
+From `app_codex`, run `npm run android:local-only`. Copy `build/artifacts/family-team-sheet-local-only.apk` to an Android 8 or newer phone, open it in Downloads and tap **Install**. Open **KinDay Local** to create your household. If updating from Family Team Sheet Local, tap **Update** and open your existing family. The guide is in **Settings → How KinDay works**. You can import an existing schedule or start with an empty calendar.
 
 This internal debug package uses the application ID `app.family.teamsheet.localonly`. Its interface and calendar storage live on the device. The APK requests no Internet permission and disables Android backup. Export your schedule before uninstalling or clearing app storage.
 
@@ -20,7 +20,7 @@ To exercise the Android Files picker, start a disposable Android emulator with t
 
 ## Try the connected APK over USB
 
-The debug APK at `../build/artifacts/family-team-sheet-local.apk` connects to the Firebase emulators on your computer. It installs alongside the Play package as **Family Team Sheet (local)**. Use an Android 8 or newer phone with Chrome, enable USB debugging, connect the USB cable, and accept the debugging prompt on the phone.
+The debug APK at `../build/artifacts/family-team-sheet-local.apk` connects to the Firebase emulators on your computer. It installs alongside the Play package as **KinDay (local)**. Use an Android 8 or newer phone with Chrome, enable USB debugging, connect the USB cable, and accept the debugging prompt on the phone.
 
 Start the emulators from the app_codex directory with `npm run emulators` and keep that process running. In another terminal, from this Android directory, run the following:
 

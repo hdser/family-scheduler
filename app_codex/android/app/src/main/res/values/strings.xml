@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Family Team Sheet</string>
+    <string name="app_name">KinDay</string>
     <string name="widget_name">Family agenda</string>
     <string name="widget_description">The next family commitments, with times and places.</string>
 </resources>

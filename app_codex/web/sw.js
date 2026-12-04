@@ -127,7 +127,7 @@ self.addEventListener('push', (event) => {
         url.searchParams.get('household') !== active.split(':').at(-1)
       )
         return;
-      await self.registration.showNotification(n.title || d.title || 'Family Team Sheet', {
+      await self.registration.showNotification(n.title || d.title || 'KinDay', {
         body: n.body || d.body,
         icon: '/icons/icon-192.png',
         tag: d.tag || d.occurrenceId,
