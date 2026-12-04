@@ -151,3 +151,23 @@ test('all-day fixtures keep both squads visible when they use the same club artw
   assert.ok(opponentsLine.includes('Northside HF 2'));
   assert.ok(!opponentsLine.includes('Northside HF 1'));
 });
+
+test('club picker searches offline PNG/WebP aliases, accents, partial words and youth team names', async () => {
+  const { crestMatches } = await import('../web/crest-picker.js');
+  const { default: publicRows } = await import('../web/club-crests.json', { with: { type:'json' } });
+  for (const row of publicRows) {
+    assert.ok(isClubImage(row.image), row.names[0]);
+    assert.match(row.source, /^https:\/\//);
+  }
+  for (const [typed, expected] of [['THW Kiel F11','THW Kiel'], ['flob vk','Floby VK'], ['EOS Lund','IK Eos Lund'],
+    ['malmo ff','Malmö FF'], ['Thw Kie','THW Kiel']])
+    assert.equal(crestMatches(publicRows,typed)[0]?.names[0],expected);
+  assert.deepEqual(crestMatches(publicRows,'Xylophone Valley'),[]);
+  assert.deepEqual(crestMatches(publicRows,''),[]);
+  const twoClubs = [
+    {names:['Maple'],sport:'Volleyball',image},
+    {names:['Maple'],sport:'Handball',image},
+  ];
+  assert.equal(crestMatches([...twoClubs,twoClubs[0]],'maple','handball')[0],twoClubs[1]);
+  assert.equal(crestMatches(twoClubs,'maple').length,2);
+});

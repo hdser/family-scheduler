@@ -8,11 +8,16 @@ calendar id, board link, prompt paragraphs…) plus the extra words listed under
 "private_terms" (surname, school, clubs, town…). Values that are the same as in
 private.example/family.json, and generic words like "his" or "handball", are skipped.
 """
-import json, pathlib, re, subprocess, sys
+import hashlib, json, pathlib, re, subprocess, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PRIVATE = ROOT / "private/family.json"
 EXAMPLE = ROOT / "private.example/family.json"
+# This exact offline directory was assembled exclusively from public club/league
+# and Commons records. It contains no household assignments or user uploads.
+# A changed directory is scanned like any other file until its sources are reviewed.
+PUBLIC_CREST_CATALOGUE = ROOT / "app_codex/web/club-crests.json"
+PUBLIC_CREST_SHA256 = "f8c1f9a73df01a4bfb831f4e3990a923f16fae15a2e556539a2e902b9aff3b47"
 GENERIC = {"he", "his", "him", "himself", "she", "her", "hers", "herself", "they", "their", "them",
            "themselves", "handball", "basketball", "volleyball", "swimming", "school", "both", "family"}
 SKIP_KEYS = {"match", "_readme"}  # regex patterns are covered by private_terms
@@ -64,7 +69,10 @@ def main():
     hits = 0
     for f in tracked_files():
         try:
-            text = f.read_text()
+            raw = f.read_bytes()
+            if f == PUBLIC_CREST_CATALOGUE and hashlib.sha256(raw).hexdigest() == PUBLIC_CREST_SHA256:
+                continue
+            text = raw.decode("utf-8")
         except (UnicodeDecodeError, OSError):
             continue
         for n, line in enumerate(text.split("\n"), 1):

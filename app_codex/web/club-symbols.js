@@ -27,6 +27,7 @@ import {
   external,
 } from './ui.js';
 import { symbolArchive, rasterFile } from './symbol-archive.js';
+import { crestPickerFields, mountCrestPicker } from './crest-picker.js';
 
 const sample = parseLogoPack(examples),
   noSymbols = [];
@@ -227,7 +228,7 @@ export function clubDirectory(s) {
 }
 export function clubDetail(s, c, details) {
   const controls =
-    btn('Choose symbol', 'symbol-library', { id: c.id, glyph: 'layers' }) +
+    btn('Choose symbol', 'club-edit', { id: c.id, value: 'crest', glyph: 'layers' }) +
     btn('Upload image', 'symbol-upload', { id: c.id, glyph: 'upload' }) +
     btn('Edit club', 'club-edit', { id: c.id, glyph: 'edit' });
   return [
@@ -373,15 +374,19 @@ export function clubEdit(s, id) {
     '<form data-form="club-edit" data-id="' +
       H(id) +
       '">' +
-      field('Club name', 'name', { value: c.name, required: true }) +
-      field('Short name', 'short', { value: c.short }) +
-      field('Name in the symbol library', 'logoName', { value: c.logoName || c.logo_name }) +
+      field('Club name', 'name', { value: c.name, required: true, attrs: 'autocomplete="off" maxlength="160"' }) +
+      crestPickerFields() +
       field('Sport', 'sport', { value: c.sport }) +
       field('Team', 'team', { value: c.team }) +
-      field('Club website', 'web', { type: 'url', value: c.web }) +
+      '<details><summary>Club details</summary>' + field('Short name', 'short', { value: c.short }) +
+      field('Club website', 'web', { type: 'url', value: c.web }) + '</details>' +
       submit('Save club') +
       '</form>',
   ];
+}
+export function mountClubEditor(s, m, form) {
+  const club = s.clubs.find(c => c.id === m.id);
+  mountCrestPicker(form, () => library(s).rows, resolvedClub(s, club), m.value === 'crest');
 }
 export function symbolForm(s, m) {
   if (m.name === 'symbol-upload')
@@ -551,10 +556,15 @@ export async function symbolSubmit({ s, store, m, open, notify }, form) {
   if (!canEdit(s)) throw Error('An adult household member can edit clubs.');
   if (type === 'club-edit') {
     const fields = Object.fromEntries(
-      ['name', 'short', 'sport', 'team', 'web', 'logoName'].map((k) => [k, String(f.get(k) || '').trim()]),
+      ['name', 'short', 'sport', 'team', 'web'].map((k) => [k, String(f.get(k) || '').trim()]),
     );
     let id = form.dataset.id;
     if (!fields.name) throw Error('Enter a club name.');
+    if (f.get('pickedCrest')) {
+      if (!isClubImage(f.get('pickedCrest'))) throw Error('Choose a valid club logo.');
+      fields.symbol = f.get('pickedCrest');
+      fields.logoName = String(f.get('pickedCrestName'));
+    }
     if (id) {
       const changed = Object.fromEntries(
         Object.entries(fields).filter(([k, v]) => v !== String(m.original?.[k] || '')),

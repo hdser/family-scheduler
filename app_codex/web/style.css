@@ -1386,6 +1386,7 @@ body:has(dialog[open]) {
     height: auto;
     min-height: 58px;
     padding: 4px 18px;
+    flex-wrap: wrap;
   }
   .household-name {
     display: none;
@@ -2313,6 +2314,40 @@ body:has(dialog[open]) {
   font-size: 1.2rem;
   line-height: 70px;
 }
+.crest-picker { margin: -.25rem 0 1rem; }
+.crest-picker [hidden] { display: none; }
+.crest-status { margin: .35rem 0; color: var(--muted); font-size: .88rem; }
+.crest-status:empty, .crest-matches:empty { display: none; }
+.crest-matches { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; }
+.crest-matches button, .crest-selected {
+  display: grid;
+  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .75rem;
+  width: 100%;
+  min-height: 52px;
+  padding: .4rem .7rem;
+  text-align: start;
+}
+.crest-matches button { background: var(--surface); color: var(--ink); border: 0; border-radius: 0; }
+.crest-matches button + button { border-top: 1px solid var(--line); }
+.crest-matches button:is(:hover, :focus-visible) { background: var(--accent-soft); }
+.crest-picker strong, .crest-picker small { display: block; overflow-wrap: anywhere; }
+.crest-picker small, .crest-picker .icon { color: var(--muted); }
+.crest-swatch {
+  display: grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  background: #fff;
+  border: 1px solid #dfe3eb;
+  border-radius: .6rem;
+}
+.crest-swatch img { width: 84%; height: 84%; object-fit: contain; }
+.crest-selected { background: var(--accent-soft); color: var(--ink); border-radius: 12px; }
+.crest-selected .icon { color: var(--accent-ink); }
+.crest-source { display: inline-block; font-size: .8rem; margin: .4rem 0; overflow-wrap: anywhere; }
+.crest-picker .text-button { min-height: 48px; }
 .club-directory-row {
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr) auto;

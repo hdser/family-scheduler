@@ -4,7 +4,7 @@ const baseURL = sourceDescriptions ? 'http://127.0.0.1:4189' : process.env.TS_TE
 export default defineConfig({
   testDir: '.',
   testMatch: process.env.RUN_HOUSEHOLD_PHONE === '1' ? 'household-phone.spec.js' : 'phone.spec.js',
-  grep: sourceDescriptions ? /@description/ : undefined,
+  grep: sourceDescriptions ? /@description|@club-crest/ : undefined,
   fullyParallel: true,
   workers: 2,
   timeout: 30000,
