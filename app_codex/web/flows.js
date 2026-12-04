@@ -60,6 +60,7 @@ import { householdImportView, submitHouseholdImport } from './household-import.j
 import { gmailFilterXml } from './gmail-filter.js';
 import { canUseFamilyGmail, gmailForwardingStatus, gmailForwardingView } from './gmail-forwarding-ui.js';
 import { saveFile } from './file-export.js';
+import { guideTitle, helpGuide } from './help-guide.js';
 
 const grid = (a, b) => '<div class="form-grid">' + a + b + '</div>';
 const save = (label) => '<div class="form-footer">' + submit(label) + '</div>';
@@ -1153,7 +1154,7 @@ function settings(s) {
   if (isOwner(s))
     body += section('Schedule files',
       rowButton('Import schedule or logos', 'Add items from a board, calendar, or logo file.', 'schedule-import', '', 'upload') +
-      rowButton('Export schedule and logos', 'Save a file to import into another Team Sheet.', 'schedule-export', '', 'calendar'));
+      rowButton('Export schedule and logos', 'Save a file to import into another KinDay household.', 'schedule-export', '', 'calendar'));
   body += section(
     'Clubs',
     rowButton('Club directory', s.clubs.length + ' clubs and organisations', 'clubs', '', 'flag'),
@@ -1218,7 +1219,8 @@ function settings(s) {
       )) +
       (s.spark && s.mode === 'firebase' && isOwner(s) ? rowButton('Copy to a private household', 'Save a copy of your schedule on this device.', 'private-migrate') : ''),
   );
-  return ['Settings', body + '<p class="privacy-link">' + privacyLink + '</p>'];
+  return ['Settings', rowButton(guideTitle, 'Events, a second phone and email.', 'help-guide', '', 'note') +
+    body + '<p class="privacy-link">' + privacyLink + '</p>'];
 }
 function members(s) {
   const owner = isOwner(s);
@@ -1300,14 +1302,14 @@ function forwarding(s, m) {
     return ['Set up a Gmail filter',
       section('Add your address', '<p>On a computer, open the Gmail account that receives the notices. Choose <b>Add a forwarding address</b> and paste this address.</p>' +
         copyBox(addr, 'Copy address', 'Your forwarding address') + external('Open Gmail forwarding settings', 'https://mail.google.com/mail/#settings/fwdandpop')) +
-      section('Confirm in Gmail', '<p>After Gmail sends a confirmation, check for it here using the same Team Sheet account.</p>' +
+      section('Confirm in Gmail', '<p>After Gmail sends a confirmation, check for it here using the same KinDay account.</p>' +
         (verify ? (verify.code ? copyBox(verify.code, 'Copy code', 'Gmail confirmation code') : '') + external('Confirm address with Google', verify.url) : '') +
         btn('Check for confirmation', 'refresh-forwarding', { disabled: s.online === false })) +
       section('Choose a sender', '<form data-form="gmail-filter" data-recipient="' + H(addr) + '">' +
         field('Sender email', 'sender', { type: 'email', value: m.sender || '', required: true, attrs: 'maxlength="254" placeholder="coach@example.com"' }) +
         submit('Download Gmail filter') + '</form><p>After confirming your address in Gmail, open <b>Import filters</b>, choose the downloaded XML, review the sender and click <b>Create filters</b>. Leave forwarding for all mail turned off.</p>' +
         external('Open Gmail filters', 'https://mail.google.com/mail/#settings/filters') +
-        '<details><summary>Set up manually or stop forwarding</summary><p>In Gmail search options, enter the sender under <b>From</b>, choose <b>Create filter</b> and select <b>Forward it to</b> with your Team Sheet address. To stop, delete that filter.</p></details>')];
+        '<details><summary>Set up manually or stop forwarding</summary><p>In Gmail search options, enter the sender under <b>From</b>, choose <b>Create filter</b> and select <b>Forward it to</b> with your KinDay address. To stop, delete that filter.</p></details>')];
   }
   let body = section('Your forwarding address', copyBox(addr, 'Copy address', 'Your forwarding address') +
     '<p>Open a message in your mail app, choose <b>Forward</b> and paste this address. Check the household inbox for the result.</p>') +
@@ -1462,7 +1464,7 @@ function widgets(s, code = '') {
     'Android widget',
     section(
       'Pair a widget',
-      '<p>Add the Family Team Sheet widget on your Android home screen. Enter the code it shows to give that widget read-only schedule access.</p><form data-form="widget">' +
+      '<p>Add the KinDay widget on your Android home screen. Enter the code it shows to give that widget read-only schedule access.</p><form data-form="widget">' +
         field('Pairing code', 'code', {
           value: code,
           required: true,
@@ -1559,6 +1561,8 @@ export function modalContent(s, u, m) {
       return reviewView(s, m.id);
     case 'settings':
       return settings(s);
+    case 'help-guide':
+      return helpGuide(s, m);
     case 'schedule-import':
     case 'review-schedule-import':
     case 'import-complete':
@@ -1625,7 +1629,7 @@ export function modalContent(s, u, m) {
     case 'confirm-deletion':
       return [
         'Delete your account?',
-        '<p>This permanently deletes the Team Sheet account for <strong>' + H(s.user?.email) +
+        '<p>This permanently deletes the KinDay account for <strong>' + H(s.user?.email) +
         '</strong> and signs you out. Any household where you are the only member, including its schedule, will also be deleted. Other households keep their schedules.</p>' +
         (s.pending?.length || s.conflicts?.length ? '<p>Unsynced edits on this device will be discarded.</p>' : '') +
         '<div class="actions">' + btn('Cancel', 'back') +
@@ -1755,7 +1759,7 @@ export function modalContent(s, u, m) {
           '</form>',
       ];
     default:
-      return ['Team Sheet', empty('Unavailable')];
+      return ['KinDay', empty('Unavailable')];
   }
 }
 export async function submitFlow({ store, s, u, m, open, back, close, notify }, form) {
@@ -1769,7 +1773,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
       cfg.forwardingAvailable === false || !recipient || form.dataset.recipient !== recipient)
       throw Error('Open Email forwarding to check your receiving address.');
     const xml = gmailFilterXml(v('sender'), recipient);
-    if (await saveFile(new Blob([xml], { type: 'application/xml' }), 'team-sheet-gmail-filter.xml'))
+    if (await saveFile(new Blob([xml], { type: 'application/xml' }), 'kinday-gmail-filter.xml'))
       notify('Filter file ready to import in Gmail.');
     return;
   }

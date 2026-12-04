@@ -1,5 +1,5 @@
 {
-  "id":"/", "name":"Family Team Sheet", "short_name":"Team Sheet",
+  "id":"/", "name":"KinDay", "short_name":"KinDay",
   "description":"Your household agenda, timetables, and shared to-dos.",
   "start_url":"/", "scope":"/", "display":"standalone",
   "background_color":"#f7f8fa", "theme_color":"#f7f8fa",

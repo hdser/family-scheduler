@@ -51,7 +51,7 @@ createServer(async (req, res) => {
     res.writeHead(400);
     res.end();
   }
-}).listen(port, host, () => console.log('Family Team Sheet at http://' + host + ':' + port));
+}).listen(port, host, () => console.log('KinDay at http://' + host + ':' + port));
 let timer,
   building = Promise.resolve();
 for (const directory of ['web', 'shared'])

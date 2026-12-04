@@ -62,6 +62,31 @@ async function openEmailEntry(page) {
   await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
   return sheet;
 }
+test('the Settings guide opens offline, expands a topic and returns to Settings', { tag: '@description' }, async ({ page, context }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
+  await waitForOfflineShell(page);
+  await context.setOffline(true);
+  await page.reload();
+  await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+  const sheet = page.getByRole('dialog');
+  const guideEntry = sheet.getByRole('button', { name: /^How .+ works/ });
+  await guideEntry.click();
+  await expect(sheet.getByRole('heading', { name: /^How .+ works$/ })).toBeVisible();
+  const secondPhone = sheet.locator('details').filter({ has: page.locator('summary', { hasText: 'Use a second phone' }) });
+  await expect(secondPhone).not.toHaveAttribute('open', '');
+  await secondPhone.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await expect(secondPhone).toHaveAttribute('open', '');
+  await sheet.getByText('Bring in an email', { exact: true }).click();
+  const addFromEmail = sheet.getByRole('button', { name: 'Add from email', exact: true });
+  await addFromEmail.click();
+  await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(addFromEmail).toBeVisible();
+  await page.goBack();
+  await expect(guideEntry).toBeVisible();
+});
 test.describe('Private device agenda', { tag: '@description' }, () => {
   test.use({ serviceWorkers: 'block' });
   test('a family can create, reopen and delete a real local schedule without contacting a cloud service', async ({ page }) => {

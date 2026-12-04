@@ -37,7 +37,7 @@ async function gmailGet(token, path, params) {
   if (!response.ok) {
     let message = 'Gmail could not load your forwarded emails. Try again.';
     if (response.status === 401) message = 'Your Gmail connection expired. Reconnect Gmail to continue.';
-    if (response.status === 403) message = 'Gmail access was denied. Check that Team Sheet has permission to read Gmail and that the Gmail API is enabled.';
+    if (response.status === 403) message = 'Gmail access was denied. Check that KinDay has permission to read Gmail and that the Gmail API is enabled.';
     if (response.status === 404) message = 'This email is no longer available.';
     if (response.status === 429) message = 'Gmail is busy. Try again in a moment.';
     throw Object.assign(Error(message), { status: response.status });

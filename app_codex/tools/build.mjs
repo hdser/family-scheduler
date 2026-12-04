@@ -200,7 +200,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const config = await buildApp({ server: !process.argv.includes('--web-only') });
   console.log(
-    'Built Family Team Sheet (' +
+    'Built KinDay (' +
       (config.localOnly ? 'local only' : config.emulators ? 'emulators' : config.spark ? 'Firebase Spark' : config.firebase ? 'Firebase' : 'fictional demo') +
       ').',
   );

@@ -495,7 +495,7 @@ function draw() {
     : s.loading
       ? '<main class="boot" id="content">' +
         mark() +
-        '<h1>Family Team Sheet</h1><p>Opening your schedule…</p></main>'
+        '<h1>KinDay</h1><p>Opening your schedule…</p></main>'
       : onboarding(s, { invite: params.get('invite'), switchingAccount: signingOut });
   if (s.error) m = '<div class="sync-banner" role="alert">' + H(s.error) + '</div>' + m;
   // Refreshes from another caregiver should keep the active input, focus and scroll.
@@ -524,7 +524,7 @@ function draw() {
   document.title =
     (s.household
       ? { today: 'Today', calendar: 'Calendar', tasks: 'To-dos' }[ui.view] + ' · '
-      : '') + 'Family Team Sheet';
+      : '') + 'KinDay';
   if (stack.length && s.household) drawSheet();
   applyQuery();
 }
@@ -950,7 +950,7 @@ async function handle(t) {
   }
   if (a === 'export') {
     const data = await act('export');
-    if (await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'family-team-sheet-' + todayOf(s) + '.json'))
+    if (await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'kinday-' + todayOf(s) + '.json'))
       notify('Household export ready.');
     return;
   }
@@ -1012,7 +1012,7 @@ async function handle(t) {
   }
   if (a === 'share-invite') {
     try {
-      await navigator.share({ title: 'Family Team Sheet invitation', url: value });
+      await navigator.share({ title: 'KinDay invitation', url: value });
     } catch (error) {
       if (error.name !== 'AbortError') throw Error('Copy the invitation link to share it.');
     }
@@ -1087,7 +1087,7 @@ async function handle(t) {
     history.replaceState({ tsSession: sessionKey, depth: 0 }, '', '/');
     openedLink = '';
     draw();
-    notify('Your Team Sheet account was deleted.');
+    notify('Your KinDay account was deleted.');
     return;
   }
   if (['revoke-feed', 'revoke-widget', 'remove-member', 'leave-household'].includes(a)) {
@@ -1296,6 +1296,12 @@ document.addEventListener('change', async (e) => {
     if (tar) tar.hidden = el.value !== 'update';
   }
 });
+sheet.addEventListener('toggle', (e) => {
+  const m = stack.at(-1);
+  if (m?.name === 'help-guide' && e.target.matches('details.guide-topic')) {
+    m.topic = sheet.querySelector('.guide-topic[open]')?.dataset.topic || '';
+  }
+}, true);
 sheet.addEventListener('cancel', (e) => {
   e.preventDefault();
   back();

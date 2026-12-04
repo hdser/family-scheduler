@@ -48,7 +48,7 @@ test('a parent creates a personal forwarding address and checks Gmail confirmati
   const sender = 'coach&school+junior@club.example';
   await sheet.getByLabel('Sender email', { exact: true }).fill(sender);
   const [file] = await Promise.all([page.waitForEvent('download'), button(sheet, 'Download Gmail filter').click()]);
-  expect(file.suggestedFilename()).toBe('team-sheet-gmail-filter.xml');
+  expect(file.suggestedFilename()).toBe('kinday-gmail-filter.xml');
   const chunks = [];
   for await (const chunk of await file.createReadStream()) chunks.push(chunk);
   const properties = await page.evaluate(xml => {

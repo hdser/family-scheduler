@@ -963,6 +963,50 @@ body:has(dialog[open]) {
 .sheet-body .link-row {
   min-height: 54px;
 }
+.guide-topic {
+  border-top: 1px solid var(--line);
+  padding-block: 4px;
+}
+.guide-topic summary {
+  color: var(--accent-ink);
+  font-weight: 650;
+  min-height: 48px;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.guide-steps {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+}
+.guide-steps li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2rem 1fr;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+.guide-steps li:last-child { padding-bottom: 0; }
+.guide-steps li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  inset: 2rem auto 0 1rem;
+  border-left: 1px solid var(--line-2);
+}
+.guide-mark {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+.guide-steps p { margin: 2px 0 0; color: var(--muted); }
+.guide-topic .button { margin: 0 6px 12px 0; }
+.guide-editions { display: grid; gap: 12px; padding: 2px 0 14px; }
+.guide-editions p { margin: 3px 0 0; }
+.guide-editions p + p { color: var(--muted); }
 .sheet-body dl {
   margin: 16px 0;
   display: grid;

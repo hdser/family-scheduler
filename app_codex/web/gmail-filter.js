@@ -17,7 +17,7 @@ export function gmailFilterXml(sender, recipient) {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom" xmlns:apps="http://schemas.google.com/apps/2006">
   <title>Mail Filters</title><id>tag:mail.google.com,2008:filters:${id}</id><updated>${updated}</updated>
-  <author><name>Family Team Sheet</name></author>
+  <author><name>KinDay</name></author>
   <entry>
     <category term="filter"/><title>Mail Filter</title><id>tag:mail.google.com,2008:filter:${id}</id>
     <updated>${updated}</updated><content/>

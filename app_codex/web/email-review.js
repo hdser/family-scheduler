@@ -119,7 +119,7 @@ export function emailReviewView(s, m) {
     return ['Review email', btn('Back to forwarded emails', 'back')];
   const hide = m.forwardedId ? btn('Hide for this session', 'hide-forwarded-mail', { cls: 'text-button' }) : '';
   if (!m.rows.length) return ['Review email', '<h3>No schedule items found</h3>' +
-    '<p>Team Sheet couldn’t identify an event or deadline in this message.</p>' + btn('Back to email', 'back') + hide];
+    '<p>KinDay couldn’t identify an event or deadline in this message.</p>' + btn('Back to email', 'back') + hide];
   return ['Review email', '<form data-form="email-selection"><p>Choose what to add to your household schedule.</p>' +
     m.rows.map((row, i) => reviewRow(row, i, s)).join('') +
     '<div class="form-footer"><button class="button primary" type="submit"' +
