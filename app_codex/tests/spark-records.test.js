@@ -5,6 +5,7 @@ import { connectFirestoreEmulator, doc, getDocFromServer, getFirestore, terminat
 import { householdRequest } from '../web/spark-households.js';
 import { recordRequest } from '../web/spark-records.js';
 import { projectId, host, ports } from './spark-emulators.js';
+import { resetBatchSize } from '../shared/schedule-reset.js';
 
 test('Spark schedule transactions merge independent fields, identify conflicts and replay edits and deletes', {
   skip: process.env.TS_SPARK_TEST !== '1',
@@ -80,4 +81,30 @@ test('Spark schedule transactions merge independent fields, identify conflicts a
   await event({ ...create, idempotencyKey: crypto.randomUUID() });
   assert.equal((await event(remove, 'DELETE')).replayed, true);
   assert.equal((await read()).title, 'Party');
+  const reset = 'households/' + householdId + '/schedule-reset';
+  const projectPath = 'projects/' + projectId + '/databases/(default)/documents';
+  const legacyIds = Array.from({length:resetBatchSize + 2}, (_, i) => 'Måndag: ' + i);
+  const imported = await fetch('http://' + host + ':' + ports.firestore + '/v1/' + projectPath + ':commit', {
+    method:'POST', headers:{ 'Content-Type':'application/json', Authorization:'Bearer owner' },
+    body:JSON.stringify({ writes:legacyIds.map(id => ({update:{
+      name:projectPath + '/households/' + householdId + '/events/' + id,
+      fields:{ title:{stringValue:'Legacy fixture'}, source:{stringValue:'board-import'} },
+    }})) }),
+  });
+  assert.equal(imported.status, 200);
+  const { targets } = await householdRequest(db, user, reset, {}, 'GET');
+  assert.deepEqual(new Set(targets.map(t => t.collection)), new Set(['events','routine','timetable','breaks','todos']));
+  await event({ fields: { title: 'Updated party' } });
+  await write('events', 'after-review', { create:true, fields:{title:'New match', start:'2027-01-03'} });
+  for (let retry = 0; retry < 2; retry++) {
+    let changed = 0;
+    for (let start = 0; start < targets.length; start += resetBatchSize)
+      changed += (await householdRequest(db, user, reset, { targets:targets.slice(start,start + resetBatchSize) })).changed;
+    assert.equal(changed, 1);
+  }
+  assert.equal((await read()).title, 'Updated party');
+  const rest = await householdRequest(db, user, reset, {}, 'GET');
+  assert.deepEqual(rest.targets.map(t => t.id).sort(), ['after-review','party']);
+  assert((await getDocFromServer(doc(db,'households',householdId,'people','sample'))).exists());
+  assert((await getDocFromServer(doc(db,'households',householdId,'clubs','sample'))).exists());
 });

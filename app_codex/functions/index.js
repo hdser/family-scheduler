@@ -15,6 +15,7 @@ import {
   acceptInvite,
   record,
   importSchedule,
+  resetSchedule,
   timetable,
 } from './store.js';
 import { Problem, label, requireThat, id, digest } from './domain.js';
@@ -113,6 +114,7 @@ export async function handle(req, res) {
     if (post && action === 'alias') return res.json(await rotateAlias(h, user));
     if (post && action === 'timetable/import') return res.json(await timetable(h, user, body));
     if (post && action === 'schedule-import') return res.json(await importSchedule(h, user, body));
+    if ((get || post) && action === 'schedule-reset') return res.json(await resetSchedule(h, user, body.targets, get));
     if (post && action === 'imports') {
       const content = importContent(body),
         key = label(body.idempotencyKey || digest(JSON.stringify(content)), 180);

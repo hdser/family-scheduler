@@ -522,8 +522,7 @@ select {
 .hero-top {
   gap: 16px;
 }
-.eyebrow,
-.hero-when {
+.eyebrow {
   font: 650 0.72rem/1.4 var(--mono);
   letter-spacing: 0.075em;
   text-transform: uppercase;
@@ -537,12 +536,6 @@ select {
 .eyebrow .icon {
   height: 15px;
   width: 15px;
-}
-.hero-when {
-  border-left: 1px solid var(--line-2);
-  padding-left: 14px;
-  color: var(--muted);
-  letter-spacing: 0.035em;
 }
 .hero-time {
   font-family: var(--display);
@@ -644,12 +637,6 @@ select {
 .pitch-art span {
   right: -2px;
   border-radius: 40px 0 0 40px;
-}
-.quiet-hero h2 {
-  margin: 22px 0 6px;
-}
-.quiet-hero p {
-  color: var(--muted);
 }
 .panel,
 .schedule-list,
@@ -1007,6 +994,12 @@ body:has(dialog[open]) {
 .guide-editions { display: grid; gap: 12px; padding: 2px 0 14px; }
 .guide-editions p { margin: 3px 0 0; }
 .guide-editions p + p { color: var(--muted); }
+.forwarding-steps {
+  margin: 12px 0 18px;
+  padding-inline-start: 1.5rem;
+  color: var(--ink-2);
+}
+.forwarding-steps li + li { margin-block-start: 9px; }
 .sheet-body dl {
   margin: 16px 0;
   display: grid;
@@ -2684,4 +2677,76 @@ body:has(dialog[open]) {
     vertical-align: middle;
     margin-right: 2px;
   }
+}
+
+.day-overview, .upcoming-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.day-overview { margin-bottom: 8px; }
+.day-overview h2, .earlier-list h2 { font-size: 1.06rem; letter-spacing: -.025em; }
+.upcoming-heading h3 { font-size: .94rem; }
+.open-calendar-day { min-height: 48px; }
+.upcoming-day + .upcoming-day { border-top: 1px solid var(--line); }
+.upcoming-heading { padding-top: 4px; }
+.upcoming-day .event-row { padding-block: 9px; }
+.event-row .row-change { color: var(--accent-ink); }
+.main-col > .upcoming-panel { margin-top: 16px; }
+.attention-empty { margin: 14px 0; color: var(--muted); font-size: .91rem; }
+.earlier-list summary {
+  cursor: pointer;
+  padding: 14px 0;
+  min-height: 48px;
+  color: var(--muted);
+}
+.earlier-list h2 { display: inline; }
+.earlier-list[open] summary { border-bottom: 1px solid var(--line); }
+@media (max-width: 665px) {
+  .today-dashboard .day-overview { order: -1; width: 100%; margin: -7px 0 -12px; }
+  .today-dashboard .upcoming-panel { order: 3; }
+  .today-dashboard .right-col > .link-row { order: 4; }
+}
+@media (min-width: 881px) {
+  .app-shell { grid-template-columns: clamp(165px, 14vw, 198px) minmax(0, 1fr); }
+  .sidebar { padding: 22px 14px 16px; }
+  .sidebar .wordmark { font-size: 1.35rem; }
+  .side-nav { margin-top: 34px; }
+  .workspace { --content-gutter: clamp(22px, 2.7vw, 40px); }
+  .topbar {
+    height: 58px;
+    padding-inline: max(var(--content-gutter), calc((100% - 78rem) / 2 + var(--content-gutter)));
+  }
+  #content:not(.welcome):not(.boot) {
+    width: min(78rem, 100%);
+    padding: 26px var(--content-gutter) 54px;
+  }
+  .page-head .title-stack h1 { font-size: 2.6rem; }
+  .page-head .title-stack p { margin-top: 4px; }
+  .filter-scroll { margin: 14px 0; }
+  .today-dashboard { grid-template-columns: minmax(0, 1.5fr) minmax(250px, 1fr); gap: 20px; }
+  .today-dashboard .hero { border-radius: 12px; padding: 18px 20px; }
+  .today-dashboard .hero-time { font-size: 3.25rem; margin-block: 8px; }
+  .today-dashboard .hero h2 { max-width: 100%; font-size: 1.55rem; }
+  .today-dashboard .pitch-art { display: none; }
+  .today-dashboard .hero-actions { margin-top: 12px; }
+  .today-dashboard .section-head { min-height: 49px; padding-block: 2px; }
+  .today-dashboard .section-head h2 { font-size: 1.1rem; }
+  .today-dashboard .schedule-list { margin-top: 12px; }
+  .today-dashboard .day-overview + .schedule-list { margin-top: 0; }
+  .today-dashboard .event-row, .today-dashboard .task-row { padding-block: 10px; }
+}
+@media (min-width: 1180px) {
+  .today-dashboard .hero-copy {
+    display: grid;
+    grid-template-columns: minmax(7.5rem, max-content) minmax(0, 1fr);
+    gap: 0 20px;
+    align-items: start;
+  }
+  .today-dashboard .hero-top { grid-column: 1 / -1; margin-bottom: 14px; }
+  .today-dashboard .hero-time { grid-column: 1; grid-row: 2 / span 6; margin: 0; }
+  .today-dashboard .hero-time > small { display: block; margin-top: 5px; }
+  .today-dashboard .hero-copy > :not(.hero-top, .hero-time) { grid-column: 2; }
 }

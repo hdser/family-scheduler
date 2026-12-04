@@ -41,6 +41,31 @@ async function storedRecords(page) {
   }));
 }
 
+test('a schedule reset can be cancelled, then confirmed offline while keeping the family', async ({page,context}) => {
+  const name = 'Reset fixture household';
+  await newFamily(page, name);
+  const sheet = dialog(page);
+  await addEvent(page, 'Reset fixture event');
+  await button(sheet, 'Close').click();
+  await context.setOffline(true);
+  await openSettings(page);
+  const reset = sheet.locator('[data-action="review-schedule-reset"]');
+  await reset.click();
+  await expect(sheet.getByRole('heading', { name:'Reset schedule?' })).toBeVisible();
+  await button(sheet, 'Go back').click();
+  await reset.click();
+  await expect(sheet.getByText('Events and exceptions', { exact:true })).toBeVisible();
+  await button(sheet, 'Reset schedule').click();
+  await expect(sheet).not.toBeVisible();
+  await expect(page.locator('.household-name')).toHaveText(name);
+  await openSettings(page);
+  await reset.click();
+  await expect(sheet.getByText(/already empty/)).toBeVisible();
+  await button(sheet, 'Go back').click();
+  await sheet.locator('[data-action="people"]').click();
+  await expect(sheet.getByText('Juno Fixture', { exact:true })).toBeVisible();
+});
+
 test('default local family runs without Firebase and survives closing or clearing unrelated account data', async ({ page, context }) => {
   const backend = [], home = 'Fictional Cypress Home', title = 'Orchard rehearsal fixture';
   page.on('request', request => {
@@ -194,6 +219,8 @@ test('a family Gmail connection yields one shareable address and reviews only th
   await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
   await expect.poll(() => chooserLoads).toBe(1);
   await expect(button(sheet, 'Copy address')).toHaveCount(0);
+  await expect(sheet).toContainText('entire Gmail account');
+  await expect(sheet.getByRole('button', { name: /^Add from email/ })).toBeVisible();
   await button(sheet, 'Connect family Gmail').click();
   const field = sheet.getByRole('textbox', { name: 'Household forwarding address' });
   await expect(field).toBeVisible();
@@ -202,6 +229,17 @@ test('a family Gmail connection yields one shareable address and reviews only th
   expect(await page.evaluate(() => window.fixtureScope)).toBe(expectedScope);
   await button(sheet, 'Share address').click();
   expect(await page.evaluate(() => window.fixtureShared)).toBe(address);
+  await sheet.getByText('Forward future messages automatically', { exact:true }).click();
+  await sheet.getByLabel('Sender email').fill('coach@example.com');
+  const download = page.waitForEvent('download');
+  await button(sheet, 'Download Gmail filter').click();
+  const filter = await download;
+  expect(filter.suggestedFilename()).toBe('kinday-gmail-filter.xml');
+  const chunks = [];
+  for await (const chunk of await filter.createReadStream()) chunks.push(chunk);
+  const contents = Buffer.concat(chunks).toString('utf8');
+  expect(contents).toContain('name="from" value="coach@example.com"');
+  expect(contents).toContain('name="forwardTo" value="' + address + '"');
   await sheet.getByRole('button', { name: /^Review forwarded mail/ }).click();
   await expect(sheet.getByRole('button', { name: new RegExp(subject) })).toBeVisible();
   await expect(sheet).not.toContainText('Private unrelated message');

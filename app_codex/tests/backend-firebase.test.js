@@ -425,6 +425,19 @@ test(
     assert.equal((await api('widget/agenda', otherPhone.credential)).householdId, house.householdId);
     assert(!(await db.collection('pushDevices').doc(digest(tokenA)).get()).exists);
     assert((await db.collection('pushDevices').doc(digest(tokenB)).get()).exists);
+    await api(prefix + 'schedule-reset', second.token, undefined, 403);
+    const reset = await api(prefix + 'schedule-reset', parent.token);
+    assert(reset.targets.some(row => row.collection === 'events'));
+    await api(prefix + 'schedule-reset', second.token, { targets: reset.targets.slice(0, 1) }, 403);
+    for (let start = 0; start < reset.targets.length; start += 40) {
+      const body = { targets: reset.targets.slice(start, start + 40) };
+      await api(prefix + 'schedule-reset', parent.token, body);
+      await api(prefix + 'schedule-reset', parent.token, body);
+    }
+    const emptySchedule = await api(prefix + 'board', second.token);
+    assert.equal(emptySchedule.events.length, 0);
+    assert(emptySchedule.people.some(person => person.id === 'kid'));
+    assert(emptySchedule.clubs.some(club => club.id === 'river'));
     await api(prefix + 'members', parent.token, { uid: second.uid, action: 'remove' });
     await api(prefix + 'board', second.token, undefined, 403);
     await api('widget/agenda', paired.token, undefined, 401);

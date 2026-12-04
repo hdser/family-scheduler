@@ -493,6 +493,7 @@ test('a board import reaches an invited phone with its club logo and preserves a
     await expect(viewer.locator('.household-name')).toHaveText(home);
     await openSettings(viewer);
     await expect(dialog(viewer).locator('[data-action=schedule-import]')).toHaveCount(0);
+    await expect(dialog(viewer).locator('[data-action=review-schedule-reset]')).toHaveCount(0);
     await dialog(viewer).locator('[data-action=clubs]').click();
     const viewerClub = dialog(viewer).locator('[data-action=club][data-id=bluehk]');
     const pack = await (await request.get('/icons/fictional-clubs.json')).json();
@@ -532,6 +533,17 @@ test('a board import reaches an invited phone with its club logo and preserves a
     await expect(ownerSheet).toContainText('same ID with different details');
     await expect(button(ownerSheet, 'Import')).toHaveCount(0);
     await expect(dialog(viewer)).toContainText('Updated hall');
+    await button(ownerSheet, 'Close').click();
+    await openSettings(page);
+    await ownerSheet.locator('[data-action=review-schedule-reset]').click();
+    await expect(ownerSheet).toContainText(home);
+    await button(ownerSheet, 'Reset schedule').click();
+    await expect(dialog(viewer).getByRole('heading', { name:'Family handball' })).not.toBeVisible();
+    await expect(viewer.locator('.household-name')).toHaveText(home);
+    await button(dialog(viewer), 'Close').click();
+    await openSettings(viewer);
+    await dialog(viewer).locator('[data-action=clubs]').click();
+    await expect(viewerClub.locator('img')).toHaveAttribute('src', crest);
   } finally { await second.close(); }
 });
 

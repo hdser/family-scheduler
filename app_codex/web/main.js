@@ -671,6 +671,7 @@ async function handle(t) {
   if (a === 'nav') {
     close();
     ui.view = id === 'timetable' ? 'calendar' : id;
+    if (ui.view === 'tasks' && value === 'open') ui.todoView = 'open';
     ui.date = ui.date || todayOf(s);
     draw();
     window.scrollTo(0, 0);
@@ -710,8 +711,10 @@ async function handle(t) {
   if (a === 'date' || a === 'date-today' || a === 'planner-day') {
     ui.date = a === 'date-today' ? todayOf(s) : id;
     if (a === 'planner-day') {
+      ui.view = 'calendar';
       ui.period = 'day';
       remember();
+      window.scrollTo(0, 0);
     }
     draw();
     return;
@@ -944,6 +947,25 @@ async function handle(t) {
     else await run();
     return;
   }
+  if (a === 'review-schedule-reset') {
+    const review = await store.previewScheduleReset();
+    open({ name: 'schedule-reset', review });
+    return;
+  }
+  if (a === 'apply-schedule-reset') {
+    const modal = stack.at(-1);
+    if (modal?.name !== 'schedule-reset') return;
+    try {
+      const { changed } = await store.resetSchedule(modal.review);
+      if (s.household?.id === modal.review.household) {
+        close();
+        notify(changed ? 'Schedule reset. Kept ' + changed + ' recently changed ' + (changed === 1 ? 'item.' : 'items.') : 'Schedule reset.');
+      }
+    } catch (error) {
+      throw Error(error.message + ' You can retry this reviewed reset.');
+    }
+    return;
+  }
   if (a === 'schedule-export') {
     if (await exportHouseholdSchedule(s, store, todayOf(s))) notify('Schedule and logos export ready.');
     return;
@@ -1158,7 +1180,7 @@ document.addEventListener('submit', async (e) => {
   busy = true;
   if (button) button.disabled = true;
   try {
-    await submitFlow({ store, s, u: ui, m: stack.at(-1) || {}, open, back, close, notify }, form);
+    await submitFlow({ store, s, u: ui, m: stack.at(-1) || {}, open, back, close, notify }, form, button);
     if (form.dataset.form === 'email-selection') forgetEmailInputs();
     if (form.dataset.form === 'edit') remember();
     draw();
@@ -1205,6 +1227,10 @@ document.addEventListener('invalid', (e) => {
 }, true);
 document.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.name === 'leaguePage' && el.closest('details')?.querySelector('[data-league-file]')) {
+    el.closest('details').querySelector('[data-league-file]').href = el.value;
+    return;
+  }
   if (el.name === 'emailFile' && el.files?.length) {
     const modal = stack.at(-1), file = el.files[0], input = el.form.elements.description;
     const previousText = input.value;

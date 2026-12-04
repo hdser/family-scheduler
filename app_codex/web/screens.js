@@ -96,7 +96,7 @@ function tasksSorted(s, u) {
     t = todayOf(s);
   const rank = { Overdue: 0, 'Due today': 1, 'This week': 2, Later: 3, 'No deadline': 4, Completed: 5 };
   return (s.todos || [])
-    .filter((x) => u.person === 'all' || ids(x).some((id) => id === u.person || id === 'both'))
+    .filter((x) => u.person === 'all' || ids(x).some((id) => id === u.person || id === 'both' || id === 'all'))
     .sort(
       (a, b) =>
         rank[taskGroup(a, now, t)] - rank[taskGroup(b, now, t)] ||
@@ -129,13 +129,14 @@ function timetableLabel(r) {
   const label = r.collection === 'timetable' && { school: 'School', work: 'Work' }[r.kind];
   return label && label.toLowerCase() !== r.title?.toLowerCase() ? label : '';
 }
-export function eventRow(s, r, person = 'all', inProgress = false) {
+export function eventRow(s, r, person = 'all', inProgress = false, includeChanges = false) {
   const key = itemKey(r),
     states = eventStates(s, r, person),
     showEnd = !r.allDay && (inProgress || r.continuation),
     time = displayTime(showEnd ? r.end : r.practical || r.start) || 'All day';
   const meet = hm(r.practical) && hm(r.practical) !== hm(r.start);
   const clockLabel = showEnd ? 'Ends' : meet ? 'Meet' : '';
+  const change = includeChanges ? changeLabel(r) : '';
   const meta = [
     who(s, r),
     timetableLabel(r),
@@ -161,6 +162,7 @@ export function eventRow(s, r, person = 'all', inProgress = false) {
     '</strong><small>' +
     H(meta) +
     '</small>' +
+    (change ? '<small class="row-change">' + H(change) + '</small>' : '') +
     opponents(s, r) +
     '</span>' +
     stateChips(states, 'row-states') +
@@ -172,6 +174,8 @@ export function eventRow(s, r, person = 'all', inProgress = false) {
 function taskRow(t, s) {
   const group = taskGroup(t, atLocal(s.now, s.household.timezone), todayOf(s)),
     urgent = ['Overdue', 'Due today'].includes(group);
+  const deadline = group === 'Overdue' ? 'Overdue · ' + shortDate(t.due) : group === 'Due today'
+    ? ['Due today', displayTime(t.due)].filter(Boolean).join(' · ') : t.due ? shortDate(t.due) : t.dueLabel;
   return (
     '<button type="button" class="task-row" data-action="task" data-id="' +
     H(t.id) +
@@ -182,7 +186,7 @@ function taskRow(t, s) {
     '</span><span><strong>' +
     H(t.title) +
     '</strong><small>' +
-    H([who(s, t), t.due ? (urgent ? group : shortDate(t.due)) : t.dueLabel].filter(Boolean).join(' · ')) +
+    H([who(s, t), deadline].filter(Boolean).join(' · ')) +
     '</small></span>' +
     icon('chevron') +
     '</button>'
@@ -212,15 +216,7 @@ function sectionHead(title, extra = '') {
 function calendarArt() {
   return '<div class="pitch-art" aria-hidden="true"><i></i><b></b><em></em><span></span></div>';
 }
-function hero(s, r, t, selectedPerson) {
-  if (!r)
-    return (
-      '<section class="hero quiet-hero">' +
-      calendarArt() +
-      '<div class="hero-copy"><span class="eyebrow">' +
-      icon('flag') +
-      'Up next</span><h2>A little breathing room.</h2><p>No upcoming timed commitments in the next two weeks.</p></div></section>'
-    );
+function hero(s, r, selectedPerson) {
   const meet = hm(r.practical) && hm(r.practical) !== hm(r.start),
     timing = heroClock(r.practical || r.start),
     change = changeLabel(r);
@@ -235,9 +231,7 @@ function hero(s, r, t, selectedPerson) {
     calendarArt() +
     '<div class="hero-copy"><div class="hero-top"><span class="eyebrow">' +
     icon('flag') +
-    'Up next</span><span class="hero-when">' +
-    H(r.date === t ? 'Today' : r.date === addDays(t, 1) ? 'Tomorrow' : shortDate(r.date)) +
-    '</span></div><div class="hero-time">' +
+    'Up next</span></div><div class="hero-time">' +
     timing +
     (meet ? ' <small>Meet</small>' : '') +
     '</div><h2><button data-action="event" data-id="' +
@@ -286,14 +280,40 @@ function inboxButton(s) {
     '</button>'
   );
 }
+function openCalendarDay(date, label) {
+  return btn(label, 'planner-day', { id: date, cls: 'text-button open-calendar-day',
+    glyph: 'calendar', title: 'Open calendar for ' + dateLabel(date) });
+}
+function soonPanel(s, rows, person, today) {
+  const days = new Map();
+  for (const row of rows) {
+    if (row.date <= today || !row.eligible || row.continuation) continue;
+    if (!days.has(row.date)) {
+      if (days.size === 3) break;
+      days.set(row.date, []);
+    }
+    days.get(row.date).push(row);
+  }
+  if (!days.size) return '';
+  const tomorrow = addDays(today, 1);
+  return '<section class="panel upcoming-panel">' + sectionHead('Coming up') +
+    [...days].map(([date, items]) => {
+      const label = date === tomorrow ? 'Tomorrow' : shortDate(date);
+      return '<div class="upcoming-day"><div class="upcoming-heading"><h3>' + H(label) + '</h3>' +
+        openCalendarDay(date, items.length > 3 ? 'All ' + items.length : 'Open day') + '</div>' +
+        items.slice(0, 3).map(row => eventRow(s, row, person, false, true)).join('') + '</div>';
+    }).join('') + '</section>';
+}
 function today(s, u) {
   const now = s.now || Date.now(),
     local = wallKey(now, s.household.timezone).slice(0, 16),
     t = dateOf(local),
-    all = entries(s, t, addDays(t, 14), u.person),
+    expanded = entries(s, t, addDays(t, 14), u.person),
     tasks = tasksSorted(s, u).filter((x) => !x.done);
-  const next = nextUpcomingCommitment(all, local);
+  const all = normalizeCalendarPreferences(u.calendarPreferences).schoolSchedule === 'slot'
+    ? schoolDaySlots(expanded, s.timetable || [], u.person) : expanded;
   const dayRows = all.filter((r) => r.date === t);
+  const next = nextUpcomingCommitment(dayRows, local);
   const groups = {
     'In progress': [],
     'All day': [],
@@ -303,73 +323,47 @@ function today(s, u) {
   };
   for (const r of dayRows) {
     if (r === next) continue;
-    if (r.allDay) groups['All day'].push(r);
-    else if (!r.eligible) groups['Other events'].push(r);
+    if (!r.eligible) groups['Other events'].push(r);
+    else if (r.allDay) groups['All day'].push(r);
     else if (r.end <= local) groups['Earlier today'].push(r);
     else if (r.practical <= local) groups['In progress'].push(r);
     else groups['Later today'].push(r);
   }
   const sections = Object.entries(groups)
     .filter(([, rows]) => rows.length)
-    .map(
-      ([title, rows]) =>
-        '<section class="schedule-list">' +
-        sectionHead(title) +
-        rows.map((r) => eventRow(s, r, u.person, title === 'In progress')).join('') +
-        '</section>',
-    )
+    .map(([title, rows]) => {
+      const body = rows.map(r => eventRow(s, r, u.person, title === 'In progress', true)).join('');
+      if (title === 'Earlier today')
+        return '<section class="schedule-list"><details class="earlier-list"><summary><h2>Earlier today</h2></summary>' +
+          body + '</details></section>';
+      return '<section class="schedule-list">' + sectionHead(title) + body + '</section>';
+    })
     .join('');
-  const alerts = openDrafts(s);
-  const tmr = addDays(t, 1),
-    tomorrow = all.filter((r) => r.date === tmr && !r.continuation && r !== next);
+  const urgent = tasks.filter(task => ['Overdue', 'Due today'].includes(taskGroup(task, local, t)));
+  const visibleTasks = urgent.length ? urgent : tasks;
+  const alerts = s.spark ? [] : openDrafts(s);
+  const upcoming = soonPanel(s, all, u.person, t);
+  const date = dateLabel(t), count = dayRows.filter(r => r.eligible).length;
+  const quietDay = count === groups['Earlier today'].length;
+  const overview = !dayRows.length ? 'Nothing scheduled today' : !count ? 'No confirmed commitments today' :
+    groups['Earlier today'].length === count ? 'Finished for today' : count + (count === 1 ? ' commitment' : ' commitments') + ' today';
+  const invite = !s.privateFamily && s.mode === 'firebase' && isOwner(s) && s.members?.length === 1;
   return (
-    header('Today', dateLabel(t), canEdit(s) ? 'add' : '') +
+    header('Today', date, canEdit(s) ? 'add' : '') +
     filters(s, u) +
-    '<div class="dashboard"><div class="main-col">' +
-    (next || !dayRows.length ? hero(s, next, t, u.person) : '') +
-    (s.mode === 'firebase' && isOwner(s) && s.members?.length === 1
-      ? rowButton('Invite an adult', 'Send someone a link to this household.', 'invite-adult', '', 'mail')
-      : '') +
-    (!dayRows.length && next
-      ? '<section class="schedule-list">' +
-        sectionHead('Today’s schedule') +
-        empty('A clear day', 'There are no items for this selection.') +
-        '</section>'
-      : sections) +
-    (tomorrow.length
-      ? '<section class="schedule-list">' +
-        sectionHead(
-          'Tomorrow',
-          btn('Calendar', 'nav', { cls: 'text-button', id: 'calendar', glyph: 'arrow' }),
-        ) +
-        tomorrow
-          .slice(0, 4)
-          .map((r) => eventRow(s, r, u.person))
-          .join('') +
-        '</section>'
-      : '') +
-    '</div><aside class="right-col"><section class="panel">' +
-    sectionHead('To-dos', btn('View all', 'nav', { cls: 'text-button', id: 'tasks' })) +
-    (tasks.length
-      ? tasks
-          .slice(0, 2)
-          .map((x) => taskRow(x, s))
-          .join('')
-      : empty('All caught up', 'Open tasks will appear here.', 'check')) +
-    '</section>' + (s.spark ? '' : '<section class="panel inbox-panel">' +
-    sectionHead('Household inbox') +
-    rowButton(
-      alerts.length
-        ? alerts.length + ' ' + (alerts.length === 1 ? 'item needs' : 'items need') + ' review'
-        : 'Inbox is up to date',
-      alerts.length
-        ? 'Check details before adding them to the schedule.'
-        : 'Open imported messages and their review history.',
-      'inbox',
-      '',
-      'inbox',
-    ) +
-    '</section>') + '</aside></div>'
+    '<div class="dashboard today-dashboard"><div class="main-col">' +
+    '<div class="day-overview"><h2>' + H(overview) + '</h2>' + openCalendarDay(t, 'Open day') + '</div>' +
+    (next ? hero(s, next, u.person) : '') + sections + (quietDay ? upcoming : '') +
+    '</div><aside class="right-col"><section class="panel attention-panel">' +
+    sectionHead(urgent.length || alerts.length ? 'Needs attention' : 'To-dos',
+      btn('View to-dos', 'nav', { cls: 'text-button', id: 'tasks', value: 'open' })) +
+    visibleTasks.slice(0, 3).map(x => taskRow(x, s)).join('') +
+    (alerts.length ? rowButton(alerts.length + (alerts.length === 1 ? ' item needs review' : ' items need review'),
+      'Open the household inbox.', 'inbox', '', 'inbox') : '') +
+    (!visibleTasks.length && !alerts.length ? '<p class="attention-empty">No open to-dos.</p>' : '') + '</section>' +
+    (quietDay ? '' : upcoming) +
+    (invite ? rowButton('Invite an adult', 'Send someone a link to this household.', 'invite-adult', '', 'mail') : '') +
+    '</aside></div>'
   );
 }
 function controls(u, scope) {

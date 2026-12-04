@@ -2,6 +2,7 @@ import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 import { getAuth } from 'firebase-admin/auth';
 import { possibleEvent } from '../shared/schedule.js';
+import { applyRemoteReset, previewRemoteReset, validateResetBatch } from '../shared/schedule-reset.js';
 import { applyScheduleRecords, scheduleChunkSize, validateScheduleRecords } from '../shared/schedule-persistence.js';
 import {
   collections,
@@ -224,6 +225,20 @@ export async function importSchedule(h, user, body) {
       if (patch) tx.update(targets[i], value);
       else tx.create(targets[i], value);
     });
+  });
+}
+export async function resetSchedule(h, user, targets, preview) {
+  if (preview) {
+    await membership(h, user.uid, true);
+    return previewRemoteReset(name => h.collection(name).get());
+  }
+  validateResetBatch(targets);
+  return db.runTransaction(async tx => {
+    await membership(h, user.uid, true, tx);
+    const [home, account, ...snapshots] = await tx.getAll(h, db.collection('users').doc(user.uid),
+      ...targets.map(target => h.collection(target.collection).doc(target.id)));
+    requireThat(!home.get('deleting') && !account.get('deleting'), 409, 'Deletion is in progress.');
+    return applyRemoteReset(targets, snapshots, ref => tx.delete(ref));
   });
 }
 export async function timetable(h, user, body) {

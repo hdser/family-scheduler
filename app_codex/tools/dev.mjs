@@ -4,6 +4,7 @@ import { watch } from 'node:fs';
 import { resolve, extname, sep } from 'node:path';
 import { buildApp } from './build.mjs';
 import { fileURLToPath } from 'node:url';
+import { localFixtureHandler } from './local-fixtures.mjs';
 const publicDir = fileURLToPath(new URL('../build/preview/', import.meta.url)).replace(/\/$/, '');
 const options = { server: false, output: publicDir, preview: true };
 await buildApp(options);
@@ -18,9 +19,14 @@ const types = {
 };
 const port = Number(process.env.PORT || 4173);
 const host = process.env.HOST || '127.0.0.1';
+const localFixtures = localFixtureHandler({ host, port, makePacket:async url => {
+  const { createFixturePacket } = await import('./fixture-file.mjs');
+  return createFixturePacket(url);
+} });
 createServer(async (req, res) => {
   try {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    if (await localFixtures(req, res, path)) return;
     if (req.method !== 'GET' || path.startsWith('/api/')) {
       res.writeHead(404);
       res.end();

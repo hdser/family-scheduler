@@ -239,6 +239,7 @@ export function clubDetail(s, c, details) {
       '</span></div>' +
       details +
       external('Club website', c.web) +
+      (isOwner(s) ? rowButton('Import team fixtures', 'Select matches and team crests.', 'fixture-import', c.id, 'flag') : '') +
       rowButton('Possible events', 'View possible events for this club.', 'fixtures', c.id, 'calendar') +
       (canEdit(s) ? '<div class="actions">' + controls + '</div>' : ''),
   ];
@@ -399,7 +400,7 @@ export function symbolForm(s, m) {
       '</form>',
   ];
 }
-async function resizedImage(file, legacyVector = false) {
+export async function resizedImage(file, legacyVector = false) {
   if (
     !file ||
     !(

@@ -4,6 +4,7 @@ import {
 } from 'firebase/firestore';
 import { id, label, Problem, requireThat, cleanFields, complete } from '../shared/records.js';
 import { dayKey } from '../shared/schedule.js';
+import { applyRemoteReset, previewRemoteReset, validateResetBatch } from '../shared/schedule-reset.js';
 import { eraseAccountData } from './spark-deletion.js';
 import { applyScheduleRecords, scheduleChunkSize, validateScheduleRecords } from '../shared/schedule-persistence.js';
 
@@ -198,6 +199,19 @@ export async function householdRequest(db, user, path, body = {}, method = 'POST
   const [kind, hid, action, extra] = path.split('/');
   if (kind !== 'households' || !hid || !action || extra !== undefined) return;
   const house = doc(db, 'households', id(decodeURIComponent(hid)));
+  if (action === 'schedule-reset' && (method === 'GET' || method === 'POST')) {
+    if (method === 'GET') {
+      requireThat((await getDocFromServer(house)).get('ownerUid') === user.uid, 403, 'Only the household owner can reset the schedule.');
+      return previewRemoteReset(name => getDocsFromServer(collection(house, name)));
+    }
+    validateResetBatch(body.targets);
+    return runTransaction(db, async tx => {
+      const [home, closing] = await Promise.all([tx.get(house), tx.get(doc(db, 'accountClosures', user.uid))]);
+      requireThat(home.get('ownerUid') === user.uid && !closing.exists(), 403, 'Only the household owner can reset the schedule.');
+      const snapshots = await Promise.all(body.targets.map(item => tx.get(doc(house, item.collection, item.id))));
+      return applyRemoteReset(body.targets, snapshots, ref => tx.delete(ref));
+    });
+  }
   if (method === 'GET' && action === 'settings') return settings(house);
   if (method !== 'POST') return;
   if (action === 'schedule-import') return importSchedule(db, house, user, body.records);
