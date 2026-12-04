@@ -917,7 +917,8 @@ test('Today opens the filtered calendar on the requested date from phone and des
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     await page.getByRole('button', { name: 'Theo', exact: true }).click();
-    const tomorrow = page.locator('.upcoming-day').filter({ hasText: 'River Hoops' }).first();
+    const tomorrow = page.locator('.hero');
+    await expect(tomorrow).toContainText('River Hoops');
     await expect(tomorrow).toContainText('Tomorrow');
     expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await tomorrow.getByRole('button', { name: /^Open calendar for/ }).click();
@@ -960,7 +961,7 @@ test('the morning agenda and attendance survive reopening the exact event', asyn
   );
 });
 
-test('Today opens the exact in-progress and all-day events after a meeting time changes', async ({ page }) => {
+test('Today opens the exact in-progress and all-day events after a meeting time changes', { tag: '@description' }, async ({ page }) => {
   const sheet = page.getByRole('dialog');
   const todayTab = page.locator('.bottom-nav [data-id="today"]');
   await page.goto('/');
@@ -972,11 +973,12 @@ test('Today opens the exact in-progress and all-day events after a meeting time 
   await expect(sheet.getByRole('heading', { name: 'Autumn Cup' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await todayTab.click();
-  const underway = page.locator('section').filter({ has: page.getByRole('heading', { name: 'In progress', exact: true }) });
-  const cupRow = underway.locator('.event-row').filter({ hasText: 'Autumn Cup' });
-  await expect(cupRow).toHaveCount(1);
-  await expect(page.locator('.hero')).not.toContainText('Autumn Cup');
-  await cupRow.click();
+  const underway = page.locator('.hero');
+  await expect(underway).toContainText('Meeting now');
+  await expect(underway).toContainText('Autumn Cup');
+  await expect(underway.locator('.hero-time')).toContainText('Starts');
+  await expect(page.locator('.event-row').filter({ hasText: 'Autumn Cup' })).toHaveCount(0);
+  await underway.getByRole('button', { name: 'Details', exact: true }).click();
   await expect(sheet.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page).toHaveURL(new RegExp('event=' + cup));
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
