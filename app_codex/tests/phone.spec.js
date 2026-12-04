@@ -1566,6 +1566,59 @@ test('importing then exporting a board schedule and logos on a phone preserves t
   await expect(sheet).toContainText('already exist');
 });
 
+test('choose a built-in club crest while adding a team offline @club-crest', async ({page, context}) => {
+  await page.setViewportSize({width: 360, height: 800});
+  await page.goto('/');
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller)
+      await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, {once:true}));
+  });
+  const externalRequests = [];
+  page.on('request', request => {
+    if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== new URL(page.url()).origin)
+      externalRequests.push(request.url());
+  });
+  await context.setOffline(true);
+  const sheet = page.getByRole('dialog');
+  const directory = async () => {
+    await page.getByRole('button', {name:'Household settings'}).click();
+    await sheet.getByRole('button', {name:/Club directory/}).click();
+  };
+  await directory();
+  await sheet.getByRole('button', {name:'Add club'}).click();
+  const name = sheet.getByLabel('Club name', {exact:true});
+  await name.fill('THW');
+  await sheet.getByRole('button', {name:'Use THW Kiel crest'}).click();
+  await expect(name).toHaveValue('THW Kiel');
+  await expect(sheet.getByLabel('Sport',{exact:true})).toHaveValue('Handball');
+  await name.fill('Maple Juniors');
+  await expect(sheet.getByText('No matching logos.',{exact:false})).toBeVisible();
+  await expect(sheet.locator('[name=pickedCrest]')).toHaveValue('');
+  await sheet.getByRole('button',{name:'Search another club name'}).click();
+  await sheet.getByLabel('Search club crests').fill('Flob VK');
+  const volleyball = sheet.getByRole('button', {name:'Use Floby VK crest'});
+  await expect(volleyball.locator('img')).toBeVisible();
+  await volleyball.click();
+  const crest = await sheet.locator('.crest-selected img').getAttribute('src');
+  expect(crest).toMatch(/^data:image\/webp;base64,/);
+  await expect(name).toHaveValue('Maple Juniors');
+  await expect(sheet.getByLabel('Sport',{exact:true})).toHaveValue('Volleyball');
+  await sheet.getByLabel('Team',{exact:true}).fill('U12');
+  await sheet.getByRole('button',{name:'Save club'}).click();
+  await expect(sheet.locator('.profile-crest')).toHaveAttribute('src',crest);
+  await sheet.getByRole('button',{name:'Edit club'}).click();
+  await sheet.getByLabel('Team',{exact:true}).fill('U13');
+  await sheet.getByRole('button',{name:'Save club'}).click();
+  await closeSheet(page);
+  await page.reload();
+  await directory();
+  const club = sheet.getByRole('button',{name:/Maple Juniors/});
+  await expect(club).toContainText('U13');
+  await expect(club.locator('img')).toHaveAttribute('src',crest);
+  expect(externalRequests).toEqual([]);
+});
+
 test('browse, assign, upload and export a complete club symbol library on a phone', async ({
   page,
   request,
@@ -1583,10 +1636,9 @@ test('browse, assign, upload and export a complete club symbol library on a phon
   await directory();
   await own().click();
   await sheet.getByRole('button', { name: 'Choose symbol' }).click();
-  await sheet.getByLabel('Find a club').fill('Westbay');
-  await expect(sheet.locator('.symbol-tile')).toHaveCount(1);
-  await sheet.locator('.symbol-tile').click();
-  await sheet.getByRole('button', { name: 'Use for Northside HK' }).click();
+  await sheet.getByLabel('Search club crests').fill('Westbay');
+  await sheet.getByRole('button', { name: /Use Westbay.* crest/ }).click();
+  await sheet.getByRole('button', { name: 'Save club' }).click();
   await expect(sheet.locator('.profile-crest')).toHaveAttribute('src', pack.l[3][2]);
   await sheet.getByRole('button', { name: 'Upload image' }).click();
   await sheet

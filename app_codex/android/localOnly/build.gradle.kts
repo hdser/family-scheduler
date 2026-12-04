@@ -21,8 +21,8 @@ android {
         applicationId = "app.family.teamsheet.localonly"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.1.4-local"
+        versionCode = 6
+        versionName = "0.1.5-local"
     }
     sourceSets.getByName("main") {
         manifest.srcFile(shell.file("src/main/AndroidManifest.xml"))

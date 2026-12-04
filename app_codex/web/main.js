@@ -1,4 +1,4 @@
-import { loadSymbols, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
+import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
 import { readEmailFile } from './email-file.js';
 import { pruneDrafts } from './local.js';
@@ -288,6 +288,7 @@ function drawSheet(force = false) {
   const pos = sheet.scrollTop;
   clearImagePreviews(sheet);
   sheet.innerHTML = markup;
+  if (m.name === 'club-edit') mountClubEditor(s, m, sheet.querySelector('form'));
   const saved = sheet.querySelector('[data-photo-record]');
   const photoRecord = saved && s[saved.dataset.photoCollection].find((r) => r.id === saved.dataset.photoRecord);
   showImportImages(sheet, photoRecord ? { sourceImages: photoRecord.localPhotos } : m, s);
@@ -298,7 +299,8 @@ function drawSheet(force = false) {
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = force ? 0 : pos;
   if (force) {
-    const focus = m.name === 'describe' ? sheet.querySelector('[name="description"]') : sheet.querySelector('[data-action="close"]');
+    const focus = m.name === 'club-edit' ? sheet.querySelector(m.value === 'crest' ? '[name="crestSearch"]' : '[name="name"]')
+      : m.name === 'describe' ? sheet.querySelector('[name="description"]') : sheet.querySelector('[data-action="close"]');
     focus?.focus({ preventScroll: true });
   }
 }
