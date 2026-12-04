@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:label="@string/demo_name" android:icon="@drawable/demo_icon"
+    <application android:label="@string/demo_name" android:icon="@drawable/kinday_launcher"
         android:theme="@style/TeamSheet"
         android:allowBackup="false" android:fullBackupContent="false"
         android:usesCleartextTraffic="false" android:enableOnBackInvokedCallback="false"

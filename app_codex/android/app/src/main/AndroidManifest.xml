@@ -4,7 +4,7 @@
     <queries>
         <intent><action android:name="android.support.customtabs.action.CustomTabsService"/></intent>
     </queries>
-    <application android:label="${schedulerLabel}" android:icon="@drawable/ic_launcher"
+    <application android:label="${schedulerLabel}" android:icon="@drawable/kinday_launcher"
         android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/no_widget_backup"
         android:usesCleartextTraffic="false" android:networkSecurityConfig="${networkPolicy}" android:supportsRtl="true">
         <meta-data android:name="asset_statements" android:resource="@string/asset_statements"/>

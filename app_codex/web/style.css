@@ -177,31 +177,10 @@ select {
   margin-top: 20px;
 }
 .brand-mark {
-  display: inline-flex;
-  align-items: end;
-  gap: 3px;
+  display: inline-block;
   width: 34px;
   height: 34px;
-  background: var(--accent);
-  padding: 7px;
-  border-radius: 8px;
-  transform: rotate(-4deg);
-  color: var(--on-accent);
-}
-.brand-mark i {
-  display: block;
-  width: 4px;
-  background: currentColor;
-  transform: skew(-12deg);
-}
-.brand-mark i:nth-child(1) {
-  height: 8px;
-}
-.brand-mark i:nth-child(2) {
-  height: 13px;
-}
-.brand-mark i:nth-child(3) {
-  height: 19px;
+  flex: none;
 }
 .app-shell {
   min-height: 100vh;
@@ -1402,7 +1381,6 @@ body:has(dialog[open]) {
   .brand-mark {
     width: 29px;
     height: 29px;
-    padding: 5px;
   }
   .topbar {
     height: auto;
