@@ -912,6 +912,22 @@ test('a parent can add and edit child and adult profiles in the offline demo', a
   await expect(page.locator('.filter').filter({ hasText: 'Kit Rowan' })).toBeVisible();
   await expect(page.locator('.filter').filter({ hasText: 'Lee' })).toBeVisible();
 });
+test('Today opens the filtered calendar on the requested date from phone and desktop layouts', { tag: '@description' }, async ({ page }) => {
+  for (const width of [393, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Theo', exact: true }).click();
+    const tomorrow = page.locator('.upcoming-day').filter({ hasText: 'River Hoops' }).first();
+    await expect(tomorrow).toContainText('Tomorrow');
+    expect(await page.locator('main').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await tomorrow.getByRole('button', { name: /^Open calendar for/ }).click();
+    await expect(page.getByRole('heading', { name: 'Calendar', exact: true })).toBeVisible();
+    await expect(page.locator('.day-pick[aria-pressed=true]')).toHaveAttribute('data-id', '2026-10-18');
+    await expect(page.getByRole('button', { name: 'Theo', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.planner-agenda')).toContainText('River Hoops');
+  }
+});
+
 test('the morning agenda and attendance survive reopening the exact event', async ({ page }) => {
   await page.goto('/');
   const hero = page.locator('.hero');
@@ -1796,4 +1812,42 @@ test('editing a weekly category puts library duty in the selected person’s wor
     { person: 'sam', kind: 'work', from: '2026-10-23', day: 5, start: '15:00', end: '18:00' },
   ]);
   expect(saved.routine.filter(row => row.label === 'Library duty')).toHaveLength(0);
+});
+
+test('a parent reviews a team fixture, saves a portable copy and adds a possible game once', {tag:'@description'}, async ({page}) => {
+  const packet = {format:'kinday-fixtures',version:1,sport:'Volleyball',timezone:'Europe/Stockholm',fixtures:[
+    {key:'maple:first',title:'Maple Juniors – Berry Juniors',start:'2027-01-08T17:00',home:'Maple Juniors',away:'Berry Juniors',place:'Maple Hall',
+      homeImage:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAHnOcQAAAAABJRU5ErkJggg=='},
+    {key:'maple:other',title:'City – Oak',start:'2027-01-09T15:00',home:'City',away:'Oak'},
+  ]};
+  await page.goto('/');
+  await page.getByRole('button',{name:'Household settings',exact:true}).click();
+  const sheet=page.getByRole('dialog');
+  async function review() {
+    await sheet.getByRole('button',{name:/^Import team fixtures/}).click();
+    await sheet.locator('input[type="file"]').setInputFiles({name:'fixtures.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(packet))});
+    await sheet.getByRole('button',{name:'Read fixtures'}).click();
+    await sheet.getByLabel('Team or club in the source').fill('Maple');
+    await sheet.getByLabel('Club on your calendar (optional)').fill('Maple');
+    await sheet.getByRole('button',{name:'Review fixtures'}).click();
+    await expect(sheet.getByText('Maple Juniors – Berry Juniors',{exact:true})).toBeVisible();
+    await expect(sheet.getByText('City – Oak',{exact:true})).toHaveCount(0);
+  }
+  await review();
+  const download=page.waitForEvent('download');
+  await sheet.getByRole('button',{name:'Save selected for an offline phone'}).click();
+  expect((await download).suggestedFilename()).toBe('kinday-fixtures.json');
+  await sheet.getByRole('button',{name:'Save crests only'}).click();
+  await expect(sheet.getByRole('heading',{name:'Crests saved'})).toBeVisible();
+  await sheet.getByRole('button',{name:'Done',exact:true}).click();
+  await page.getByRole('button',{name:'Household settings',exact:true}).click();
+  await review();
+  await sheet.getByRole('button',{name:'Add selected fixtures'}).click();
+  await expect(sheet.getByText('1 possible fixture added.',{exact:true})).toBeVisible();
+  await sheet.getByRole('button',{name:'Done',exact:true}).click();
+  await page.getByRole('button',{name:'Household settings',exact:true}).click();
+  await review();
+  await expect(sheet.getByText(/Already on calendar/)).toBeVisible();
+  await sheet.getByRole('button',{name:'Keep fixtures and save available crests'}).click();
+  await expect(sheet.getByText('All selected fixtures were already on your calendar.')).toBeVisible();
 });

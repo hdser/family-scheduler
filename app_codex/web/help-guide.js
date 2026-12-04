@@ -52,7 +52,7 @@ function emailSteps(s) {
   const paste = btn('Add from email', 'describe', { value: 'email' });
   if (!s.deviceOnly && canUseFamilyGmail(s)) return {
     steps: [
-      ['inbox', 'Connect one family inbox', 'In Email forwarding, the owner chooses “Connect family Gmail” and grants read-only access. Connecting Gmail is separate from sharing the calendar.'],
+      ['inbox', 'Connect one family inbox', 'In Email forwarding, the owner chooses “Connect family Gmail.” Google grants read-only access to the whole selected mailbox. You can use a dedicated family inbox.'],
       ['mail', 'Forward the whole message', 'Copy the family address. Everyone can forward to it from their own email app, even while the calendar is closed.'],
       ['tasks', 'Review and save', 'The owner opens “Review forwarded mail” and chooses what to add. The original stays in Gmail.'],
     ], action: btn('Email forwarding', 'forwarding') + (canEdit(s) ? paste : ''),

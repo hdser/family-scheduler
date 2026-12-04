@@ -3,6 +3,7 @@ import { connectAuthEmulator, deleteUser, getAuth, signInAnonymously } from 'fir
 import { collection, connectFirestoreEmulator, doc, getDocFromServer, getDocsFromServer, getFirestore,
   onSnapshot, runTransaction, writeBatch as firestoreBatch } from 'firebase/firestore';
 import { createVaultKey, openVault, sealVault } from '../shared/private-vault.js';
+import { resetDigest, validateResetBatch } from '../shared/schedule-reset.js';
 
 const hex = bytes => Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 const opaque = () => hex(crypto.getRandomValues(new Uint8Array(16)));
@@ -130,6 +131,22 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
       }
     }
   }
+  async function resetScheduleBatch(targets) {
+    if (role !== 'owner') throw Error('Only the household owner can reset the schedule.');
+    validateResetBatch(targets);
+    const refs = await Promise.all(targets.map(async row => doc(items, await itemId(row.collection, row.id))));
+    return runTransaction(db, async tx => {
+      const current = await Promise.all(refs.map(ref => tx.get(ref)));
+      const rows = await Promise.all(current.map(snap => snap.exists() ? unpack(snap) : null));
+      let changed = 0;
+      for (const [i, row] of rows.entries()) {
+        if (!row?.data) continue;
+        if (await resetDigest(row.data) === targets[i].token) tx.delete(refs[i]);
+        else changed++;
+      }
+      return { changed };
+    });
+  }
   async function invite(type) {
     if (role !== 'owner' || !['viewer','adult'].includes(type)) throw Error('Only the owner can share an edit or view link.');
     const pointer = doc(home, 'links', type);
@@ -183,7 +200,7 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
     destroyed = true;
     await retireDevice();
   }
-  return { access:{householdId,key,capability}, role, deleting, getRows, watch, writeBatch, invite, revoke, revokeRole, destroy, retireDevice,
+  return { access:{householdId,key,capability}, role, deleting, getRows, watch, writeBatch, resetScheduleBatch, invite, revoke, revokeRole, destroy, retireDevice,
     write:async (collection,id,edit) => (await writeBatch([{collection,id,edit}]))[0] };
 }
 

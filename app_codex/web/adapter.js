@@ -7,6 +7,8 @@ import { readEmailFile } from './email-file.js';
 import { readDemo, updateDemo, demoJSON, demoKey, demoImport, applyDemoReview } from './demo.js';
 import { editBase, reviewedEdit } from './edits.js';
 import { applyScheduleRecords, importCounts, scheduleChunkSize, validateScheduleRecords } from '../shared/schedule-persistence.js';
+import { resetBatchSize } from '../shared/schedule-reset.js';
+import { demoResetTargets, matchingResetTargets, privateResetTargets, resetDemo, resetPrivateBatch, resetReview } from './schedule-reset.js';
 const collections = [
   'people',
   'events',
@@ -187,6 +189,14 @@ function requireSavedEdits(before) {
   if (state.conflicts.length)
     throw Error('Review conflicting changes in Settings and choose which edit to keep before ' + before + '.');
   if (state.pending.length) throw Error('Sync pending edits before ' + before + '.');
+}
+function resetScope() {
+  if (!state.household || state.role !== 'owner' || state.accountClosing || state.deletingAccount)
+    throw Error('Open the household as its owner to reset its schedule.');
+  if (!state.localFamily && state.mode !== 'demo' && (!state.online || (state.privateFamily && !privateSession)))
+    throw Error('Connect to the shared household to reset its schedule.');
+  requireSavedEdits('resetting the schedule');
+  return epoch;
 }
 async function attach(hid) {
   if (!state.user || state.accountClosing || state.deletingAccount) return;
@@ -1064,6 +1074,46 @@ export const store = {
     return result;
   },
   action,
+  async previewScheduleReset() {
+    const openedAt = resetScope();
+    let targets;
+    if (state.mode === 'demo') targets = await resetReview(demoResetTargets(await readDemo()));
+    else if (state.privateFamily) targets = await resetReview(privateResetTargets(await privateSession.getRows()));
+    else ({ targets } = await live('schedule-reset', undefined, 'GET'));
+    if (openedAt !== resetScope()) throw Error('The active household changed. Open the schedule reset again.');
+    return { openedAt, household: state.household.id, targets };
+  },
+  async resetSchedule(review) {
+    const check = () => {
+      if (resetScope() !== review.openedAt || state.household.id !== review.household)
+        throw Error('The active household changed. Open the schedule reset again.');
+    };
+    check();
+    let changed = 0;
+    let rows = review.targets;
+    if (state.mode === 'demo' || state.localFamily) {
+      const current = state.mode === 'demo' ? demoResetTargets(await readDemo()) : privateResetTargets(await privateSession.getRows());
+      ({ targets: rows, changed } = await matchingResetTargets(rows, current));
+      check();
+      if (state.mode === 'demo') {
+        const kept = await mutateDemo(data => resetDemo(data, rows));
+        return { changed: changed + kept.changed };
+      }
+    }
+    // Both local editions use one IndexedDB commit. Online families use bounded
+    // transactions, retaining the reviewed tokens so retrying is idempotent.
+    const size = state.localFamily ? Math.max(1, rows.length) : resetBatchSize;
+    for (let start = 0; start < rows.length; start += size) {
+      check();
+      const targets = rows.slice(start, start + size);
+      let result;
+      if (state.localFamily) result = await resetPrivateBatch(privateSession, targets);
+      else if (state.privateFamily) result = await privateSession.resetScheduleBatch(targets);
+      else result = await live('schedule-reset', { targets });
+      changed += result.changed;
+    }
+    return { changed };
+  },
   async importSchedule(input) {
     if (!state.household || state.role !== 'owner' || state.accountClosing || state.deletingAccount)
       throw Error('Only the household owner can import a schedule.');

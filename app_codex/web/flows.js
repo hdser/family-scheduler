@@ -57,8 +57,9 @@ import { looksLikeEmail } from './email-share.js';
 import { seriesSummary, weekdays, weeklyRecap, weeklySpan } from './weekly-event.js';
 import { exportPossibleEvents, possibleEventPicker, personalCalendarActions } from './match-calendars.js';
 import { householdImportView, submitHouseholdImport } from './household-import.js';
+import { fixtureImportView, submitFixtureImport } from './fixture-import.js';
 import { gmailFilterXml } from './gmail-filter.js';
-import { canUseFamilyGmail, gmailForwardingStatus, gmailForwardingView } from './gmail-forwarding-ui.js';
+import { canUseFamilyGmail, familyMailAddress, gmailForwardingStatus, gmailForwardingView } from './gmail-forwarding-ui.js';
 import { saveFile } from './file-export.js';
 import { guideTitle, helpGuide } from './help-guide.js';
 
@@ -1153,8 +1154,10 @@ function settings(s) {
     body = '<p class="demo-info">This is a fictional household. Demo edits stay in this browser.</p>' + body;
   if (isOwner(s))
     body += section('Schedule files',
+      rowButton('Import team fixtures', s.deviceOnly ? 'Choose a saved fixture file.' : 'Use a competition link or a fixture file.', 'fixture-import', '', 'flag') +
       rowButton('Import schedule or logos', 'Add items from a board, calendar, or logo file.', 'schedule-import', '', 'upload') +
-      rowButton('Export schedule and logos', 'Save a file to import into another KinDay household.', 'schedule-export', '', 'calendar'));
+      rowButton('Export schedule and logos', 'Save a file to import into another KinDay household.', 'schedule-export', '', 'calendar') +
+      (s.role === 'owner' ? rowButton('Reset schedule', 'Clear calendar items and to-dos while keeping this family.', 'review-schedule-reset', '', 'repeat') : ''));
   body += section(
     'Clubs',
     rowButton('Club directory', s.clubs.length + ' clubs and organisations', 'clubs', '', 'flag'),
@@ -1524,6 +1527,7 @@ function conflictView(s) {
   ];
 }
 export function modalContent(s, u, m) {
+  if (m.name.startsWith('fixture-import')) return fixtureImportView(s, m);
   if (m.name.startsWith('private-')) return privatePanel(s, m, copyBox);
   if (s.privateFamily && ['account', 'member', 'invite', 'invite-adult', 'devices', 'confirm-deletion', 'verify-deletion'].includes(m.name))
     return privateAccess(s);
@@ -1561,6 +1565,21 @@ export function modalContent(s, u, m) {
       return reviewView(s, m.id);
     case 'settings':
       return settings(s);
+    case 'schedule-reset': {
+      if (!m.review || s.role !== 'owner' || m.review.household !== s.household?.id)
+        return ['Reset schedule', '<p>Open the schedule reset from the owner’s Settings.</p>'];
+      const groups = [['events','Events and exceptions'], ['routine','Weekly activities'], ['timetable','School and work slots'],
+        ['breaks','School breaks'], ['todos','To-dos']];
+      const counts = groups.map(([key, title]) => [title, m.review.targets.filter(item => item.collection === key).length]);
+      if (!m.review.targets.length) return ['Reset schedule', '<p>The schedule for <strong>' + H(s.household.name) +
+        '</strong> is already empty.</p>' + btn('Go back', 'back')];
+      return ['Reset schedule?', '<p>These items will be removed from <strong>' + H(s.household.name) + '</strong>.</p>' +
+        attrs(counts) + '<p>You keep your family members, access, clubs, logos and settings. Items added or changed after this review are kept.</p>' +
+        (s.mode === 'firebase' && !s.spark ? '<p>Inbox messages and pending imports stay available. New imports can add events again.</p>' : '') +
+        '<p>This reset cannot be undone. You can export your schedule before continuing.</p>' +
+        '<div class="actions">' + btn('Go back', 'back') + btn('Export schedule and logos', 'schedule-export') +
+        btn('Reset schedule', 'apply-schedule-reset', { cls: 'button danger' }) + '</div>'];
+    }
     case 'help-guide':
       return helpGuide(s, m);
     case 'schedule-import':
@@ -1762,15 +1781,19 @@ export function modalContent(s, u, m) {
       return ['KinDay', empty('Unavailable')];
   }
 }
-export async function submitFlow({ store, s, u, m, open, back, close, notify }, form) {
+export async function submitFlow({ store, s, u, m, open, back, close, notify }, form, submitter) {
+  if (form.dataset.form.startsWith('fixture-import-'))
+    return submitFixtureImport({ store, s, m, open, notify }, form, submitter);
   const type = form.dataset.form,
     f = new FormData(form),
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
   if (type === 'gmail-filter') {
-    const cfg = s.settings || {}, recipient = forwardingAddress(cfg);
-    if (m.name !== 'gmail-forwarding' || !canEdit(s) || s.mode !== 'firebase' || s.spark ||
-      cfg.forwardingAvailable === false || !recipient || form.dataset.recipient !== recipient)
+    const cfg = s.settings || {};
+    const familyGmail = m.name === 'forwarding' && canUseFamilyGmail(s);
+    const direct = m.name === 'gmail-forwarding' && canEdit(s) && s.mode === 'firebase' && !s.spark && cfg.forwardingAvailable !== false;
+    const recipient = familyGmail ? familyMailAddress(s) : forwardingAddress(cfg);
+    if ((!familyGmail && !direct) || !recipient || form.dataset.recipient !== recipient)
       throw Error('Open Email forwarding to check your receiving address.');
     const xml = gmailFilterXml(v('sender'), recipient);
     if (await saveFile(new Blob([xml], { type: 'application/xml' }), 'kinday-gmail-filter.xml'))

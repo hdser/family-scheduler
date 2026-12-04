@@ -73,7 +73,7 @@ service cloud.firestore {
         allow read: if anonymous() && ((active() && role() in ['owner','adult','viewer']) || manager());
         allow create: if canWrite() && valid() && request.resource.data.revision == 1;
         allow update: if canWrite() && valid() && request.resource.data.revision == resource.data.revision + 1;
-        allow delete: if cleaner();
+        allow delete: if cleaner() || (manager() && active() && !resource.data.ownerOnly);
       }
     }
     function signedIn() { return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous'; }
@@ -431,6 +431,7 @@ service cloud.firestore {
           && request.resource.data.revision == resource.data.revision + 1
           && (c != 'events' || request.resource.data.get('wasPossible',false) ==
               (resource.data.get('wasPossible',false) || resource.data.get('status','') == 'tentative'));
+        allow delete: if c in ['events','routine','timetable','breaks','todos'] && owner(hid) && active(request.auth.uid);
         allow delete: if c in recordCollections() && (erasingOwnHome(hid) || (recordEditor(c) && resource.data.source == 'manual'));
       }
       match /members/{uid}/recordReceipts/{key} {

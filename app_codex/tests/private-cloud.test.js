@@ -3,11 +3,35 @@ import assert from 'node:assert/strict';
 import { getApp, deleteApp } from 'firebase/app';
 import { collection, deleteDoc, doc, getDocFromServer, getDocsFromServer, getFirestore, terminate, updateDoc } from 'firebase/firestore';
 import { authOrigin, host, ports, projectId } from './spark-emulators.js';
+import { privateResetTargets, resetReview } from '../web/schedule-reset.js';
 
 const config = { projectId, apiKey: 'demo', appId: '1:123:web:spark' };
 const database = 'http://' + host + ':' + ports.firestore + '/v1/projects/' + projectId + '/databases/(default)/documents/';
 const admin = { Authorization: 'Bearer owner' };
 const cloudTest = { skip: process.env.TS_SPARK_TEST !== '1', timeout:90000 };
+
+test('a private owner resets reviewed schedule data and a viewer retains access to profiles and crests', cloudTest, async t => {
+  const owner = await device(t);
+  const home = await owner.client.create();
+  const other = await device(t, home.access.householdId);
+  const viewer = await other.client.open(await home.invite('viewer'));
+  await home.writeBatch([
+    {collection:'clubs', id:'club', edit:() => ({name:'Fixture', symbol:'fictional crest'})},
+    {collection:'people', id:'child', edit:() => ({name:'Fictional child'})},
+    {collection:'events', id:'exception', edit:() => ({cancelsRoutine:'weekly', start:'2027-01-03'})},
+    {collection:'routine', id:'weekly', edit:() => ({label:'Fixture practice'})},
+  ]);
+  const review = await resetReview(privateResetTargets(await home.getRows()));
+  await home.write('events','new',() => ({title:'Arrived after review'}));
+  await assert.rejects(viewer.resetScheduleBatch(review), /owner/);
+  await home.resetScheduleBatch(review);
+  await home.resetScheduleBatch(review);
+  const rows = await viewer.getRows();
+  assert.deepEqual(rows.map(row => row.id).sort(), ['child','club','new']);
+  assert.equal(rows.find(row => row.id === 'club').data.symbol, 'fictional crest');
+  const stored = await getDocsFromServer(collection(owner.db,'privateVaults',home.access.householdId,'items'));
+  assert.equal(stored.size, 3);
+});
 async function device(t, householdId, name = 'private-test-' + crypto.randomUUID()) {
   const { privateCloud } = await import('../web/private-cloud.js');
   const client = await privateCloud(config, { name, householdId, emulatorHost:host, authPort:ports.auth, firestorePort:ports.firestore });

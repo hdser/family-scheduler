@@ -81,20 +81,20 @@ export async function deviceFamily(create = false, initialRows = []) {
   async function writeBatch(changes) {
     for (let attempt = 0; attempt < 12; attempt++) {
       const prior = await current(), rows = await decrypt(prior);
+      const byId = new Map(rows.map(row => [JSON.stringify([row.collection, row.id]), row]));
       for (const { collection, id, edit } of changes) {
-        const i = rows.findIndex(item => item.collection === collection && item.id === id);
-        const data = edit(i === -1 ? null : rows[i].data);
-        if (data === null) { if (i !== -1) rows.splice(i, 1); }
-        else if (i === -1) rows.push({ collection, id, data });
-        else rows[i] = { collection, id, data };
+        const key = JSON.stringify([collection, id]);
+        const data = edit(byId.get(key)?.data ?? null);
+        if (data === null) byId.delete(key);
+        else byId.set(key, { collection, id, data });
       }
-      const sealed = await encrypt(prior.key, rows);
+      const sealed = await encrypt(prior.key, [...byId.values()]);
       const committed = await updateLocal(localKey, latest => {
         if (!latest || latest.id !== house) throw Error('Open the family on this device again.');
         if (latest.revision !== prior.revision) return { data: latest, result: false };
         return { data: { ...latest, ...sealed, revision: latest.revision + 1 }, result: true };
       });
-      if (committed) { channel.postMessage('changed'); await changed(); return; }
+      if (committed.result) { channel.postMessage('changed'); await changed(); return; }
     }
     throw Error('This device is saving other changes. Try again.');
   }

@@ -1,4 +1,5 @@
 import { previewHouseholdImport, readCalendarSchedule, scheduleExport } from '../shared/household-import.js';
+import { readFixtureFile } from '../shared/fixture-source.js';
 import { decodeImport, exportLogoPack, importLogoRows, previewLogoImport } from './club-symbols.js';
 import { saveFile } from './file-export.js';
 import { H, btn, displayDateTime, displayTime, isOwner, section, submit } from './ui.js';
@@ -75,7 +76,7 @@ export function householdImportView(s, m) {
   return ['Import schedule or logos', '<form data-form="preview-schedule-import">' +
     '<label class="field">Schedule or logo file<input type="file" name="file" accept=".json,.ics,application/json,text/calendar" required></label>' +
     '<p>Choose a KinDay or Family Team Sheet export, a calendar (.ics), or a logos.json file. You can review what it adds before saving.</p>' +
-    submit('Preview import') + '</form>'];
+    submit('Preview import') + '</form>' + btn('Import team fixtures', 'fixture-import')];
 }
 export async function submitHouseholdImport({ store, s, m, open }, form) {
   const scope = m.scope ?? scopeOf(s);
@@ -89,6 +90,12 @@ export async function submitHouseholdImport({ store, s, m, open }, form) {
     else {
       try { data = JSON.parse(text); }
       catch { throw Error('Choose a KinDay or Family Team Sheet JSON export or an iCalendar (.ics) file.'); }
+      if (data?.format === 'kinday-fixtures' || (Array.isArray(data) && data.some(row => row?.type === 'game' && row.ident))) {
+        const source = await readFixtureFile(text, s.household.timezone);
+        checkDestination(s, scope);
+        open({name:'fixture-import-teams', source, scope});
+        return;
+      }
     }
     const pack = data?.v === 2 ? data : data?.logos;
     const logoRows = pack && !(pack.v === 2 && Array.isArray(pack.l) && !pack.l.length) ? await decodeImport(pack) : [];

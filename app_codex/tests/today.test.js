@@ -7,7 +7,7 @@ import { displayTime } from '../web/ui.js';
 const timezone = 'Europe/Stockholm';
 const people = [{ id: 'kid', name: 'Alva' }, { id: 'adult', name: 'Robin' }];
 function today(now, records, person = 'all') {
-  return shell({ household: { timezone }, people, now, ...records }, { view: 'today', person });
+  return shell({ household: { timezone }, people, now, ...records }, { view: 'today', person, calendarPreferences: { schoolSchedule: 'lessons' } });
 }
 function section(page, title) {
   return [...page.matchAll(/<section class="schedule-list">([\s\S]*?)<\/section>/g)]
@@ -61,8 +61,42 @@ test('a school day keeps the selected child’s lessons and household items, inc
   assert.ok(!page.includes('Early shift') && !page.includes('Send timesheet'));
   const tomorrow = today('2026-10-18T20:00:00Z', records, 'kid');
   assert.ok(tomorrow.includes('Science'));
-  assert.ok(!section(tomorrow, 'Tomorrow').includes('Science'));
-  assert.ok(section(tomorrow, 'Tomorrow').includes('Art'));
+  assert.ok(tomorrow.includes('Tomorrow'));
+  assert.ok(tomorrow.includes('Art'));
+  assert.ok(!tomorrow.includes('class="hero"'));
+});
+
+test('a quiet Friday shows the clear day, the overdue reply and the next occupied dates separately', () => {
+  const page = today('2026-12-04T18:00:00Z', {
+    events: [
+      { id: 'game', title: 'Sunday game', start: '2026-12-06T09:00', place: 'West Hall',
+        lastChange: { before: { place: 'East Hall' }, after: { place: 'West Hall' } } },
+      { id: 'maybe', title: 'Possible Saturday game', start: '2026-12-05T10:00', status: 'tentative' },
+      { id: 'late', title: 'Concert', start: '2026-12-09T19:00' },
+    ],
+    todos: [{ id: 'reply', title: 'Confirm bus seats', due: '2026-12-03' }],
+  });
+  assert.ok(page.includes('Nothing scheduled today'));
+  assert.ok(page.includes('Needs attention') && page.includes('Confirm bus seats'));
+  assert.ok(page.includes('Coming up') && page.includes('Sunday game') && page.includes('Concert'));
+  assert.ok(page.includes('Venue moved from East Hall'));
+  assert.ok(!page.includes('Possible Saturday game') && !page.includes('class="hero"'));
+  for (const date of ['2026-12-04', '2026-12-06', '2026-12-09'])
+    assert.ok(page.includes('data-action="planner-day" data-id="' + date + '"'));
+});
+
+test('today distinguishes completed commitments from open ones and shows deadlines for the selected person', () => {
+  const page = today('2026-12-04T18:00:00Z', {
+    events: [{ title: 'Dentist', id: 'dentist', start: '2026-12-04T09:00', end: '2026-12-04T10:30' }],
+    todos: [
+      { id: 'reply', title: 'Reply today', due: '2026-12-04', kid: 'kid' },
+      { id: 'later', title: 'Review next month', due: '2027-01-03', kid: 'kid' },
+      { id: 'other', title: 'Adult-only errand', due: '2026-12-04', kid: 'adult' },
+    ],
+  }, 'kid');
+  assert.ok(page.includes('Finished for today') && section(page, 'Earlier today').includes('Dentist'));
+  assert.ok(page.includes('Needs attention') && page.includes('Reply today'));
+  assert.ok(!page.includes('Review next month') && !page.includes('Adult-only errand'));
 });
 
 test('the next commitment changes at the practical meeting minute and the widget can fall back to the active cup', () => {
