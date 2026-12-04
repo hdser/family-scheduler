@@ -216,10 +216,26 @@ function sectionHead(title, extra = '') {
 function calendarArt() {
   return '<div class="pitch-art" aria-hidden="true"><i></i><b></b><em></em><span></span></div>';
 }
-function hero(s, r, selectedPerson) {
-  const meet = hm(r.practical) && hm(r.practical) !== hm(r.start),
-    timing = heroClock(r.practical || r.start),
-    change = changeLabel(r);
+function hero(s, r, selectedPerson, local) {
+  const today = dateOf(local), date = r.occurrenceDate || r.date;
+  const meet = r.practical < r.start;
+  const hasStarted = !r.allDay && r.start <= local && local < r.end;
+  const when = r.date === addDays(today, 1) ? 'Tomorrow' : shortDate(r.date);
+  const change = changeLabel(r);
+  let status = r.allDay && r.date === today ? 'In progress' : 'Up next';
+  let clock = r.practical, clockLabel = meet ? 'Meet' : '';
+  let startNote = meet ? 'Starts ' + displayTime(r.start) : '';
+  if (hasStarted) {
+    status = 'In progress';
+    clock = r.end;
+    clockLabel = dateOf(r.end) === today ? 'Ends' : 'Ends ' + shortDate(r.end);
+    startNote = 'Started ' + (dateOf(r.start) === today ? displayTime(r.start) : displayDateTime(r.start));
+  } else if (meet && r.practical <= local) {
+    status = 'Meeting now';
+    clock = r.start;
+    clockLabel = 'Starts';
+    startNote = '';
+  }
   const people = ids(r);
   const person = people.length === 1 ? s.people.find((p) => p.id === people[0]) : null;
   const color = person?.color || person?.colour;
@@ -231,13 +247,15 @@ function hero(s, r, selectedPerson) {
     calendarArt() +
     '<div class="hero-copy"><div class="hero-top"><span class="eyebrow">' +
     icon('flag') +
-    'Up next</span></div><div class="hero-time">' +
-    timing +
-    (meet ? ' <small>Meet</small>' : '') +
+    status + '</span>' +
+    (r.date === today ? '<span class="hero-date">Today</span>' : openCalendarDay(r.date, when)) +
+    '</div><div class="hero-time">' +
+    heroClock(clock) +
+    (clockLabel ? ' <small>' + H(clockLabel) + '</small>' : '') +
     '</div><h2><button data-action="event" data-id="' +
     H(itemKey(r)) +
     '" data-value="' +
-    H(r.date) +
+    H(date) +
     '">' +
     activityBadge(s, r, 'hero-crest') +
     H(r.title) +
@@ -246,10 +264,11 @@ function hero(s, r, selectedPerson) {
       [
         who(s, r),
         timetableLabel(r),
-        meet ? 'Starts ' + displayTime(r.start) : '',
-        !r.allDay && r.end
+        startNote,
+        !r.allDay && !hasStarted && r.end
           ? 'Finishes ' + (dateOf(r.end) === r.date ? displayTime(r.end) : displayDateTime(r.end))
           : '',
+        r.allDay && r.end > addDays(r.date, 1) ? 'Through ' + shortDate(addDays(r.end, -1)) : '',
         r.place,
       ]
         .filter(Boolean)
@@ -261,7 +280,7 @@ function hero(s, r, selectedPerson) {
     (r.notes ? '<p class="hero-note">' + H(r.notes) + '</p>' : '') +
     (change ? '<p class="hero-change">' + icon('clock') + H(change) + '</p>' : '') +
     '<div class="hero-actions">' +
-    btn('Details', 'event', { cls: 'button on-hero', id: itemKey(r), value: r.date, glyph: 'arrow' }) +
+    btn('Details', 'event', { cls: 'button on-hero', id: itemKey(r), value: date, glyph: 'arrow' }) +
     external('Directions', mapLink(r.place), 'location', 'button ghost-hero') +
     '</div></div></section>'
   );
@@ -284,10 +303,10 @@ function openCalendarDay(date, label) {
   return btn(label, 'planner-day', { id: date, cls: 'text-button open-calendar-day',
     glyph: 'calendar', title: 'Open calendar for ' + dateLabel(date) });
 }
-function soonPanel(s, rows, person, today) {
+function soonPanel(s, rows, person, today, featured) {
   const days = new Map();
   for (const row of rows) {
-    if (row.date <= today || !row.eligible || row.continuation) continue;
+    if (row === featured || row.date <= today || !row.eligible || row.continuation) continue;
     if (!days.has(row.date)) {
       if (days.size === 3) break;
       days.set(row.date, []);
@@ -313,7 +332,9 @@ function today(s, u) {
   const all = normalizeCalendarPreferences(u.calendarPreferences).schoolSchedule === 'slot'
     ? schoolDaySlots(expanded, s.timetable || [], u.person) : expanded;
   const dayRows = all.filter((r) => r.date === t);
-  const next = nextUpcomingCommitment(dayRows, local);
+  const current = dayRows.filter(r => r.eligible && !r.allDay && r.practical <= local && local < r.end)
+    .sort((a, b) => a.end.localeCompare(b.end));
+  const featured = current[0] || nextUpcomingCommitment(all, local) || all.find(r => r.eligible && r.allDay);
   const groups = {
     'In progress': [],
     'All day': [],
@@ -322,7 +343,7 @@ function today(s, u) {
     'Earlier today': [],
   };
   for (const r of dayRows) {
-    if (r === next) continue;
+    if (r === featured) continue;
     if (!r.eligible) groups['Other events'].push(r);
     else if (r.allDay) groups['All day'].push(r);
     else if (r.end <= local) groups['Earlier today'].push(r);
@@ -342,7 +363,7 @@ function today(s, u) {
   const urgent = tasks.filter(task => ['Overdue', 'Due today'].includes(taskGroup(task, local, t)));
   const visibleTasks = urgent.length ? urgent : tasks;
   const alerts = s.spark ? [] : openDrafts(s);
-  const upcoming = soonPanel(s, all, u.person, t);
+  const upcoming = soonPanel(s, all, u.person, t, featured);
   const date = dateLabel(t), count = dayRows.filter(r => r.eligible).length;
   const quietDay = count === groups['Earlier today'].length;
   const overview = !dayRows.length ? 'Nothing scheduled today' : !count ? 'No confirmed commitments today' :
@@ -353,7 +374,7 @@ function today(s, u) {
     filters(s, u) +
     '<div class="dashboard today-dashboard"><div class="main-col">' +
     '<div class="day-overview"><h2>' + H(overview) + '</h2>' + openCalendarDay(t, 'Open day') + '</div>' +
-    (next ? hero(s, next, u.person) : '') + sections + (quietDay ? upcoming : '') +
+    (featured ? hero(s, featured, u.person, local) : '') + sections + (quietDay ? upcoming : '') +
     '</div><aside class="right-col"><section class="panel attention-panel">' +
     sectionHead(urgent.length || alerts.length ? 'Needs attention' : 'To-dos',
       btn('View to-dos', 'nav', { cls: 'text-button', id: 'tasks', value: 'open' })) +
