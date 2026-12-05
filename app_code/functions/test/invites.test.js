@@ -59,6 +59,24 @@ test("a viewer joins without a person; an invite can name an existing adult", { 
   await assert.rejects(inv.issueInvite("famI", "owner1", "owner", null), /Role must be/);
 });
 
+test("an imported board's other parent joins as the adult with their name, once", { skip: !emulator }, async () => {
+  const db = getFirestore();
+  await db.doc("families/famK").set({ name: "Imported", ownerUid: "sam9", timezone: "Europe/Stockholm" });
+  await db.doc("families/famK/members/sam9").set({ uid: "sam9", role: "owner", personId: "sam" });
+  await db.doc("families/famK/people/sam").set({ kind: "adult", name: "Sam", order: 10 });
+  await db.doc("families/famK/people/robin").set({ kind: "adult", name: "Robin", order: 11 });
+
+  const first = await inv.issueInvite("famK", "sam9", "adult", null);
+  await inv.redeemInvite(first.code, { uid: "robin9", name: "robin Berg", email: "robin@example.com" });
+  assert.equal((await db.doc("families/famK/members/robin9").get()).get("personId"), "robin");
+
+  // Robin is taken now; another Robin gets a person of their own.
+  const second = await inv.issueInvite("famK", "sam9", "adult", null);
+  await inv.redeemInvite(second.code, { uid: "robin8", name: "Robin Ek", email: "ek@example.com" });
+  assert.equal((await db.doc("families/famK/members/robin8").get()).get("personId"), "robinek");
+  assert.equal((await db.collection("families/famK/people").get()).size, 3);
+});
+
 test("an expired invitation doesn't work", { skip: !emulator }, async () => {
   const db = getFirestore();
   await db.doc("invites/OLDINVITE1").set({ fid: "famI", role: "adult", createdBy: "owner1", expiresAt: Timestamp.fromMillis(Date.now() - 1000) });

@@ -7,8 +7,8 @@ keep the fields and ids described in `../../docs/data-model.md`.
 |---|---|---|
 | `users/{uid}` | `name`, `defaultFamilyId`, `notify` (`reminders`, `changes`: on unless turned off; viewers only if turned on) | the person |
 | `users/{uid}/devices/{id}` | `token` (push), `platform`, `userAgent`, `updatedAt` | the person's phones |
-| `families/{fid}` | `name`, `timezone` (IANA), `locale`, `ownerUid`, `sample`, `createdAt`, `forwardAddress` (set by the server), `trustedSenders` (addresses or `@domain`) | owner and adults |
-| `families/{fid}/members/{uid}` | `role` (`owner`, `adult`, `viewer`), `personId`, `name`, `email` | the owner, once, when creating; invitations later (server) |
+| `families/{fid}` | `name`, `timezone` (IANA), `locale`, `ownerUid`, `sample`, `createdAt`, `importedAt` (set by `tools/migrate/`), `forwardAddress` (set by the server), `trustedSenders` (addresses or `@domain`) | owner and adults (`ownerUid` only by the server, when an owner deletes their account) |
+| `families/{fid}/members/{uid}` | `uid` (the same as the id, so an account's households can be found when it is deleted), `role` (`owner`, `adult`, `viewer`), `personId`, `name`, `email`, `joinedAt` | the owner, once, when creating; invitations, imports and account deletion (server) |
 | `families/{fid}/people/{pid}` | `kind` (`kid`, `adult`), `name`, `initial`, `colour`, `order` | owner and adults |
 | `families/{fid}/events`, `todos`, `routine`, `clubs`, `timetable`, `breaks` | as in the board; every change adds `updatedBy`; an event's Going / Maybe / Not going also saves `attendBy` (the answering parent's person id) | owner and adults (email intake later) |
 | `families/{fid}/meta/sync` | the inbox log: `lastRun`, `log[]` (newest first, 15) | server only |

@@ -238,7 +238,7 @@ flowchart LR
 | 1. Prove Android | Connected app, widget pairing, share target, test push. Demo APK published as a pre-release | Run the checks in [android/README.md](../android/README.md) on a Pixel and a Samsung from Play internal testing |
 | 2. Private agenda | Households with any number of people, invites, security rules, offline edits, onboarding | Nothing in code |
 | 3. Intake, alerts, feeds | Reading messages with a monthly cap, email intake with Needs review, reminders and change alerts, calendar feeds, widget on real data | Run against the real Claude API, Cloud Messaging and Cloudflare email |
-| 4. Pilot, then sign-up | Not started | Import of the family's current data, household export and deletion, account deletion, privacy policy and terms, App Check, budget alerts. Then two weeks alongside the old board, and Play's 12 testers for 14 days |
+| 4. Pilot, then sign-up | Import of the family's current board (`tools/migrate/`), with a test that restores a household from its export. Download, household deletion and account deletion in Settings. Privacy and terms pages. App Check, ready but off | Run the import on the real data, then two weeks alongside the old board. Have the privacy and terms pages reviewed. Turn on App Check, then Play's 12 testers for 14 days |
 
 Everything in steps 1 to 3 runs in tests against the Firebase emulators. Nothing is deployed
 yet. First, the accounts in [setup.md](setup.md) are needed: a domain, a Firebase project,
