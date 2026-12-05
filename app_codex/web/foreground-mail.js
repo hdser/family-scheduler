@@ -1,0 +1,126 @@
+import { localGet, localSet, localDelete, updateLocal } from './local.js';
+
+const interval = 5 * 60 * 1000;
+
+// The only saved state is the opt-in and its search window. Gmail tokens stay in the
+// session. An interrupted page can replay because calendar rows have stable IDs.
+export function foregroundMail({ gmail, online, visible, receive, changed }) {
+  const tabs = new BroadcastChannel('kinday-foreground-mail');
+  let key = '', saved, timer, run, loading, readVersion = 0;
+  let status = {};
+  function publish(extra = {}) {
+    status = {enabled:Boolean(saved), lastChecked:saved?.lastChecked || 0,
+      reconnect:Boolean(saved && !gmail.authorized), ...extra};
+    changed(status);
+  }
+  function cancel() {
+    clearTimeout(timer);
+    run?.abort();
+    run = null;
+  }
+  function schedule(delay) {
+    clearTimeout(timer);
+    if (key && saved && visible() && online() && gmail.authorized)
+      timer = setTimeout(() => { void check(); }, Math.max(0,delay));
+  }
+  async function load(current) {
+    const version = ++readVersion;
+    const record = await localGet(current);
+    if (key !== current || version !== readVersion) return;
+    saved = record;
+    publish();
+    schedule(0);
+  }
+  function select(current) {
+    if (key === current) return;
+    cancel();
+    key = current; saved = null;
+    publish();
+    loading = current ? load(current).catch(() => {
+      if (key === current) publish({error:'Device storage is unavailable.'});
+    }) : null;
+  }
+  tabs.onmessage = ({data}) => {
+    if (key && data === key) { cancel(); loading = load(key).catch(() => publish({error:'Could not read the sync setting.'})); }
+  };
+  async function check() {
+    if (!key || !saved || !visible() || !online() || run) return;
+    if (!gmail.authorized) { publish(); return; }
+    const current = key, before = saved, control = new AbortController();
+    run = control;
+    clearTimeout(timer);
+    const active = () => !control.signal.aborted && key === current && visible() && online();
+    let delay = interval;
+    try {
+      publish({running:true});
+      const latest = await localGet(current);
+      if (!active()) return;
+      if (!latest || latest.id !== before.id) { saved = latest; return; }
+      const end = latest.end || Math.floor(Date.now()/1000)*1000;
+      if (end <= latest.from) return;
+      const window = {from:latest.from,end,pageToken:latest.pageToken || ''};
+      let checkpoint;
+      try {
+        const pageToken = await gmail.poll(window, async message => {
+          if (active()) await receive(message,active);
+        },control.signal);
+        checkpoint = pageToken ? {...latest,end,pageToken} : {id:latest.id,from:end,lastChecked:Date.now()};
+      } catch (error) {
+        // Gmail can retire a saved page token. Replay that bounded window.
+        if (error.status !== 400 || !window.pageToken) throw error;
+        checkpoint = {...latest,end,pageToken:''};
+      }
+      if (!active()) return;
+      const outcome = await updateLocal(current, record => {
+        if (!active() || !record || record.id !== latest.id) throw new DOMException('Check stopped','AbortError');
+        const samePage = record.from === latest.from && record.pageToken === latest.pageToken && record.end === latest.end;
+        return {data:samePage ? checkpoint : record};
+      });
+      if (!active()) return;
+      saved = outcome.data;
+      if (saved.end) delay = 1000;
+    } catch (error) {
+      if (active() && error.name !== 'AbortError' && error.status !== 401) {
+        publish({error:'Gmail check interrupted. KinDay will retry.'});
+        return;
+      }
+    } finally {
+      if (run === control) {
+        run = null;
+        if (!status.error || status.running) publish();
+        schedule(delay);
+      }
+    }
+  }
+  return {
+    select,
+    async enable() {
+      const current = key;
+      if (!current) throw Error('Open the connected family mailbox.');
+      await loading;
+      if (key !== current) throw Error('The active mailbox changed.');
+      if (!saved) {
+        const record = {id:crypto.randomUUID(),from:Math.floor(Date.now()/1000)*1000,lastChecked:0};
+        await localSet(current,record);
+        if (key !== current) return;
+        saved = record;
+        tabs.postMessage(key);
+      }
+      publish();
+      void check();
+    },
+    async disable() {
+      const current = key;
+      if (!current) return;
+      readVersion++; cancel(); saved = null; publish();
+      await localDelete(current);
+      tabs.postMessage(current);
+    },
+    resume() {
+      if (!saved) return;
+      if (!visible() || !online()) { cancel(); publish(); return; }
+      if (!gmail.authorized) publish();
+      else schedule(0);
+    },
+  };
+}

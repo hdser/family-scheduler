@@ -46,3 +46,9 @@ export function automaticMailRows(text, context) {
     throw error;
   }
 }
+
+export async function emailItemId(candidate) {
+  const canonical = emailIdentity(candidate);
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
+  return 'email-' + Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+}

@@ -1,3 +1,4 @@
+import { approvedForward, isMailboxOwner } from '../shared/gmail-approval.js';
 import { gcm } from '@noble/ciphers/aes';
 import { automaticMailRows, emailIdentity } from '../shared/mail-import.js';
 
@@ -73,37 +74,6 @@ function signIn(config, pair = false) {
   writeState(config,'refresh', refresh);
   return token;
 }
-function singleAddress(header) {
-  const raw = String(header || '')
-    .trim()
-    .toLowerCase();
-  if (/^[^<>\s,;"]+@[^<>\s,;"]+$/.test(raw)) return raw;
-  // Leave groups, lists and unusual recipient syntax for manual review.
-  return /^(?:"[^"\r\n]*"|[^<>,;"\r\n]*)\s*<([^<>\s]+)>$/.exec(raw)?.[1] || '';
-}
-function isMailboxOwner(header, tagged) {
-  const address = singleAddress(header);
-  return (
-    /^[a-z0-9.]+@gmail\.com$/.test(address) &&
-    address.split('@')[0].replaceAll('.', '') === tagged.split('+')[0].replaceAll('.', '')
-  );
-}
-function eligible(mail, config, trustedLabel) {
-  const labels = mail.labelIds || [],
-    headers = mail.payload?.headers || [];
-  if (labels.some((l) => ['SPAM', 'TRASH', 'DRAFT'].includes(l))) return false;
-  if (
-    !headers.some(
-      (h) => /^(?:to|cc|delivered-to)$/i.test(h.name) && singleAddress(h.value) === config.address,
-    )
-  )
-    return false;
-  return (
-    (trustedLabel && labels.includes(trustedLabel)) ||
-    (labels.includes('SENT') &&
-      headers.some((h) => /^from$/i.test(h.name) && isMailboxOwner(h.value, config.address)))
-  );
-}
 function body(part) {
   if (!part || part.filename || part.body?.attachmentId) return '';
   if (part.mimeType === 'text/plain' && part.body?.data && part.body.data.length <= 180000)
@@ -138,10 +108,10 @@ export function runPage(config, state, now, google, send) {
   const trustedLabel = page.messages?.length ? google.label() : '';
   for (const { id } of page.messages || []) {
     const meta = google.get(id, 'metadata');
-    if (!meta || Number(meta.internalDate) < state.from * 1000 || !eligible(meta, config, trustedLabel))
+    if (!meta || Number(meta.internalDate) < state.from * 1000 || !approvedForward(meta, config.address, trustedLabel))
       continue;
     const mail = google.get(id, 'full');
-    if (!mail || !eligible(mail, config, trustedLabel)) continue;
+    if (!mail || !approvedForward(mail, config.address, trustedLabel)) continue;
     const plain = body(mail.payload);
     if (!plain || plain.length > 120000) continue;
     const subject = mail.payload.headers.find((h) => /^subject$/i.test(h.name))?.value || '';

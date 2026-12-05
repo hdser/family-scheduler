@@ -107,3 +107,34 @@ test('a revoked grant gives a reconnection message without leaking the token or 
   await assert.rejects(listGmailMessages('simulated-token', alias), error =>
     error.status === 401 && /Reconnect Gmail/.test(error.message) && !/private|simulated/.test(error.message));
 });
+
+test('on-device checks isolate approved forwards, bound the window and preserve failed pages for retry', async t => {
+  const {readAutomaticPage} = await import('../web/gmail-mailbox.js');
+  const from = Date.parse(sent), end = from + 60000, opened = [], received = [];
+  const samples = {
+    self:envelope('self','To',alias,['SENT']), trusted:envelope('trusted','To',alias,['family-label']),
+    old:envelope('old','To',alias,['SENT']), other:envelope('other','To',mailbox,['SENT']),
+    spoof:envelope('spoof','To',alias,['INBOX']), changed:envelope('changed','To',alias,['family-label']),
+    next:envelope('next','To',alias,['SENT']),
+  };
+  samples.old.internalDate = String(from-1); samples.next.internalDate = String(end);
+  for(const sample of Object.values(samples)) sample.payload.headers.push({name:'From',value:mailbox});
+  mockApi(t,url=>{
+    if(url.pathname.endsWith('/labels')) return {labels:[{name:'KinDay/Auto',id:'family-label'}]};
+    if(url.pathname.endsWith('/messages')) {
+      assert.match(url.searchParams.get('q'),new RegExp('after:'+(from/1000-1)+' before:'+end/1000));
+      return {messages:Object.keys(samples).map(id=>({id})),nextPageToken:'more'};
+    }
+    const id = url.pathname.split('/').pop();
+    if(url.searchParams.get('format') === 'full') {
+      opened.push(id);
+      if(id==='changed') return {...samples[id],labelIds:['INBOX']};
+    }
+    return samples[id];
+  });
+  const window = {from,end};
+  assert.equal(await readAutomaticPage('simulated-token',alias,window,m=>received.push(m.id)),'more');
+  assert.deepEqual(opened,['self','trusted','changed']);
+  assert.deepEqual(received,['self','trusted']);
+  await assert.rejects(readAutomaticPage('simulated-token',alias,window,()=>{throw Error('save failed');}),/save failed/);
+});

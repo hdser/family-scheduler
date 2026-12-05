@@ -1,4 +1,4 @@
-import { isFamilyGmailAddress, gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from './gmail-mailbox.js';
+import { readAutomaticPage, isFamilyGmailAddress, gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from './gmail-mailbox.js';
 
 const gmailScope = 'https://www.googleapis.com/auth/gmail.readonly';
 let loading;
@@ -85,6 +85,18 @@ export function gmailSession(clientId) {
       const current = ++generation;
       await authorize(householdId, current);
       ensure(current);
+    },
+    get authorized() { return Boolean(token && Date.now() < token.until); },
+    async poll(window, onMessage, signal) {
+      const current = generation;
+      if (!token || Date.now() >= token.until) throw Object.assign(Error('Reconnect Gmail to resume checks.'), {status:401});
+      const next = await gmailRequest(() => readAutomaticPage(token.value,address,window,async message => {
+        ensure(current);
+        signal.throwIfAborted();
+        await onMessage(message);
+      },signal),current);
+      ensure(current);
+      return next;
     },
     async list(householdId, pageToken = '') {
       const current = generation, value = await access(householdId, current);

@@ -1,9 +1,8 @@
 import { doc, getDocsFromServer, onSnapshot, runTransaction } from 'firebase/firestore';
 import { openVault, sealVault } from '../shared/private-vault.js';
 import { cleanFields, complete } from '../shared/records.js';
-import { emailIdentity } from '../shared/mail-import.js';
+import { emailItemId } from '../shared/mail-import.js';
 const bytes = new TextEncoder();
-const hex = (data) => Array.from(new Uint8Array(data), (n) => n.toString(16).padStart(2, '0')).join('');
 
 export async function mailDeliveryKey(access) {
   const root = await crypto.subtle.importKey('raw', bytes.encode(access.key), 'HKDF', false, ['deriveBits']);
@@ -40,14 +39,7 @@ export function mailDeliveries({ db, access, role, incoming, items, itemId }) {
     if (!row.fields || Object.keys(row.fields).some((field) => !allowed.includes(field)))
       throw Error('Unsupported forwarded field.');
     const fields = complete(row.collection, cleanFields(row.collection, row.fields, true));
-    const id =
-      'email-' +
-      hex(
-        await crypto.subtle.digest(
-          'SHA-256',
-          bytes.encode(emailIdentity({ collection: row.collection, fields })),
-        ),
-      );
+    const id = await emailItemId({collection:row.collection, fields});
     return { collection: row.collection, id, data: { ...fields, revision: 1, source: 'email' } };
   }
   async function receive(snap) {

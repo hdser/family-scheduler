@@ -54,7 +54,7 @@ function emailSteps(s) {
     steps: [
       ['inbox', 'Connect one family inbox', 'In Email forwarding, the owner chooses “Connect family Gmail.” Google grants read-only access to the whole selected mailbox. Your existing Gmail address works. KinDay creates a plus tag for this family.'],
       ['mail', 'Forward the whole message', 'Copy the family address. Everyone can forward to it from their own email app, even while the calendar is closed.'],
-      ['tasks', 'Review and save', 'Open “Review forwarded mail” to choose what to add. For a privately synced calendar, tap “Turn on automatic sync” and approve it on the phone. Google checks about every five minutes. The original stays in Gmail.'],
+      ['tasks', 'Review and save', 'Open “Review forwarded mail” to choose what to add. Tap “Turn on checks” in Email forwarding to check about every five minutes while KinDay is open. An on-device family keeps its calendar on this phone. The original stays in Gmail.'],
     ], action: btn('Email forwarding', 'forwarding') + (canEdit(s) ? paste : ''),
   };
   if (s.mode === 'firebase' && !s.spark && s.settings?.forwardingAvailable !== false && canEdit(s)) return {

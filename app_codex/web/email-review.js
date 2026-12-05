@@ -1,4 +1,4 @@
-import { emailIdentity } from '../shared/mail-import.js';
+import { emailItemId } from '../shared/mail-import.js';
 import { parseEmailEvents } from '../shared/email-events.js';
 import { canUseFamilyGmail } from './gmail-forwarding-ui.js';
 import { cleanFields, complete } from '../shared/records.js';
@@ -25,12 +25,6 @@ export function forwardedMailView(s, m) {
 
 function itemDate(row) {
   return row.collection === 'todos' ? row.fields.due : row.fields.start;
-}
-
-async function emailItemId(candidate) {
-  const canonical = emailIdentity(candidate);
-  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
-  return 'email-' + Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
 export async function openEmailReview(s, entry, text, open) {
