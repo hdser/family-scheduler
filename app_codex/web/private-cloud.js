@@ -1,3 +1,4 @@
+import { mailDeliveries, mailDeliveryKey } from './mail-delivery.js';
 import { getApps, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, deleteUser, getAuth, signInAnonymously } from 'firebase/auth';
 import { collection, connectFirestoreEmulator, doc, getDocFromServer, getDocsFromServer, getFirestore,
@@ -58,18 +59,32 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
       throw Error('An encrypted item could not be verified.');
     return row;
   }
-  async function rows(snapshot) {
-    const all = await Promise.all(snapshot.docs.map(unpack));
-    return all.filter(row => row.data !== null);
+  const mail = mailDeliveries({db, access, role, incoming:collection(home,'mailEvents'), items, itemId});
+  async function rows(snapshot, delivered) {
+    const saved = await Promise.all(snapshot.docs.map(unpack));
+    const seen = new Set(saved.map(row => row.collection + '/' + row.id));
+    return [...saved.filter(row => row.data !== null), ...delivered.filter(row => !seen.has(row.collection + '/' + row.id))];
   }
-  const getRows = async () => rows(await getDocsFromServer(items));
+  const getRows = async () => {
+    const delivered = deleting ? [] : await mail.get();
+    return rows(await getDocsFromServer(items), role === 'viewer' ? delivered : []);
+  };
   function watch(onRows, onError) {
-    let active = true, serial = 0;
-    let stopItems = () => {}, stopGrant = () => {};
+    let active = true, serial = 0, mailSerial = 0, base, delivered;
+    let stopItems = () => {}, stopGrant = () => {}, stopMail = () => {};
+    async function publish() {
+      if (!base || !delivered || !active) return;
+      const current = ++serial;
+      try {
+        const result = await rows(base, delivered);
+        if (active && current === serial) onRows(result);
+      } catch (error) { if (current === serial) fail(error); }
+    }
     function stop() {
       active = false;
       stopItems();
       stopGrant();
+      stopMail();
     }
     function fail(error) {
       if (!active) return;
@@ -79,14 +94,15 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
     stopGrant = onSnapshot(doc(home, 'grants', capability), { includeMetadataChanges:true }, snapshot => {
       if (!snapshot.metadata.fromCache && !snapshot.exists()) fail(noAccess());
     }, fail);
-    stopItems = onSnapshot(items, { includeMetadataChanges:true }, async snapshot => {
-      // Reusing a local browser must not briefly show an earlier member's cached agenda.
-      if (snapshot.metadata.fromCache) return;
-      const current = ++serial;
+    stopMail = mail.watch(async snapshot => {
+      const current = ++mailSerial;
       try {
-        const result = await rows(snapshot);
-        if (active && current === serial) onRows(result);
-      } catch (error) { if (current === serial) fail(error); }
+        const next = await mail.consume(snapshot);
+        if (active && current === mailSerial) { delivered = role === 'viewer' ? next : []; void publish(); }
+      } catch (error) { if (current === mailSerial) fail(error); }
+    }, fail);
+    stopItems = onSnapshot(items, { includeMetadataChanges:true }, snapshot => {
+      if (!snapshot.metadata.fromCache) { base = snapshot; void publish(); }
     }, fail);
     return stop;
   }
@@ -147,10 +163,14 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
       return { changed };
     });
   }
-  async function invite(type) {
-    if (role !== 'owner' || !['viewer','adult'].includes(type)) throw Error('Only the owner can share an edit or view link.');
+  async function invite(type, expectedAddress) {
+    if (role !== 'owner' || !['viewer','adult','mail'].includes(type)) throw Error('Only the owner can share an edit or view link.');
     const pointer = doc(home, 'links', type);
     const cap = await runTransaction(db, async tx => {
+      if (expectedAddress) {
+        const settings = await tx.get(doc(items, await itemId('household','settings')));
+        if (!settings.exists() || (await unpack(settings)).data.gmailAddress !== expectedAddress) throw Error('Reconnect the family address before copying its script.');
+      }
       const current = await tx.get(pointer);
       if (current.exists()) return current.get('capability');
       const value = opaque();
@@ -160,8 +180,24 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
     });
     return {householdId,key,capability:cap};
   }
+  async function disconnectMail() {
+    if (role !== 'owner') throw Error('Only the household owner can disconnect Gmail.');
+    const settings = doc(items, await itemId('household','settings')), pointer = doc(home,'links','mail');
+    await runTransaction(db, async tx => {
+      const [old, link] = await Promise.all([tx.get(settings), tx.get(pointer)]);
+      const row = await unpack(old);
+      delete row.data.gmailAddress;
+      const revision = old.get('revision') + 1;
+      const envelope = await sealVault({key, householdId:householdId + '_' + settings.id, revision, data:row});
+      tx.set(settings,{...envelope,revision,ownerOnly:true});
+      if (link.exists()) {
+        tx.delete(doc(home,'grants',link.get('capability')));
+        tx.delete(pointer);
+      }
+    });
+  }
   async function revokeRole(type, expected) {
-    if (role !== 'owner' || !['viewer','adult'].includes(type)) throw Error('Only the owner can disconnect shared links.');
+    if (role !== 'owner' || !['viewer','adult','mail'].includes(type)) throw Error('Only the owner can disconnect shared links.');
     const pointer = doc(home, 'links', type);
     await runTransaction(db, async tx => {
       const cap = (await tx.get(pointer)).get('capability');
@@ -185,7 +221,7 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
         tx.update(home, {state:'deleting',ownerUid:uid});
     });
     const ownerDevice = doc(home, 'devices', uid), ownerGrant = doc(home, 'grants', capability);
-    for (const group of ['items','links','devices','grants']) {
+    for (const group of ['items','mailEvents','links','devices','grants']) {
       const snapshot = await getDocsFromServer(collection(home,group));
       const others = snapshot.docs.filter(d => d.ref.path !== ownerDevice.path && d.ref.path !== ownerGrant.path);
       for (let i = 0; i < others.length; i += 100) {
@@ -201,6 +237,15 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
     await retireDevice();
   }
   return { access:{householdId,key,capability}, role, deleting, getRows, watch, writeBatch, resetScheduleBatch, invite, revoke, revokeRole, destroy, retireDevice,
+    async mailStatus() {
+      const pointer = await getDocFromServer(doc(home, 'links', 'mail'));
+      return pointer.get('lastRun')?.toDate().toISOString() || '';
+    },
+    disconnectMail,
+    async mailSetup(expectedAddress) {
+      const writer = await invite('mail', expectedAddress);
+      return {householdId, capability:writer.capability, deliveryKey:await mailDeliveryKey(access)};
+    },
     write:async (collection,id,edit) => (await writeBatch([{collection,id,edit}]))[0] };
 }
 

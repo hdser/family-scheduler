@@ -387,8 +387,8 @@ function today(s, u) {
     '</aside></div>'
   );
 }
-function controls(u, scope) {
-  const periods = scope === 'tasks' ? ['Open', 'Completed'] : ['Day', 'Week', 'Month'];
+function controls(u) {
+  const periods = ['Day', 'Week', 'Month'];
   return (
     '<div class="date-tools"><div class="switcher" aria-label="View">' +
     periods
@@ -403,11 +403,8 @@ function controls(u, scope) {
           '</button>',
       )
       .join('') +
-    '</div><div class="date-nav">' +
-    btn('', 'move', { cls: 'icon-button', value: '-1', glyph: 'left', title: 'Previous ' + u.period }) +
-    btn('Today', 'date-today', { cls: 'button small' }) +
-    btn('', 'move', { cls: 'icon-button', value: '1', glyph: 'chevron', title: 'Next ' + u.period }) +
-    '</div></div>'
+    '</div><label class="calendar-jump" title="Go to date">' + icon('calendar') +
+    '<span>Go to date</span><input aria-label="Go to date" type="date" value="' + H(u.date) + '" data-calendar-jump></label></div>'
   );
 }
 function selectDay(d, u, t, rows) {
@@ -535,8 +532,8 @@ function planner(s, u) {
   return (
     header('Calendar', description, canEdit(s) ? 'add' : '', settings) +
     filters(s, u) +
-    controls(u, 'calendar') +
-    '<div class="visual-planner">' +
+    controls(u) +
+    '<div class="visual-planner" data-calendar-pages tabindex="0" role="region" aria-label="Calendar, use left and right arrow keys to change ' + H(u.period) + '">' +
     picker +
     board +
     '<div class="planner-agenda">' +

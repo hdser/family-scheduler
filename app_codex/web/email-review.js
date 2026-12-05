@@ -1,3 +1,4 @@
+import { emailIdentity } from '../shared/mail-import.js';
 import { parseEmailEvents } from '../shared/email-events.js';
 import { canUseFamilyGmail } from './gmail-forwarding-ui.js';
 import { cleanFields, complete } from '../shared/records.js';
@@ -27,10 +28,7 @@ function itemDate(row) {
 }
 
 async function emailItemId(candidate) {
-  const { fields, collection, source } = candidate;
-  const canonical = JSON.stringify([collection, fields.title, itemDate(candidate), fields.end || '',
-    fields.place || '', [...(fields.personIds || [])].sort(), itemDate(candidate) ? '' : [source, candidate.startTime, candidate.endTime]])
-    .normalize('NFC').toLowerCase().replace(/\s+/gu, ' ');
+  const canonical = emailIdentity(candidate);
   const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
   return 'email-' + Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
 }

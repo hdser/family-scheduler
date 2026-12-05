@@ -1287,7 +1287,7 @@ function inviteAdult(s) {
 }
 function forwarding(s, m) {
   const title = 'Email forwarding', cfg = s.settings || {};
-  if (canUseFamilyGmail(s)) return gmailForwardingView(s, copyBox);
+  if (canUseFamilyGmail(s)) return gmailForwardingView(s, copyBox, m);
   if (!canEdit(s)) return [title, '<p>A household editor can add events from email.</p>'];
   const paste = btn('Add from email', 'describe', { value: 'email' });
   if (manualEmailOnly(s))

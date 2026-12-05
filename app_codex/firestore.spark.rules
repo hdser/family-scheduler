@@ -39,7 +39,7 @@ service cloud.firestore {
         }
         allow create: if opaque(cap) && request.resource.data.keys().hasOnly(['role','proof']) && proof() &&
           ((request.resource.data.role == 'owner' && bootstrap()) ||
-           (request.resource.data.role in ['adult','viewer'] && manager() && active()));
+           (request.resource.data.role in ['adult','viewer','mail'] && manager() && active()));
         allow delete: if cleaner() || (manager() && active() && resource.data.role != 'owner');
       }
       match /devices/{uid} {
@@ -53,10 +53,26 @@ service cloud.firestore {
       }
       match /links/{type} {
         allow read: if manager();
-        allow create, update: if manager() && active() && type in ['adult','viewer'] &&
+        allow create, update: if manager() && active() && type in ['adult','viewer','mail'] &&
           request.resource.data.keys().hasOnly(['capability']) && opaque(request.resource.data.capability) &&
           getAfter(grant(request.resource.data.capability)).data.role == type;
+        allow update: if type == 'mail' && anonymous() && active() && role() == 'mail' &&
+          get(device(request.auth.uid)).data.capability == resource.data.capability &&
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastRun']) && request.resource.data.lastRun == request.time;
         allow delete: if (manager() && active()) || cleaner();
+      }
+      match /mailEvents/{message} {
+        function mailWriter() { return anonymous() && active() && role() == 'mail'; }
+        function envelope() {
+          let d = request.resource.data;
+          return message.matches('^[0-9a-f]{64}$') && d.keys().hasOnly(['iv','v','ciphertext']) &&
+            d.v == 1 && d.iv is string && d.iv.matches('^[A-Za-z0-9_-]{16}$') && d.ciphertext is string &&
+            d.ciphertext.size() >= 23 && d.ciphertext.size() <= 24000;
+        }
+        allow read: if anonymous() && ((active() && role() in ['owner','adult','viewer']) || manager());
+        allow create: if mailWriter() && envelope();
+        allow update: if mailWriter() && envelope() && resource.data == request.resource.data;
+        allow delete: if cleaner() || (anonymous() && active() && role() in ['owner','adult']);
       }
       match /items/{opaqueId} {
         function canWrite() {

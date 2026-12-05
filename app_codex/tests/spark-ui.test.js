@@ -114,8 +114,8 @@ test('a Gmail filter has one literal sender and one verified forwarding destinat
 test('a configured Spark installation offers the owner a Gmail chooser and exposes only the connected local address', () => {
   const ready = { ...state, gmailAvailable: true };
   const setup = modal(ready, 'forwarding');
-  assert.match(setup, /Create a new family Gmail address/);
-  assert.match(setup, /href="https:\/\/accounts\.google\.com\/signup"/);
+  assert.match(setup, /Use your existing Gmail inbox/);
+  assert.doesNotMatch(setup, /accounts\.google\.com\/signup/);
   assert.ok(hasAction(setup, 'gmail-connect'));
   assert.equal(hasAction(setup, 'copy'), false);
   assert.doesNotMatch(setup, /<input|[a-z0-9._+-]+@gmail\.com/i);

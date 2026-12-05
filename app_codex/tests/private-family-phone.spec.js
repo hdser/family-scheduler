@@ -260,3 +260,40 @@ test('a family Gmail connection yields one shareable address and reviews only th
   await expect(button(sheet, 'Copy address')).toHaveCount(0);
   expect(await storedRecords(page)).not.toMatch(/Fictional confidential footer|fictional-token/);
 });
+
+test('fresh setup from an empty browser to the first shared event on a second phone', async ({page,browser}) => {
+  const started = performance.now(), elapsed = () => Math.round(performance.now()-started);
+  await newFamily(page,'Sample Morning Household',true);
+  await expect(dialog(page).getByRole('heading',{name:'Save your recovery link'})).toBeVisible();
+  const createdMs = elapsed();
+  await button(dialog(page),'Close').click();
+  await addEvent(page,'Breakfast rehearsal');
+  const firstEventMs = elapsed();
+  await button(dialog(page),'Close').click();
+  const settings = await accessSettings(page);
+  await settings.getByRole('button',{name:/^Create editor link/}).click();
+  const link = await settings.getByRole('textbox',{name:'Private link',exact:true}).inputValue();
+  const second = await browser.newContext({...devices['Pixel 7']});
+  try {
+    const other = await second.newPage(); await other.goto(link);
+    await expect(other.locator('#content')).toContainText('Breakfast rehearsal');
+    const secondPhoneMs = elapsed();
+    // Consent and Gmail are simulated. The household, script download and writer grant use the real app and emulators.
+    await page.route('https://accounts.google.com/gsi/client', route => route.fulfill({contentType:'text/javascript',
+      body:"window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken:()=>callback({access_token:'test',expires_in:3600})})}}};"}));
+    await page.route('https://gmail.googleapis.com/gmail/v1/users/me/profile?**', route => route.fulfill({json:{emailAddress:'fixture.parent@gmail.com'}}));
+    await page.evaluate(() => { Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text => { window.fixtureCopy=text; }}}); });
+    await openSettings(page);
+    await dialog(page).getByRole('button',{name:/^Email forwarding/}).click();
+    await button(dialog(page),'Connect family Gmail').click();
+    await dialog(page).getByText('Check Gmail every 5 minutes',{exact:true}).click();
+    await button(dialog(page),'Copy manifest').click();
+    await expect.poll(()=>page.evaluate(()=>JSON.parse(window.fixtureCopy || '{}').runtimeVersion)).toBe('V8');
+    await button(dialog(page),'Copy family script').click();
+    await expect.poll(()=>page.evaluate(()=>window.fixtureCopy?.includes('function installKinDay()'))).toBe(true);
+    const scriptConfig = await page.evaluate(()=>JSON.parse(window.fixtureCopy.split('\n')[0].slice('const KINDAY = '.length,-1)));
+    expect(scriptConfig.address).toMatch(/^fixture\.parent\+teamsheet-/);
+    expect(scriptConfig).not.toHaveProperty('key');
+    console.info('Fresh setup timings (automated, elapsed ms)',JSON.stringify({createdMs,firstEventMs,secondPhoneMs,scriptReadyMs:elapsed()}));
+  } finally { await second.close(); }
+});
