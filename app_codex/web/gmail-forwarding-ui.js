@@ -19,6 +19,17 @@ export function gmailForwardingStatus(s) {
   return isOwner(s) ? 'Connect a Gmail inbox' : 'Get the address from the household owner';
 }
 
+export function deviceChecks(s) {
+  const check = s.foregroundMail || {};
+  const status = !check.enabled ? 'Off' : s.online === false ? 'Waiting for internet' : check.reconnect ? 'Reconnect Gmail to resume'
+    : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() : 'On · Waiting for new forwards');
+  return section('Check Gmail while KinDay is open', '<p role="status">' + H(status) + '</p>' +
+    '<p>Checks every five minutes and when you come back. Clear events and deadlines you forward yourself go straight into this calendar. Other notices stay available for review.</p>' +
+    '<div class="actions">' + btn(check.enabled ? (check.reconnect ? 'Reconnect Gmail' : 'Check now') : 'Turn on checks',
+      'gmail-check-enable',{cls:'button primary',disabled:!s.online || check.running}) +
+    (check.enabled ? btn('Turn off checks','gmail-check-disable') : '') + '</div>');
+}
+
 export function gmailForwardingView(s, copyBox, modal = {}) {
   const title = 'Email forwarding';
   const owner = isOwner(s), address = familyMailAddress(s);
@@ -41,8 +52,9 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
     (owner && s.gmailAvailable ? (connectedAddress(s) === address
       ? rowButton('Review forwarded mail', 'Choose what to add to your calendar.', 'forwarded-mail', '', 'inbox')
       : '<p>To review mail on this device, connect the Gmail account for this address.</p>' + connect) : '') +
-    (owner && s.privateFamily && !s.localFamily && connectedAddress(s) === address ? googleSyncSetup(modal, s.gmailSyncAvailable, s.online) : '') +
-    (owner && s.localFamily ? rowButton('Share across phones', 'Enable private sync to check Gmail while this device is closed.', 'private-share-local', '', 'users') : '') +
+    (owner && s.gmailAvailable && connectedAddress(s) === address ? '<div data-device-checks>' + deviceChecks(s) + '</div>' : '') +
+    (owner && s.privateFamily && !s.localFamily && connectedAddress(s) === address &&
+      (s.gmailSyncAvailable || modal.lastGoogleRun || modal.pairPending) ? googleSyncSetup(modal, s.gmailSyncAvailable, s.online) : '') +
     '<details><summary>Forward future messages automatically</summary><ol class="forwarding-steps"><li>On a computer, open the Gmail account that receives the original notices. Go to <b>Settings → See all settings → Forwarding and POP/IMAP</b> (or <b>Forwarding</b>). Choose <b>Add a forwarding address</b> and paste the full family address above.</li>' +
       '<li>Open the confirmation email in the receiving family inbox and confirm the address.</li>' +
       '<li>Back in the sending account, refresh Gmail. Open search options, enter the coach’s exact address under <b>From</b>, then select <b>Create filter → Forward it to</b>. Choose the verified family address and save the filter. Leave forwarding for all mail turned off.</li>' +

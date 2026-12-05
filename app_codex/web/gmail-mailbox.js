@@ -1,3 +1,4 @@
+import { approvedForward, isFamilyForward } from '../shared/gmail-approval.js';
 import { addressParser, decodeWords } from 'postal-mime';
 import { plainBody } from './email-file.js';
 
@@ -32,11 +33,11 @@ function taggedAddress(value) {
   return address;
 }
 
-async function gmailGet(token, path, params) {
+async function gmailGet(token, path, params, signal) {
   if (typeof token !== 'string' || !token.trim()) throw Error('Connect Gmail to read forwarded emails.');
   const url = new URL(path, api);
   url.search = params.toString();
-  const response = await fetch(url, { headers: { Authorization: 'Bearer ' + token }, credentials: 'omit',
+  const response = await fetch(url, { signal, headers: { Authorization: 'Bearer ' + token }, credentials: 'omit',
     cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
   if (!response.ok) {
     let message = 'Gmail could not load your forwarded emails. Try again.';
@@ -133,9 +134,56 @@ export async function readGmailMessage(token, value, id) {
   const message = await gmailGet(token, messagePath(id), new URLSearchParams({ format: 'full', fields: 'id,internalDate,labelIds,payload' }));
   const summary = matchingSummary(message, id, address);
   if (!summary) throw Error('This email is no longer available to this household.');
+  const text = messageText(message);
+  if (!text) throw Error('This email has no readable message text. If the schedule is in an image, import the image.');
+  return { ...summary, text };
+}
+
+function messageText(message) {
   const text = partsText(message.payload).map(section => section.type === 'text/html' ? plainBody(section.text) : section.text)
     .filter(Boolean).join('\n\n');
-  if (!text) throw Error('This email has no readable message text. If the schedule is in an image, import the image.');
   if (text.length > bodyLimit) throw Error('This email is too long to review.');
-  return { ...summary, text };
+  return text;
+}
+
+// Keep the search window fixed as Gmail pages through it. Validate recipients and sender
+// approval from metadata before fetching a body, then recheck the full message.
+export async function readAutomaticPage(token, address, {from, end, pageToken}, onMessage, signal) {
+  taggedAddress(address);
+  const q = '{to:' + address + ' cc:' + address + ' deliveredto:' + address + '} after:' +
+    (Math.floor(from / 1000) - 1) + ' before:' + Math.floor(end / 1000);
+  const params = new URLSearchParams({q, maxResults:String(pageSize), fields:'messages(id),nextPageToken'});
+  if (pageToken) params.set('pageToken',pageToken);
+  const page = await gmailGet(token,'messages',params,signal);
+  if (!page.messages?.length) return page.nextPageToken || '';
+  let approvedLabel;
+  for (const {id} of page.messages) {
+    const path = messagePath(id);
+    let candidate;
+    try {
+      const fields = new URLSearchParams({format:'metadata',fields:'id,internalDate,labelIds,payload(headers)'});
+      for (const h of ['To','Cc','Delivered-To','From']) fields.append('metadataHeaders',h);
+      const meta = await gmailGet(token,path,fields,signal);
+      const received = Number(meta.internalDate);
+      if (meta.id !== id || !Number.isFinite(received) || received < from || received >= end ||
+          !isFamilyForward(meta,address)) continue;
+      if (!approvedForward(meta,address,approvedLabel)) {
+        if (approvedLabel === undefined) {
+          const labels = await gmailGet(token,'labels',new URLSearchParams({fields:'labels(id,name)'}),signal);
+          approvedLabel = labels.labels?.find(label => label.name === 'KinDay/Auto')?.id || '';
+        }
+        if (!approvedForward(meta,address,approvedLabel)) continue;
+      }
+      const mail = await gmailGet(token,path,new URLSearchParams({format:'full',fields:'id,internalDate,labelIds,payload'}),signal);
+      if (mail.id !== id || !approvedForward(mail,address,approvedLabel)) continue;
+      let text;
+      try { text = messageText(mail); } catch { continue; } // Leave unreadable or oversized messages for review.
+      if (text) candidate = {id, text, receivedAt:new Date(received).toISOString(),
+        subject:decodeWords(mail.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '')};
+    } catch (error) {
+      if (error.status !== 404) throw error;
+    }
+    if (candidate) await onMessage(candidate);
+  }
+  return page.nextPageToken || '';
 }

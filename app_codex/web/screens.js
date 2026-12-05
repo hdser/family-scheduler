@@ -655,6 +655,8 @@ export function shell(s, u) {
           'alert',
         )
       : '') +
+    (s.foregroundMail?.enabled && s.foregroundMail.reconnect && s.online && s.role === 'owner'
+      ? '<div class="sync-banner">' + icon('mail') + 'Gmail checks are paused. ' + btn('Reconnect Gmail', 'gmail-check-enable', {cls:'text-button'}) + '</div>' : '') +
     (sync ? '<div class="sync-banner">' + icon('clock') + H(sync) + '</div>' : '') +
     (zone ? '<div class="zone-note">' + icon('clock') + 'Household time · ' + H(zone) + '</div>' : '') +
     contents +

@@ -300,3 +300,77 @@ test('fresh setup from an empty browser to the first shared event on a second ph
     console.info('Fresh setup timings (automated, elapsed ms)',JSON.stringify({createdMs,firstEventMs,secondPhoneMs,approvalOpenedMs:elapsed()}));
   } finally { await second.close(); }
 });
+
+test('an on-device family catches up visible Gmail forwards, pauses offline and reconnects without a hosted calendar', async ({page,context}) => {
+  const inbox = 'device.fixture@gmail.com', cloud = [], full = [];
+  let address, searches = 0, selections = 0, serverError = false, delivered;
+  page.on('request',req=>{
+    if (/firestore\.googleapis|identitytoolkit\.googleapis|script\.google\.com|:(18089|19089)\//.test(req.url())) cloud.push(req.url());
+  });
+  await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({contentType:'text/javascript',
+    body:"window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken:()=>{window.chooserCount=(window.chooserCount||0)+1;callback({access_token:'foreground-fixture',expires_in:3600})}})}}};"}));
+  await page.route('https://gmail.googleapis.com/**',async route=>{
+    const url = new URL(route.request().url()), path = url.pathname;
+    if(path.endsWith('/profile')) { selections++; return route.fulfill({json:{emailAddress:inbox}}); }
+    if(path.endsWith('/labels')) return route.fulfill({json:{labels:[]}});
+    if(path.endsWith('/messages')) {
+      searches++;
+      if(serverError) return route.fulfill({status:503,body:''});
+      return route.fulfill({json:{messages:[{id:'one'},{id:'private'}]}});
+    }
+    const id=path.split('/').pop();
+    if(url.searchParams.get('format')==='full') full.push(id);
+    return route.fulfill({json:{id,internalDate:String(delivered),labelIds:['SENT'],payload:{mimeType:'text/plain',
+      headers:[{name:'To',value:id==='one'?address:inbox},{name:'From',value:inbox},{name:'Subject',value:'Fwd: Rehearsal'}],
+      body:{data:Buffer.from('Garden rehearsal on 2031-02-04 from 16:00 to 18:00 at Maple Hall.').toString('base64url')}}}});
+  });
+  const base = Date.now();
+  await page.clock.install({time:new Date(base)});
+  await newFamily(page,'Phone calendar');
+  const sheet = dialog(page);
+  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await button(sheet,'Connect family Gmail').click();
+  address=await sheet.getByLabel('Household forwarding address').inputValue();
+  await button(sheet,'Turn on checks').click();
+  await expect(button(sheet,'Turn off checks')).toBeVisible();
+  await expect(button(sheet,'Check now')).toBeEnabled();
+  const baseline = searches;
+  delivered = base + 60000;
+  await page.clock.setSystemTime(new Date(base+70000));
+  const visibility = hidden => page.evaluate(hidden=>{
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:hidden?'hidden':'visible'});
+    Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },hidden);
+  await visibility(true); await context.setOffline(true); await context.setOffline(false);
+  await expect(button(sheet,'Check now')).toBeEnabled();
+  expect(searches).toBe(baseline);
+  await visibility(false);
+  await expect.poll(()=>full).toEqual(['one']);
+  await expect(sheet.getByText(/^Last checked/)).toBeVisible();
+  expect(cloud).toEqual([]);
+  const raw = await storedRecords(page);
+  expect(raw).not.toContain('foreground-fixture'); expect(raw).not.toContain('Garden rehearsal');
+  const beforeTimer=searches;
+  await page.clock.fastForward(300001);
+  await expect.poll(()=>searches).toBeGreaterThan(beforeTimer);
+  await expect(button(sheet,'Check now')).toBeEnabled();
+  await context.setOffline(true); await expect(sheet.getByText('Waiting for internet')).toBeVisible();
+  await page.clock.fastForward(300001);
+  serverError=true;
+  await context.setOffline(false); await expect(sheet.getByText(/check interrupted/i)).toBeVisible();
+  serverError=false; await button(sheet,'Check now').click(); await expect(sheet.getByText(/^Last checked/)).toBeVisible();
+  await page.reload(); await expect(page.getByText(/Gmail checks are paused/)).toBeVisible();
+  expect(selections).toBe(1);
+  await button(page,'Reconnect Gmail').click(); await expect(page.getByText(/Gmail checks are paused/)).toHaveCount(0);
+  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await expect(button(dialog(page),'Turn off checks')).toBeVisible(); expect(selections).toBe(2);
+  await button(dialog(page),'Turn off checks').click();
+  await expect(button(dialog(page),'Turn on checks')).toBeVisible();
+  const stopped=searches;
+  await visibility(true); await visibility(false);
+  await button(dialog(page),'Close').click();
+  await button(page,'Calendar').click(); await page.getByLabel('Go to date').fill('2031-02-04');
+  await expect(page.locator('.planner-agenda').getByRole('button',{name:/Rehearsal.*Maple Hall/})).toHaveCount(1);
+  expect(searches).toBe(stopped); expect(cloud).toEqual([]);
+});

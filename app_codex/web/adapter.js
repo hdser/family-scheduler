@@ -1,3 +1,6 @@
+import { foregroundMail } from './foreground-mail.js';
+import { automaticMailRows, emailItemId } from '../shared/mail-import.js';
+import { dayKey } from '../shared/schedule.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
 import { familyMetadata, initialPrivateRows, importPrivateSchedule, migrationMatches, privateData, privateLink, privateRecord, readPrivateLink, scheduleForMigration } from './private-agenda.js';
 import { deviceFamily, forgetTrustedFamily, hasDeviceFamily, logoStorageKey, readDeviceLogoPack, readTrustedFamily, saveTrustedFamily, updateDeviceLogoPack } from './private-device.js';
@@ -55,7 +58,40 @@ let remote = empty(),
   draining = false;
 const listeners = new Set();
 const encode = encodeURIComponent;
+const mailChecks = state.gmailAvailable ? foregroundMail({
+  gmail, online:() => state.online, visible:() => document.visibilityState === 'visible',
+  changed(status) {
+    state.foregroundMail = status;
+    if (status.reconnect && state.online && !document.hidden) void loadGmailConsent().catch(() => {});
+    for (const callback of listeners) callback(state);
+  },
+  async receive(message,active) {
+    const generation = epoch, address = gmail.settings?.address;
+    if (!active() || !address || state.role !== 'owner') return;
+    const context = {today:dayKey(message.receivedAt,state.household.timezone),timezone:state.household.timezone,people:state.people};
+    const text = 'Subject: ' + message.subject + '\nDate: ' + context.today + '\n\n' + message.text;
+    const rows = automaticMailRows(text, context);
+    for (const row of rows) {
+      const id = await emailItemId(row);
+      if (!active() || epoch !== generation || gmail.settings?.address !== address || state.role !== 'owner') return;
+      if (state[row.collection].some(item => item.id === id)) continue;
+      try {
+        await live('records/' + row.collection + '/' + id, {fields:row.fields,base:{},revision:0,create:true,
+          idempotencyKey:idOf()}, 'POST');
+      } catch (error) { if (error.status !== 409) throw error; }
+    }
+    if (rows.length && active() && epoch === generation) gmail.hide(message.id);
+  },
+}) : null;
+function mailCheckScope() {
+  const address = gmail.settings?.address;
+  if (!scope || !address || !state.gmailAvailable || state.mode !== 'firebase' || state.role !== 'owner' ||
+      state.deletingAccount || state.accountClosing || (state.privateFamily && !privateSession)) return '';
+  // The tag binds this opt-in to a mailbox without storing the email address a second time.
+  return 'gmail-check:' + scope + ':' + address.split('+')[1].split('@')[0];
+}
 const notify = () => {
+  mailChecks?.select(mailCheckScope());
   for (const callback of listeners) callback(state);
 };
 const idOf = () => crypto.randomUUID();
@@ -993,6 +1029,13 @@ export const store = {
     notify();
     await snapshot();
   },
+  async enableForegroundMail() {
+    const id = gmailHousehold(), active = epoch;
+    if (!gmail.authorized) await gmail.connect(id);
+    if (active !== epoch || !mailCheckScope()) throw Error('Open the current family mailbox.');
+    await mailChecks.enable();
+  },
+  async disableForegroundMail() { gmailHousehold(false); await mailChecks.disable(); },
   async googleMailStatus() {
     gmailHousehold();
     const session = privateSession;
@@ -1021,6 +1064,7 @@ export const store = {
   },
   async disconnectGmailForwarding() {
     gmailHousehold(Boolean(state.privateFamily && !state.localFamily));
+    await mailChecks.disable();
     if (privateSession && !state.localFamily) await privateSession.disconnectMail();
     else if (privateSession) await privateSession.write('household','settings', current => {
       const { gmailAddress, ...settings } = current;
@@ -1248,6 +1292,7 @@ export const store = {
 window.addEventListener('online', () => {
   state.online = true;
   notify();
+  mailChecks?.resume();
   if (rememberedAccess) {
     const expected = epoch, access = rememberedAccess;
     void (async () => {
@@ -1258,8 +1303,11 @@ window.addEventListener('online', () => {
 });
 window.addEventListener('offline', () => {
   state.online = false;
+  mailChecks?.resume();
   notify();
 });
+document.addEventListener('visibilitychange', () => mailChecks?.resume());
+window.addEventListener('pageshow', event => { if (event.persisted) mailChecks?.resume(); });
 window.addEventListener('storage', async (e) => {
   if (scope !== 'demo:example' || e.key !== demoKey) return;
   const openedAt = epoch;

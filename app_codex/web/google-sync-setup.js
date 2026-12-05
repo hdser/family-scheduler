@@ -7,7 +7,7 @@ export function googleSyncSetup(modal, available, online) {
   const actions = (available && (!last || age > 7200000)
     ? btn(modal.pairPending ? 'Retry Google setup' : 'Turn on automatic sync', 'gmail-sync-enable', {cls:'button primary',disabled:!online}) : '') +
     (last || modal.pairPending ? btn(modal.pairPending && !last ? 'Cancel setup' : 'Turn off automatic sync','gmail-sync-disable',{disabled:!online}) : '');
-  return section('Automatic sync', '<p role="status"><b>' + state + '</b>' +
+  return section('Checks while all devices are closed', '<p role="status"><b>' + state + '</b>' +
     (last ? ' · Last check-in ' + H(new Date(last).toLocaleString()) : '') + '</p><p>' +
     (available || last ? 'Google checks for new forwards about every five minutes, even with KinDay closed. A clear event you forward yourself can appear on the family calendar. Other notices stay in Review forwarded mail.' :
       'Phone setup for background checks is unavailable on this installation. You can review forwarded mail here.') + '</p>' +

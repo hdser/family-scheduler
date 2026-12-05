@@ -2,7 +2,7 @@ import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleS
 import { store } from './adapter.js';
 import { readEmailFile } from './email-file.js';
 import { pruneDrafts } from './local.js';
-import { canUseFamilyGmail, familyMailAddress } from './gmail-forwarding-ui.js';
+import { canUseFamilyGmail, deviceChecks, familyMailAddress } from './gmail-forwarding-ui.js';
 import { bindCalendarNavigation } from './calendar-navigation.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, planner, onboarding, todayOf, monthMove, entries } from './screens.js';
@@ -280,6 +280,14 @@ function drawSheet(force = false) {
     if (m.name === 'import') {
       const form = sheet.querySelector('form[data-form="import"]');
       if (form && !busy) updateImportSubmit(form, m, s);
+    }
+    if (m.name === 'forwarding') {
+      const area = sheet.querySelector('[data-device-checks]');
+      const checks = deviceChecks(s);
+      if (area && area.renderedChecks !== checks) {
+        area.innerHTML = checks;
+        area.renderedChecks = checks;
+      }
     }
     if (sheetVersion === markup) return;
     if (
@@ -910,6 +918,13 @@ async function handle(t) {
     if (stack.at(-1) !== current || household !== s.household?.id || user !== s.user?.uid) return;
     drawSheet(true);
     if (s.settings?.gmailForwarding?.status === 'connected') notify('Your household forwarding address is ready.');
+    return;
+  }
+  if (a === 'gmail-check-enable' || a === 'gmail-check-disable') {
+    const current = stack.at(-1);
+    if (a === 'gmail-check-enable') await store.enableForegroundMail();
+    else await store.disableForegroundMail();
+    if (current && stack.at(-1) === current) drawSheet(true);
     return;
   }
   if (a === 'gmail-sync-enable') {
