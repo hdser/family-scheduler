@@ -15,7 +15,10 @@ final class BundledSite {
     static final String ORIGIN = "https://appassets.androidplatform.net";
     private final AssetManager assets;
 
-    BundledSite(AssetManager assets) {
+    private final boolean allowPersonalAi;
+
+    BundledSite(AssetManager assets, boolean allowPersonalAi) {
+        this.allowPersonalAi = allowPersonalAi;
         this.assets = assets;
     }
 
@@ -25,6 +28,10 @@ final class BundledSite {
 
     WebResourceResponse intercept(WebResourceRequest request) {
         Uri uri = request.getUrl();
+        if (allowPersonalAi && !request.isForMainFrame() &&
+            ("POST".equals(request.getMethod()) || "OPTIONS".equals(request.getMethod())) &&
+            ("https://api.openai.com/v1/responses".equals(uri.toString()) ||
+             "https://api.anthropic.com/v1/messages".equals(uri.toString()))) return null;
         if (!owns(uri) || !"GET".equals(request.getMethod())) return missing();
         String path = uri.getPath();
         if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";

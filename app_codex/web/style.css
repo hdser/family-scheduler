@@ -990,7 +990,7 @@ body:has(dialog[open]) {
   color: var(--accent-ink);
 }
 .guide-steps p { margin: 2px 0 0; color: var(--muted); }
-.guide-topic .button { margin: 0 6px 12px 0; }
+.guide-topic .actions { margin: 0 0 12px; }
 .guide-editions { display: grid; gap: 12px; padding: 2px 0 14px; }
 .guide-editions p { margin: 3px 0 0; }
 .guide-editions p + p { color: var(--muted); }
@@ -1360,6 +1360,43 @@ body:has(dialog[open]) {
 }
 .intro-buttons .button {
   min-height: 48px;
+}
+.sheet-body :is(.button, .text-button),
+.welcome :is(.button, .text-button) {
+  min-height: 48px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.sheet-body :is(.section, details) > .button,
+.sheet-body > .button {
+  margin-block: 4px;
+  margin-inline-end: 8px;
+}
+.sheet-body > details > summary {
+  display: list-item;
+  padding-block: 12px;
+  min-height: 48px;
+  cursor: pointer;
+}
+@media (max-width: 540px) {
+  .welcome .intro-buttons,
+  .sheet-body .actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    align-items: stretch;
+  }
+  .sheet-body :is(.section, details) > .button,
+  .sheet-body > .button {
+    display: flex;
+    width: 100%;
+    margin-inline: 0;
+  }
+  .sheet-body form > .button,
+  .sheet-body .form-footer > .button {
+    width: 100%;
+    justify-self: stretch;
+  }
 }
 .google-signin {
   background: #fff;

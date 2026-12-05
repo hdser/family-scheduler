@@ -1,3 +1,4 @@
+import { readerFor, readWithAi } from './import-reader.js';
 import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
 import { readEmailFile } from './email-file.js';
@@ -135,7 +136,7 @@ function forgetListedMail(id) {
   }
 }
 function open(m, replace = false, writeRoute = true) {
-  if (s.household && !canEdit(s) && ['edit', 'add', 'describe', 'calendar-entry', 'email-review', 'import'].includes(m.name)) {
+  if (s.household && !canEdit(s) && ['edit', 'add', 'describe', 'calendar-entry', 'email-review', 'import', 'ai-review', 'import-reader'].includes(m.name)) {
     m = { name: 'unavailable', message: 'A caregiver with edit access can add or change household items.' };
   }
   const parent = stack.at(-1);
@@ -176,7 +177,7 @@ function open(m, replace = false, writeRoute = true) {
       refreshMailStatus();
     }
   }
-  if (m.name === 'import' && s.mode === 'demo' && m.draft?.files?.length)
+  if (m.name === 'import' && s.mode === 'demo' && readerFor(s).mode === 'rules' && m.draft?.files?.length)
     openImageEntry(m, ui, sheet.querySelector('form'), open);
   if (m.name === 'inbox' && canEdit(s) && store.listDrafts) {
     const household = s.household.id;
@@ -207,10 +208,10 @@ function forgetEmailInputs() {
   for (const trail of historyModals.values()) {
     for (const modal of trail) {
       if (modal.emailReview || (modal.name === 'describe' && modal.value === 'email') ||
-          (modal.name === 'email-review' && !modal.forwardedId)) {
+          (['email-review','ai-review'].includes(modal.name) && !modal.forwardedId)) {
         delete modal.text;
         delete modal.emailReview;
-        if (modal.name === 'email-review') modal.rows = [];
+        if (['email-review','ai-review'].includes(modal.name)) modal.rows = [];
         clearedEmail = true;
       }
     }
@@ -333,6 +334,7 @@ async function openSharedDraft(id, writeRoute = true) {
     }
     const source = { name: 'describe', value: 'email', shareId: id, text: draft.text };
     open(source, false, writeRoute);
+    if (readerFor(s).mode !== 'rules') return;
     let review;
     await openEmailReview(s, { ...source }, draft.text, next => { review = next; });
     if (!review || s.household?.id !== household || s.user?.uid !== user) return;
@@ -666,6 +668,9 @@ async function handle(t) {
     const active = () => stack.at(-1) === list && canReadForwardedMail(s) &&
       s.user?.uid === list.user && s.household?.id === list.household;
     const source = await store.readForwardedMail(id);
+    if (active() && readerFor(s).mode !== 'rules') {
+      return readWithAi({s,store,m:{forwardedId:id,receivedAt:message.receivedAt},open:next => { if (active()) open(next); }}, {text:source});
+    }
     if (active()) await openEmailReview(s, { forwardedId: id, receivedAt: message.receivedAt }, source, review => {
       if (active()) open(review);
     });
@@ -1289,6 +1294,12 @@ document.addEventListener('invalid', (e) => {
 document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-calendar-jump]') && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) { ui.date = e.target.value; draw(); return; }
   const el = e.target;
+  if (el.name === 'reader' && el.form?.dataset.form === 'reader-settings') {
+    stack.at(-1).choice = el.value;
+    drawSheet(true);
+    sheet.querySelector('[name="reader"]')?.focus();
+    return;
+  }
   if (el.name === 'leaguePage' && el.closest('details')?.querySelector('[data-league-file]')) {
     el.closest('details').querySelector('[data-league-file]').href = el.value;
     return;
@@ -1301,6 +1312,7 @@ document.addEventListener('change', async (e) => {
       if (!el.isConnected || modal !== stack.at(-1) || file !== el.files[0] || previousText !== input.value) return;
       input.value = text;
       input.dispatchEvent(new Event('input', { bubbles: true }));
+      if (readerFor(s).mode !== 'rules') return;
       await openEmailReview(s, modal, text, next => {
         if (el.isConnected && modal === stack.at(-1) && file === el.files[0]) open(next);
       });
@@ -1330,7 +1342,7 @@ document.addEventListener('change', async (e) => {
     try {
       selectImportImages(el, modal);
       sheet.querySelector('.error-line').textContent = '';
-      if (s.mode === 'demo' && modal.pickedFiles.length) {
+      if (s.mode === 'demo' && readerFor(s).mode === 'rules' && s.online === false && modal.pickedFiles.length) {
         openImageEntry(modal, ui, el.form, open);
         return;
       }

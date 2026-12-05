@@ -1,3 +1,5 @@
+import { aiModels } from '../shared/ai-extract.js';
+import { hostedProviders } from './ai-config.js';
 import { getStorage } from 'firebase-admin/storage';
 import { db, auth, documents, membership, family, board } from './store.js';
 import { nowISO, id, label, email, digest, requireThat, forwardingDomain } from './domain.js';
@@ -18,6 +20,8 @@ export async function settings(h, user) {
     h.collection('usage').doc(month).get(),
   ]);
   return {
+    aiProviders: hostedProviders(),
+    aiModels: Object.fromEntries(hostedProviders().map(p => [p, process.env[p.toUpperCase() + '_MODEL'] || aiModels[p]])),
     forwardingAvailable: Boolean(forwardingDomain()),
     address: a.get('address') || '',
     alias: a.data() || null,

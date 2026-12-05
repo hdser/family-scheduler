@@ -1,4 +1,5 @@
-import { field, personOptions, privacyLink, selectField, submit, textarea } from './ui.js';
+import { readWithAi, readerButton, readerFor } from './import-reader.js';
+import { field, submit, textarea } from './ui.js';
 import { correctionTargets } from '../shared/event-notice.js';
 import { hasRepeatPattern } from '../shared/event-description.js';
 
@@ -18,9 +19,7 @@ function validateImages(files) {
 export function canFillImport(state, modal, text) {
   if (!text || importImages(modal).length || modal.value || ['work', 'school'].includes(modal.draft?.kind))
     return false;
-  if (state.spark) return true;
-  // Shared notices in a connected household go through matching, deduplication and review.
-  if (state.mode === 'firebase' && modal.shareId) return false;
+  if (state.spark || state.mode === 'firebase') return true;
   if (correctionTargets(text, state.events).length) return false;
   // Leave notices with several entries, roster rows or changes in the full import flow.
   if (/[\n;]|\b(?:cancel(?:led|ed|lation)?|reschedul\w*|postpon\w*|mov(?:ed|ing)|roster|timetable|instead|also|and then)\b/i.test(text))
@@ -35,7 +34,8 @@ export function canFillImport(state, modal, text) {
 
 function importSubmitLabel(state, modal, text) {
   const files = importImages(modal);
-  if ((state.mode === 'demo' && files.length) || (state.spark && (files.length || !text))) return 'Enter details';
+  if (readerFor(state).mode !== 'rules') return state.online === false ? 'Save draft on this device' : 'Read and review';
+  if ((state.mode === 'firebase' && files.length) || (state.mode === 'demo' && files.length) || (state.spark && (files.length || !text))) return 'Enter details';
   if (canFillImport(state, modal, text)) return 'Fill in details';
   return state.online === false ? 'Save draft on this device' : 'Read and review';
 }
@@ -48,20 +48,16 @@ export function updateImportSubmit(form, modal, state) {
 }
 
 export function imageImportView(s, u, m) {
-  const person = m.draft?.personId || (u.person === 'all' ? 'both' : u.person);
   const text = m.text ?? m.draft?.text ?? '';
   return [
     text && !importImages(m).length ? 'Import a message' : 'Import an image',
     '<form data-form="import">' +
       field('Photos or screenshots', 'files', { type: 'file', attrs: 'multiple accept="' + formats.join(',') + '"' }) +
-      '<p class="hint">' + (s.spark ? 'Read the image alongside the form, then save the details to your family calendar. The photo stays on this device during entry.' : s.mode === 'demo'
-        ? 'Save a photo on the selected calendar date. You can edit its name, date and time.'
-        : 'You can review the entries before adding them to the calendar.') + '</p>' +
+      readerButton(s) + '<p class="hint">' + (readerFor(s).mode !== 'rules' ? 'Read the selected images and review the schedule items before saving.' :
+        s.deviceOnly && !s.personalAi ? 'Enter the details alongside your image.' : 'Enter the details alongside your image, or choose an AI reader to fill them in.' ) + '</p>' +
       '<div class="source-images" data-source-images></div>' +
       '<details class="review-edits"' + (text ? ' open' : '') + '><summary>Paste a message</summary>' +
       textarea('Message', 'text', text, s.mode === 'demo' ? 'Try “Autumn Cup meet 08:15”.' : '') + '</details>' +
-      (s.mode === 'firebase' && !s.spark ? selectField('Person', 'personId', personOptions(s, person)) +
-        '<p class="hint">The import service sends your submission and relevant household context to Anthropic to extract schedule details. ' + privacyLink + '</p>' : '') +
       '<div class="form-footer">' + submit(importSubmitLabel(s, m, text.trim())) + '</div></form>',
   ];
 }
@@ -142,7 +138,8 @@ export async function submitImageImport({ store, s, u, m, open, notify }, form) 
   const text = form.elements.text.value.trim();
   if (!text && !files.length) throw Error('Choose an image or paste a message.');
   validateImages(files);
-  if ((s.mode === 'demo' || s.spark) && files.length) {
+  const ai = readerFor(s).mode !== 'rules';
+  if (!ai && files.length) {
     openImageEntry(m, u, form, open);
     return;
   }
@@ -155,6 +152,11 @@ export async function submitImageImport({ store, s, u, m, open, notify }, form) 
     open({ name: 'saved-draft', id });
     return;
   }
+  if (ai) {
+    const images = await Promise.all(files.map(fileData));
+    return readWithAi({s,store,m,open}, {text,images,kind,personId,hint:{kind,personId}});
+  }
+  if (s.mode === 'firebase') throw Error('Choose an AI reader or enter the schedule details.');
   const result = await store.action('submitImport', { text, images: await Promise.all(files.map(fileData)), kind, personId });
   if (m.shareId) await store.removeDraft(m.shareId);
   open({ name: 'review', id: result.id || result.inboxId });

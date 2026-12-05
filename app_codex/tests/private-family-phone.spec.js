@@ -174,7 +174,7 @@ test('a trusted phone reopens a queued private edit offline and delivers it to t
   } finally { await viewer.close(); }
 });
 
-test('a family Gmail connection yields one shareable address and reviews only the mail sent there', async ({ page }) => {
+test('a forward from an unlisted sender can be reviewed and saved to the family calendar', async ({ page }) => {
   const inbox = 'fictional.parent@gmail.com', subject = 'School concert', expectedScope = 'https://www.googleapis.com/auth/gmail.readonly';
   let chooserLoads = 0, address = '', loadedBodies = 0;
   await page.addInitScript(() => {
@@ -317,18 +317,28 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
     if(path.endsWith('/messages')) {
       searches++;
       if(serverError) return route.fulfill({status:503,body:''});
-      return route.fulfill({json:{messages:[{id:'one'},{id:'private'}]}});
+      return route.fulfill({json:{messages:['one','member','guest','unclear','private'].map(id => ({id}))}});
     }
     const id=path.split('/').pop();
     if(url.searchParams.get('format')==='full') full.push(id);
-    return route.fulfill({json:{id,internalDate:String(delivered),labelIds:['SENT'],payload:{mimeType:'text/plain',
-      headers:[{name:'To',value:id==='one'?address:inbox},{name:'From',value:inbox},{name:'Subject',value:'Fwd: ' + subject}],
-      body:{data:Buffer.from(forwardedBody).toString('base64url')}}}});
+    const self = id === 'one' || id === 'private';
+    const name = self ? subject : 'School concert';
+    const message = self ? forwardedBody : id === 'unclear' ? 'School concert on 14 or 15 December 2026 at 15:00.' :
+      'School concert for Mira on 15 December 2026 from 15:00 to 16:00 at Maple Hall.';
+    const sender = self ? inbox : id === 'guest' ? 'visitor@example.org' : 'robin@example.org';
+    return route.fulfill({json:{id,internalDate:String(delivered),labelIds:[self ? 'SENT' : 'INBOX'],payload:{mimeType:'text/plain',
+      headers:[{name:'To',value:id==='private'?inbox:address},{name:'From',value:sender},{name:'Subject',value:'Fwd: ' + name},
+        {name:'Authentication-Results',value:'mx.google.com; dmarc=pass (p=NONE) header.from=example.org'}],
+      body:{data:Buffer.from(message).toString('base64url')}}}});
   });
   const base = Date.now();
   await page.clock.install({time:new Date(base)});
   await newFamily(page,'Practice family',false,'Mira');
   const sheet = dialog(page);
+  await openSettings(page); await sheet.getByRole('button',{name:/^Family members/}).click();
+  await sheet.getByRole('button',{name:/^Robin Fixture/}).click();
+  await sheet.getByLabel('Forwarding email (optional)').fill('Robin@Example.org');
+  await button(sheet,'Save changes').click();
   await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   const guideLink = sheet.getByRole('link',{name:'Try your first family email'});
   const [guide] = await Promise.all([page.waitForEvent('popup'), guideLink.click()]);
@@ -355,7 +365,7 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await expect(button(sheet,'Check now')).toBeEnabled();
   expect(searches).toBe(baseline);
   await visibility(false);
-  await expect.poll(()=>full).toEqual(['one']);
+  await expect.poll(()=>full).toEqual(['one','member','unclear']);
   await expect(sheet.getByText(/^Last checked/)).toBeVisible();
   expect(cloud).toEqual([]);
   const raw = await storedRecords(page);
@@ -386,5 +396,11 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await expect(sheet.getByRole('heading',{name:'Swimming practice'})).toBeVisible();
   await expect(sheet).toContainText('10:00');
   await expect(sheet).toContainText('11:00');
+  await button(sheet,'Close').click();
+  await page.getByLabel('Go to date').fill('2026-12-15');
+  const concert = page.locator('.planner-agenda').getByRole('button',{name:/School concert.*Mira.*Maple Hall/});
+  await expect(concert).toHaveCount(1);
+  await page.getByLabel('Go to date').fill('2026-12-14');
+  await expect(page.locator('.planner-agenda').getByRole('button',{name:/School concert/})).toHaveCount(0);
   expect(searches).toBe(stopped); expect(cloud).toEqual([]);
 });

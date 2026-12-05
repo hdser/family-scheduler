@@ -17,6 +17,7 @@
     "fixtures:file": "node tools/fixture-file.mjs",
     "android": "cd android && ./gradlew :app:assembleDebug",
     "android:demo": "cd android && ./gradlew :demo:standaloneApk",
+    "android:local-ai": "cd android && ./gradlew :localOnly:standaloneApk -PpersonalAi=true",
     "android:local-only": "cd android && ./gradlew :localOnly:standaloneApk",
     "build:release": "node tools/build.mjs --release",
     "test:relay": "node --test email-worker/relay.test.js",

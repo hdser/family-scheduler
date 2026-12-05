@@ -24,7 +24,7 @@
       <h2>Email and screenshot imports</h2>
       <p>
         You choose which email to forward and which text or images to share. Cloudflare routes forwarded
-        mail. The backend sends the submitted content and relevant household context to Anthropic for
+        mail. The backend sends the submitted content and relevant household context to the configured OpenAI or Anthropic provider for
         extraction. The app temporarily stores the input for processing and retry; it deletes that input
         after processing. Extracted proposals, decisions, import status and scheduling changes stay with the
         household. Forwarding confirmation details are private to the adult completing setup.
@@ -44,6 +44,6 @@
       </p>
       <p id="privacy-contact">__PRIVACY_CONTACT__</p>
       <p><a href="/">Open KinDay</a></p>
-    </main>
+    <h2>Personal AI keys</h2><p>Choosing a personal key sends your selected input and limited profile context directly to the chosen provider. The key stays in the open session. On-device rules process text locally.</p></main>
   </body>
 </html>

@@ -34,7 +34,7 @@ function requestToken(clientId, mailbox) {
 }
 
 // The token and message IDs live only within the active signed-in household session.
-export function gmailSession(clientId) {
+export function gmailSession(clientId, isMember) {
   let token, address = '', mailbox = '', generation = 0;
   const hidden = new Set(), reviewed = new Set();
   function clear() {
@@ -94,7 +94,7 @@ export function gmailSession(clientId) {
         ensure(current);
         signal.throwIfAborted();
         await onMessage(message);
-      },signal),current);
+      },signal,isMember),current);
       ensure(current);
       return next;
     },

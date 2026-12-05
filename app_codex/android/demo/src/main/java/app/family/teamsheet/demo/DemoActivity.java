@@ -33,7 +33,8 @@ public final class DemoActivity extends Activity {
     @Override @SuppressLint("SetJavaScriptEnabled")
     protected void onCreate(Bundle state) {
         super.onCreate(state);
-        final BundledSite site = new BundledSite(getApplicationContext().getAssets());
+        final BundledSite site = new BundledSite(getApplicationContext().getAssets(),
+            "app.family.teamsheet.localai".equals(getPackageName()));
         exports = new DocumentExports(this, state);
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             WebView.setWebContentsDebuggingEnabled(true);

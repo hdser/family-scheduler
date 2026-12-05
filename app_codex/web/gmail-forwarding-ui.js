@@ -26,7 +26,7 @@ export function deviceChecks(s) {
   const status = !check.enabled ? 'Off' : s.online === false ? 'Waiting for internet' : check.reconnect ? 'Reconnect Gmail to resume'
     : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() : 'On · Waiting for new forwards');
   return section('Check Gmail while KinDay is open', '<p role="status">' + H(status) + '</p>' +
-    '<p>Checks every five minutes and when you come back. Clear events and deadlines you forward yourself go straight into this calendar. Other notices stay available for review.</p>' +
+    '<p>Checks every five minutes and when you come back. Clear events and deadlines from family senders go straight onto the calendar. Unclear notices stay available for review.</p>' +
     '<div class="actions">' + btn(check.enabled ? (check.reconnect ? 'Reconnect Gmail' : 'Check now') : 'Turn on checks',
       'gmail-check-enable',{cls:'button primary',disabled:!s.online || check.running}) +
     (check.enabled ? btn('Turn off checks','gmail-check-disable') : '') + '</div>');
@@ -44,7 +44,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
       '<ol class="forwarding-steps"><li><b>Connect an inbox.</b> Google asks for read-only access to the messages and settings of the entire Gmail account you choose.</li>' +
       '<li><b>Copy your family address.</b> The address includes the Gmail username you choose and a family tag. Everyone can forward a whole message to it from their own email app.</li>' +
       '<li><b>Turn on checks.</b> From the connected inbox, forward a notice with a clear date and time to the family address. Tap <b>Check now</b> to see it on your calendar. Use <b>Review forwarded mail</b> for older messages and notices that need a decision.</li></ol>' +
-      connect + firstEmailGuide + (s.online === false ? '<p class="hint">Connect to the internet to choose an inbox.</p>' : '') + localNotice +
+      '<div class="actions">' + connect + firstEmailGuide + '</div>' + (s.online === false ? '<p class="hint">Connect to the internet to choose an inbox.</p>' : '') + localNotice +
       '<details><summary>Why does Google show a warning?</summary><p>Google labels apps that have yet to complete verification for this mailbox permission. KinDay searches for mail addressed to your family and reads the selected message on this device. The permission itself covers the whole mailbox.</p>' +
       external('Google’s explanation of Gmail permissions', 'https://developers.google.com/workspace/gmail/api/auth/scopes') + '</details>' +
       rowButton('Add from email', 'Paste a message or open an .eml file on this device without connecting Gmail.', 'describe', '', 'mail', 'email')];
@@ -57,7 +57,11 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
     (owner && s.gmailAvailable && connectedAddress(s) === address ? '<div data-device-checks>' + deviceChecks(s) + '</div>' + firstEmailGuide : '') +
     (owner && s.privateFamily && !s.localFamily && connectedAddress(s) === address &&
       (s.gmailSyncAvailable || modal.lastGoogleRun || modal.pairPending) ? googleSyncSetup(modal, s.gmailSyncAvailable, s.online) : '') +
-    (owner && s.gmailAvailable && connectedAddress(s) === address ? '<details><summary>When someone else forwards a notice</summary><p>Open <b>Review forwarded mail</b> to choose what goes on the calendar. To automatically accept future notices from someone you trust, create a filter in the receiving Gmail account on a computer. Set <b>From</b> to their email and <b>To</b> to your full family address. Choose <b>Apply the label</b> and create or select <b>KinDay/Auto</b>. New matching notices with clear dates can then appear on the next check.</p></details>' : '') +
+    (owner && s.gmailAvailable && connectedAddress(s) === address ? section('Family senders',
+      (s.privateFamily ? '<p>In Family members, add each person’s forwarding email to their profile once. Their next clear notice to the family address is added automatically when Gmail confirms the sender. Clear the field to stop their automatic imports.</p>' :
+        '<p>Members with editing access can forward from their household account email. Their next clear notice to the family address is added automatically when Gmail confirms the sender.</p>') +
+        btn('Family members','people')) : '') +
+    '<details><summary>How KinDay reads an email</summary><p>On-device rules read English and Swedish text by default. Choose Import reader in Settings to use OpenAI or Anthropic for manual review. You can also allow AI for approved automatic checks during this session. Unclear notices stay in Review forwarded mail.</p></details>' +
     '<details><summary>Forward future messages automatically</summary><ol class="forwarding-steps"><li>On a computer, open the Gmail account that receives the original notices. Go to <b>Settings → See all settings → Forwarding and POP/IMAP</b> (or <b>Forwarding</b>). Choose <b>Add a forwarding address</b> and paste the full family address above.</li>' +
       '<li>Open the confirmation email in the receiving family inbox and confirm the address.</li>' +
       '<li>Back in the sending account, refresh Gmail. Open search options, enter the coach’s exact address under <b>From</b>, then select <b>Create filter → Forward it to</b>. Choose the verified family address and save the filter. Leave forwarding for all mail turned off.</li>' +

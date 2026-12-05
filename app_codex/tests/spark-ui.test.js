@@ -233,7 +233,7 @@ test('shared text fills a local review form with the selected person, date and t
   const m = { name: 'import', shareId: 'shared-text', draft: {} };
   const text = 'Tomorrow there is a party for Alva from 5pm to 8pm in Mapleford';
   assert.ok(canFillImport(state, m, text));
-  assert.equal(canFillImport({ ...state, spark: false }, m, text), false);
+  assert.ok(canFillImport({ ...state, spark: false }, m, text), 'The rules reader also works in a full-service household');
   // Node's native FormData does not accept a browser form.
   const browserFormData = globalThis.FormData;
   globalThis.FormData = class extends Map {

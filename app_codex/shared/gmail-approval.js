@@ -18,11 +18,34 @@ export function isFamilyForward(mail, address) {
   return !labels.some(l => ['SPAM','TRASH','DRAFT'].includes(l)) && (mail.payload?.headers || []).some(
     h => /^(?:to|cc|delivered-to)$/i.test(h.name) && singleAddress(h.value) === address);
 }
-export function approvedForward(mail, address, trustedLabel) {
+
+// Use the outer From address and the receiving Gmail server’s first authentication
+// result. Quoted forwarding history and display names do not identify a member.
+function memberForward(headers, isMember) {
+  const from = headers.filter(h => /^from$/i.test(h.name));
+  if (from.length !== 1) return false;
+  const sender = singleAddress(from[0].value);
+  if (!sender || !isMember(sender)) return false;
+  const results = headers.find(h => /^authentication-results$/i.test(h.name))?.value || '';
+  const [server, ...methods] = results.toLowerCase().split(';');
+  if (server.trim() !== 'mx.google.com') return false;
+  const domain = sender.split('@')[1];
+  const checked = methods.map(method => method.replace(/\([^()]*\)/g, ' ').trim());
+  const dmarc = checked.find(method => /^dmarc=/.test(method));
+  if (dmarc && !/^dmarc=none\b/.test(dmarc))
+    return /^dmarc=pass\s/.test(dmarc) && /\bheader\.from=([^\s;]+)/.exec(dmarc)?.[1] === domain;
+  return checked.some(result =>
+    (/^dkim=pass\s/.test(result) && (/\bheader\.d=([^\s;]+)/.exec(result)?.[1] === domain ||
+      /\bheader\.i=[^\s;@]*@([^\s;]+)/.exec(result)?.[1] === domain)) ||
+    (/^spf=pass\s/.test(result) && /\bsmtp\.mailfrom=([^\s;]+)/.exec(result)?.[1] === sender));
+}
+
+export function approvedForward(mail, address, trustedLabel, isMember = () => false) {
   const labels = mail.labelIds || [];
+  const headers = mail.payload?.headers || [];
   return isFamilyForward(mail,address) && (
     (trustedLabel && labels.includes(trustedLabel)) ||
-    (labels.includes('SENT') && (mail.payload?.headers || []).some(
-      h => /^from$/i.test(h.name) && isMailboxOwner(h.value,address)))
+    (labels.includes('SENT') && headers.some(h => /^from$/i.test(h.name) && isMailboxOwner(h.value,address))) ||
+    memberForward(headers, isMember)
   );
 }
