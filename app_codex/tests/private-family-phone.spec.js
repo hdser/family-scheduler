@@ -225,7 +225,7 @@ test('a family Gmail connection yields one shareable address and reviews only th
   const field = sheet.getByRole('textbox', { name: 'Household forwarding address' });
   await expect(field).toBeVisible();
   address = await field.inputValue();
-  expect(address).toMatch(/^fictional\.parent\+teamsheet-[a-f0-9]{24}@gmail\.com$/);
+  expect(address).toMatch(/^fictional\.parent\+kinday-[a-f0-9]{12}@gmail\.com$/);
   expect(await page.evaluate(() => window.fixtureScope)).toBe(expectedScope);
   await button(sheet, 'Share address').click();
   expect(await page.evaluate(() => window.fixtureShared)).toBe(address);
@@ -278,7 +278,7 @@ test('fresh setup from an empty browser to the first shared event on a second ph
     const other = await second.newPage(); await other.goto(link);
     await expect(other.locator('#content')).toContainText('Breakfast rehearsal');
     const secondPhoneMs = elapsed();
-    // Consent and Gmail are simulated. The household, script download and writer grant use the real app and emulators.
+    // Consent and Gmail are simulated. The household, phone setup and writer grant use the real app and emulators.
     await page.route('https://accounts.google.com/gsi/client', route => route.fulfill({contentType:'text/javascript',
       body:"window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken:()=>callback({access_token:'test',expires_in:3600})})}}};"}));
     await page.route('https://gmail.googleapis.com/gmail/v1/users/me/profile?**', route => route.fulfill({json:{emailAddress:'fixture.parent@gmail.com'}}));
@@ -286,14 +286,17 @@ test('fresh setup from an empty browser to the first shared event on a second ph
     await openSettings(page);
     await dialog(page).getByRole('button',{name:/^Email forwarding/}).click();
     await button(dialog(page),'Connect family Gmail').click();
-    await dialog(page).getByText('Check Gmail every 5 minutes',{exact:true}).click();
-    await button(dialog(page),'Copy manifest').click();
-    await expect.poll(()=>page.evaluate(()=>JSON.parse(window.fixtureCopy || '{}').runtimeVersion)).toBe('V8');
-    await button(dialog(page),'Copy family script').click();
-    await expect.poll(()=>page.evaluate(()=>window.fixtureCopy?.includes('function installKinDay()'))).toBe(true);
-    const scriptConfig = await page.evaluate(()=>JSON.parse(window.fixtureCopy.split('\n')[0].slice('const KINDAY = '.length,-1)));
-    expect(scriptConfig.address).toMatch(/^fixture\.parent\+teamsheet-/);
-    expect(scriptConfig).not.toHaveProperty('key');
-    console.info('Fresh setup timings (automated, elapsed ms)',JSON.stringify({createdMs,firstEventMs,secondPhoneMs,scriptReadyMs:elapsed()}));
+    await page.context().route('https://script.google.com/**',route=>route.fulfill({body:'Fictional Google approval'}));
+    const [approval] = await Promise.all([page.waitForEvent('popup'), button(dialog(page),'Turn on automatic sync').click()]);
+    await approval.waitForURL(/script\.google\.com/);
+    const url = new URL(approval.url());
+    expect(url.searchParams.get('family')).toMatch(/^[a-f0-9]{32}$/);
+    expect(url.hash).toMatch(/^#[A-Za-z0-9_-]{43}$/);
+    expect(url.href).not.toContain('gmail.com');
+    await approval.close();
+    await expect(dialog(page)).toContainText('Waiting for Google approval');
+    await button(dialog(page),'Cancel setup').click();
+    await expect(button(dialog(page),'Turn on automatic sync')).toBeVisible();
+    console.info('Fresh setup timings (automated, elapsed ms)',JSON.stringify({createdMs,firstEventMs,secondPhoneMs,approvalOpenedMs:elapsed()}));
   } finally { await second.close(); }
 });

@@ -27,7 +27,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
     return [title, '<p>Ask the household owner to share the family forwarding address. You can forward an email to it from any mail app.</p>'];
   const connect = btn('Connect family Gmail', 'gmail-connect', { cls: 'button primary', disabled: s.online === false });
   if (!address)
-    return [title, '<p>Use your existing Gmail inbox. KinDay adds a unique plus tag to your address. Everyone in the family can forward to that address.</p>' +
+    return [title, '<p>Use your existing Gmail inbox. KinDay gives your family an address like parent+kinday-…@gmail.com. Mail sent there lands in the same inbox.</p>' +
       '<ol class="forwarding-steps"><li><b>Connect an inbox.</b> Google asks for read-only access to the messages and settings of the entire Gmail account you choose.</li>' +
       '<li><b>Copy your family address.</b> The address includes the Gmail username you choose and a family tag. Everyone can forward a whole message to it from their own email app.</li>' +
       '<li><b>Review what arrived.</b> Open “Review forwarded mail,” pick a message and save the events or to-dos you want.</li></ol>' +
@@ -41,7 +41,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
     (owner && s.gmailAvailable ? (connectedAddress(s) === address
       ? rowButton('Review forwarded mail', 'Choose what to add to your calendar.', 'forwarded-mail', '', 'inbox')
       : '<p>To review mail on this device, connect the Gmail account for this address.</p>' + connect) : '') +
-    (owner && s.privateFamily && !s.localFamily && connectedAddress(s) === address ? googleSyncSetup(modal) : '') +
+    (owner && s.privateFamily && !s.localFamily && connectedAddress(s) === address ? googleSyncSetup(modal, s.gmailSyncAvailable, s.online) : '') +
     (owner && s.localFamily ? rowButton('Share across phones', 'Enable private sync to check Gmail while this device is closed.', 'private-share-local', '', 'users') : '') +
     '<details><summary>Forward future messages automatically</summary><ol class="forwarding-steps"><li>On a computer, open the Gmail account that receives the original notices. Go to <b>Settings → See all settings → Forwarding and POP/IMAP</b> (or <b>Forwarding</b>). Choose <b>Add a forwarding address</b> and paste the full family address above.</li>' +
       '<li>Open the confirmation email in the receiving family inbox and confirm the address.</li>' +

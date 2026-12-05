@@ -1920,6 +1920,14 @@ test('calendar gestures page days, weeks and months and keep vertical gestures a
     await cdp.send('Input.dispatchTouchEvent',{type:'touchMove', touchPoints:[{x:x+dx,y:y+dy}]});
     await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd', touchPoints:[]});
   }
+  const x = box.x + box.width/2, y = box.y + box.height/2;
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x-30,y}]});
+  await expect(nav.locator('.calendar-page.preview')).toBeAttached();
+  await expect(nav.locator('.calendar-track')).toHaveCSS('transform', /matrix.+-30/);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  await expect(nav.locator('.calendar-page.preview')).toHaveCount(0);
+  await expect(jump).toHaveValue('2026-10-17');
   await swipe(-85,2); await expect(jump).toHaveValue('2026-10-18');
   await swipe(85,-2); await expect(jump).toHaveValue('2026-10-17');
   await swipe(4,-55); await expect(jump).toHaveValue('2026-10-17');

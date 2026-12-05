@@ -1,4 +1,3 @@
-import { scriptFile } from './google-sync-setup.js';
 import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
 import { readEmailFile } from './email-file.js';
@@ -6,7 +5,7 @@ import { pruneDrafts } from './local.js';
 import { canUseFamilyGmail, familyMailAddress } from './gmail-forwarding-ui.js';
 import { bindCalendarNavigation } from './calendar-navigation.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
-import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
+import { shell, planner, onboarding, todayOf, monthMove, entries } from './screens.js';
 import { calendarCategories, normalizeCalendarPreferences, normalizeCalendarScopes } from './calendar.js';
 import { modalContent, submitFlow, editData, changeEntryType, itemFor, feedTeamOptions } from './flows.js';
 import { updateSeriesPreview } from './weekly-event.js';
@@ -174,9 +173,7 @@ function open(m, replace = false, writeRoute = true) {
     // consent popup while the browser still grants transient user activation.
     void store.prepareGmailConsent().catch(() => {});
     if (s.privateFamily && !s.localFamily && familyMailAddress(s)) {
-      void store.googleMailStatus().then(last => {
-        if (stack.at(-1) === m && last) { m.lastGoogleRun = last; drawSheet(true); }
-      }).catch(() => {});
+      refreshMailStatus();
     }
   }
   if (m.name === 'import' && s.mode === 'demo' && m.draft?.files?.length)
@@ -915,12 +912,25 @@ async function handle(t) {
     if (s.settings?.gmailForwarding?.status === 'connected') notify('Your household forwarding address is ready.');
     return;
   }
-  if (a === 'gmail-script-manifest' || a === 'gmail-script-code') {
-    const manifest = a === 'gmail-script-manifest', household = s.household?.id;
-    const content = await scriptFile(manifest ? 'manifest' : 'code', store.googleMailScriptConfig);
-    if (household !== s.household?.id || stack.at(-1)?.name !== 'forwarding') return;
-    try { await navigator.clipboard.writeText(content); notify(manifest ? 'Manifest copied.' : 'Private family script copied.'); }
-    catch { await saveFile(new Blob([content], {type:'text/plain'}), manifest ? 'appsscript.json' : 'Code.gs'); notify('File saved. Open it to copy the contents.'); }
+  if (a === 'gmail-sync-enable') {
+    const modal = stack.at(-1), household = s.household.id;
+    const googleTab = window.open('about:blank','_blank');
+    if (!googleTab) throw Error('Allow KinDay to open the Google approval screen and try again.');
+    googleTab.opener = null;
+    try {
+      const url = await store.beginGoogleMailSync();
+      if (stack.at(-1) !== modal || s.household?.id !== household) { googleTab.close(); return; }
+      modal.pairPending = true;
+      googleTab.location.replace(url);
+      drawSheet(true);
+    } catch (error) { googleTab.close(); throw error; }
+    return;
+  }
+  if (a === 'gmail-sync-disable') {
+    const modal = stack.at(-1);
+    await store.stopGoogleMailSync();
+    modal.lastGoogleRun = ''; modal.pairPending = false;
+    if (stack.at(-1) === modal) { drawSheet(true); notify('Automatic sync turned off.'); }
     return;
   }
   if (a === 'gmail-share') {
@@ -1171,11 +1181,28 @@ async function handle(t) {
   }
   open({ name: a, id, value });
 }
+async function refreshMailStatus() {
+  const modal = stack.at(-1), household = s.household?.id;
+  if (modal?.name !== 'forwarding' || !s.privateFamily || s.localFamily || s.role !== 'owner' || !familyMailAddress(s) || !s.online) return;
+  try {
+    const {last, expires} = await store.googleMailStatus();
+    if (stack.at(-1) !== modal || s.household?.id !== household) return;
+    const pending = expires > Date.now();
+    if (modal.lastGoogleRun !== last || modal.pairPending !== pending) {
+      modal.lastGoogleRun = last; modal.pairPending = pending; drawSheet(true);
+    }
+  } catch { /* Offline devices can still copy their saved family address. */ }
+}
+window.addEventListener('focus', refreshMailStatus);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshMailStatus(); });
+function adjacentDate(direction) {
+  return ui.period === 'month' ? monthMove(ui.date, direction) : addDays(ui.date, direction * (ui.period === 'week' ? 7 : 1));
+}
 bindCalendarNavigation(app, direction => {
   if (sheet.open || ui.view !== 'calendar') return;
-  ui.date = ui.period === 'month' ? monthMove(ui.date, direction) : addDays(ui.date, direction * (ui.period === 'week' ? 7 : 1));
+  ui.date = adjacentDate(direction);
   draw();
-});
+}, direction => planner(s, { ...ui, date: adjacentDate(direction) }, true));
 document.addEventListener('click', async (e) => {
   const target = e.target.closest('[data-action]');
   if (!target || target.disabled || busy) return;

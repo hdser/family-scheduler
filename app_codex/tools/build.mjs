@@ -32,7 +32,9 @@ function configuration() {
   const gmailClientId = process.env.GMAIL_WEB_CLIENT_ID || '';
   if (gmailClientId && !/^[a-z0-9-]+\.apps\.googleusercontent\.com$/.test(gmailClientId))
     throw Error('GMAIL_WEB_CLIENT_ID must be a public Google OAuth web client ID.');
-  return { firebase, emulators, spark, gmailClientId, vapidKey: process.env.WEB_PUSH_VAPID_KEY || '' };
+  const gmailSyncDeployment = process.env.KINDAY_GMAIL_DEPLOYMENT || '';
+  if (gmailSyncDeployment && !/^[a-zA-Z0-9_-]{20,150}$/.test(gmailSyncDeployment)) throw Error('Invalid Google sync web app deployment ID.');
+  return { firebase, emulators, spark, gmailClientId, gmailSyncDeployment, vapidKey: process.env.WEB_PUSH_VAPID_KEY || '' };
 }
 // A bundled local installation has no identity or network providers. Omit their
 // implementations (and dependent SDKs) even when esbuild sees a dynamic import.
@@ -98,12 +100,19 @@ export async function buildApp({ server = true, output, preview = false, emulato
     await cp(join(root, 'web', file), join(publicDir, file), { recursive: true });
   }
   if (config.spark) {
-    const dir = join(publicDir, 'google-sync');
+    const dir = join(buildRoot, 'google-sync');
     await mkdir(dir, {recursive:true});
     const license = await readFile(join(root,'node_modules/@noble/ciphers/LICENSE'),'utf8');
-    await build({...options, entryPoints:['google-sync/runner.js'], format:'iife', globalName:'KinDayRunner', target:'es2020', minify:false,
-      banner:{js:'/* ' + license + ' */'}, outfile:join(dir,'runner.txt')});
+    const approval = await readFile(join(root,'google-sync/approval.html'),'utf8');
+    const project = JSON.stringify({projectId:config.firebase.projectId,apiKey:config.firebase.apiKey});
+    await build({...options, entryPoints:['google-sync/runner.js'], format:'iife', globalName:'KinDayRunner', target:'es2020',
+      banner:{js:'/* ' + license + ' */'}, footer:{js:[
+        'function doGet(){return HtmlService.createHtmlOutput(' + JSON.stringify(approval) + ').setTitle("KinDay Gmail sync").addMetaTag("viewport","width=device-width, initial-scale=1");}',
+        'function enableFamilyMail(family,key){return KinDayRunner.enableFamily(' + project + ',family,key);}',
+        'function checkFamilyMail(){KinDayRunner.checkFamilies();}'
+      ].join('\n')}, outfile:join(dir,'Code.gs')});
     await cp(join(root,'google-sync/appsscript.json'),join(dir,'appsscript.json'));
+    await rm(join(publicDir,'google-sync'), {recursive:true,force:true});
   }
   const contact = config.localOnly ? '' : process.env.PRIVACY_CONTACT || '';
   if (contact && !/^[^<>\s@]+@[a-z\d.-]+\.[a-z]+$/i.test(contact))

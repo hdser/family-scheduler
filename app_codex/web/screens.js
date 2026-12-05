@@ -426,7 +426,7 @@ function selectDay(d, u, t, rows) {
     '"></i></button>'
   );
 }
-function planner(s, u) {
+export function planner(s, u, preview = false) {
   const { weekStartsOn, showPossible, showCancelled, schoolSchedule } = normalizeCalendarPreferences(u.calendarPreferences);
   const t = todayOf(s),
     d = u.date || t,
@@ -529,17 +529,11 @@ function planner(s, u) {
   const settings = '<button type="button" class="icon-button calendar-settings' + (summary ? ' is-filtered' : '') +
     '" data-action="calendar-settings" aria-label="Calendar settings" title="Calendar settings" aria-haspopup="dialog"' +
     (summary ? ' aria-describedby="page-description"' : '') + '>' + icon('sliders') + '</button>';
-  return (
-    header('Calendar', description, canEdit(s) ? 'add' : '', settings) +
-    filters(s, u) +
-    controls(u) +
-    '<div class="visual-planner" data-calendar-pages tabindex="0" role="region" aria-label="Calendar, use left and right arrow keys to change ' + H(u.period) + '">' +
-    picker +
-    board +
-    '<div class="planner-agenda">' +
-    drawDay(d, rows(d)) +
-    '</div></div>'
-  );
+  const page = picker + board + '<div class="planner-agenda">' + drawDay(d, rows(d)) + '</div>';
+  if (preview) return page;
+  return header('Calendar', description, canEdit(s) ? 'add' : '', settings) + filters(s, u) + controls(u) +
+    '<div class="visual-planner" data-calendar-pages tabindex="0" role="region" aria-label="Calendar, use left and right arrow keys to change ' +
+    H(u.period) + '"><div class="calendar-track"><div class="calendar-page">' + page + '</div></div></div>';
 }
 function tasksView(s, u) {
   const all = tasksSorted(s, u),

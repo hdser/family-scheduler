@@ -35,7 +35,7 @@ test('the receiving address uses a unique opaque tag and a verified personal Gma
     return { emailAddress: 'Demo.Parent@Gmail.com' };
   });
   assert.equal(await gmailMailboxProfile('simulated-token'), mailbox);
-  assert.equal(alias, 'demo.parent+teamsheet-' + tag + '@gmail.com');
+  assert.equal(alias, 'demo.parent+kinday-' + tag.slice(0,12) + '@gmail.com');
   assert.notEqual(newGmailAddress(mailbox), newGmailAddress(mailbox));
   assert.throws(() => newGmailAddress('teacher@school.example'), /personal Gmail/);
   assert.throws(() => newGmailAddress(mailbox, 'invalid'), /Reconnect/);
