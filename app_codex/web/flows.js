@@ -616,6 +616,10 @@ function editor(s, u, collection, id, entry = null) {
         ),
       ) +
       field('Profile colour', 'color', { type: 'color', value: r.color || r.colour || '#1f4fd8' });
+    if (s.privateFamily && s.gmailAvailable && isOwner(s))
+      b += field('Forwarding email (optional)', 'forwardingEmail', {type:'email', value:r.forwardingEmail,
+        attrs:'autocomplete="off" maxlength="254" aria-describedby="forwarding-email-help"'}) +
+        '<p class="hint" id="forwarding-email-help">Clear notices sent from this address to your family inbox can go straight onto the calendar.</p>';
   } else if (collection === 'breaks') {
     const children = schoolChildren(s);
     b = (reviewingHoliday && entry.needsReview.length
@@ -821,7 +825,8 @@ export function editData(s, form, validating = true) {
       url: v('url'),
       priority: v('priority'),
     };
-  if (coll === 'people') return { name: v('name'), kind: v('kind'), color: v('color') };
+  if (coll === 'people') return { name: v('name'), kind: v('kind'), color: v('color'),
+    ...(f.has('forwardingEmail') ? {forwardingEmail:v('forwardingEmail').toLowerCase() || null} : {}) };
   if (coll === 'breaks') {
     if (validating && (!validDate(v('from')) || !validDate(v('to')) || v('to') < v('from')))
       throw Error('Choose a first and last day. The last day must be on or after the first.');

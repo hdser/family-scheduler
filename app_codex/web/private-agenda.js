@@ -1,4 +1,4 @@
-import { applyRecordEdit, collections, complete, id, label, Problem, scheduleFields } from '../shared/records.js';
+import { applyRecordEdit, collections, complete, id, label, mergePatch, Problem, scheduleFields } from '../shared/records.js';
 import { applyScheduleRecords, importCounts, scheduleChunkSize, validateScheduleRecords } from '../shared/schedule-persistence.js';
 import { possibleEvent } from '../shared/schedule.js';
 
@@ -20,13 +20,14 @@ export function readPrivateLink(input) {
   } catch { throw Error('Paste the complete private family link or recovery code.'); }
 }
 
-export function privateData(rows, householdId) {
+export function privateData(rows, householdId, includeMemberEmails = false) {
   const data = Object.fromEntries(collections.map(name => [name, []]));
   for (const row of rows) {
     if (row.collection === 'household' && row.id === 'settings') {
       data.household = { id: householdId, name: row.data.name, timezone: row.data.timezone };
     } else if (collections.includes(row.collection)) {
-      const { mutations, ...record } = row.data;
+      const { mutations, forwardingEmail, ...record } = row.data;
+      if (includeMemberEmails && row.collection === 'people' && forwardingEmail) record.forwardingEmail = forwardingEmail;
       data[row.collection].push({ ...record, id: row.id });
     }
   }
@@ -54,7 +55,18 @@ export async function privateRecord(session, collection, recordId, request, meth
     }
     if (request.create === Boolean(current)) throw new Problem(409,
       current ? 'This item already exists.' : 'Another family member removed this item.');
-    const merged = complete(collection, applyRecordEdit(collection, current || {}, request.fields, request.base));
+    let profile = current || {}, fields = request.fields;
+    if (collection === 'people' && Object.hasOwn(fields, 'forwardingEmail')) {
+      if (session.role !== 'owner') throw new Problem(403, 'Only the owner can change a family forwarding email.');
+      const {forwardingEmail, ...rest} = fields;
+      const email = String(forwardingEmail || '').trim().toLowerCase();
+      if (email && (email.length > 254 || !/^[^\s<>,;@"()]+@(?:[a-z0-9-]+\.)+[a-z0-9-]+$/u.test(email)))
+        throw new Problem(400, 'Enter one email address for this family member.');
+      profile = mergePatch(profile, {forwardingEmail:email || null}, request.base);
+      if (!email) delete profile.forwardingEmail;
+      fields = rest;
+    }
+    const merged = complete(collection, applyRecordEdit(collection, profile, fields, request.base));
     return { ...merged, source: current?.source || 'manual', revision: revision + 1,
       ...(collection === 'events' && possibleEvent(current || {}) ? { wasPossible: true } : {}),
       updatedAt: new Date().toISOString(),
@@ -63,8 +75,11 @@ export async function privateRecord(session, collection, recordId, request, meth
   return { id: recordId };
 }
 
-export async function importPrivateSchedule(session, input) {
+export async function importPrivateSchedule(session, input, privateProfiles = []) {
   const rows = validateScheduleRecords(input), total = importCounts();
+  // Only a verified copy of an existing private family supplies these contacts.
+  // Portable schedule files can neither grant mail access nor overwrite it.
+  const contacts = new Map(privateProfiles.filter(p => p.forwardingEmail).map(p => [p.id, p.forwardingEmail]));
   for (let start = 0; start < rows.length; start += scheduleChunkSize) {
     const counts = [];
     await session.writeBatch(rows.slice(start, start + scheduleChunkSize).map((row, i) => ({
@@ -72,6 +87,7 @@ export async function importPrivateSchedule(session, input) {
         let next = current;
         counts[i] = applyScheduleRecords([row], () => current, (_row, _index, value, patch) => {
           next = patch ? { ...current, ...value } : value;
+          if (!current && row.collection === 'people' && contacts.has(row.id)) next.forwardingEmail = contacts.get(row.id);
         });
         return next;
       },
@@ -101,6 +117,8 @@ function canonical(value) {
 }
 export function migrationMatches(before, after) {
   const comparable = data => scheduleForMigration(data).sort((a,b) => a.collection.localeCompare(b.collection) || a.id.localeCompare(b.id));
+  const contacts = data => canonical(Object.fromEntries((data.people || []).filter(p => p.forwardingEmail).map(p => [p.id,p.forwardingEmail])));
   return before.household.name === after.household.name && before.household.timezone === after.household.timezone &&
+    JSON.stringify(contacts(before)) === JSON.stringify(contacts(after)) &&
     JSON.stringify(canonical(comparable(before))) === JSON.stringify(canonical(comparable(after)));
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from '../web/gmail-mailbox.js';
+import { approvedForward } from '../shared/gmail-approval.js';
 
 const mailbox = 'demo.parent@gmail.com';
 const tag = '0123456789abcdef01234567';
@@ -10,6 +11,29 @@ const body = text => ({ data: Buffer.from(text).toString('base64url') });
 const envelope = (id, name = 'To', value = alias, labels = ['INBOX']) => ({
   id, internalDate: String(Date.parse(sent)), labelIds: labels,
   payload: { headers: [{ name, value }, { name: 'Subject', value: 'Game day' }], mimeType: 'text/plain', body: body('Game on Friday') },
+});
+
+test('family senders need an exact address and a matching Gmail authentication result on the outer message', () => {
+  const member = 'robin@example.org';
+  const roster = new Set([member]);
+  function accepted(from, authentication, recipient = alias) {
+    const mail = envelope('member','To',recipient);
+    mail.payload.headers.push({name:'From', value:from}, ...authentication.map(value => ({name:'Authentication-Results',value})));
+    return approvedForward(mail,alias,'',address => roster.has(address));
+  }
+  const pass = 'mx.google.com; dmarc=pass (p=REJECT) header.from=example.org';
+  assert.ok(accepted('Robin <Robin@Example.org>',[pass]));
+  assert.ok(accepted(member,['mx.google.com; dkim=pass header.i=@example.org']));
+  assert.ok(accepted(member,['mx.google.com; spf=pass smtp.mailfrom=robin@example.org']));
+  for (const [from, auth, recipient] of [
+    ['Other <other@example.org>',[pass]], [member,[]],
+    [member,['mx.google.com; dmarc=fail header.from=example.org', pass]],
+    [member,['mx.google.com; dkim=pass header.d=wrong.example']],
+    [member,['mx.google.com; dmarc=pass header.from=example.org.example']],
+    [member,[pass],mailbox],
+  ]) assert.equal(accepted(from,auth,recipient),false);
+  roster.clear();
+  assert.equal(accepted(member,[pass]),false);
 });
 function mockApi(t, respond) {
   const calls = [];

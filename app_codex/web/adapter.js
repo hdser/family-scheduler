@@ -25,8 +25,13 @@ const collections = [
   'members',
 ];
 const empty = () => Object.fromEntries(collections.map((k) => [k, []]));
-const gmail = gmailSession(runtime.gmailClientId);
+const gmail = gmailSession(runtime.gmailClientId, address => {
+  if (state.privateFamily)
+    return remote.people.some(person => person.forwardingEmail === address);
+  return remote.members.some(member => ['owner', 'adult'].includes(member.role) && member.email?.toLowerCase() === address);
+});
 let privateSession = null, privateUid = '', stopAuth, privateSnapshot = 0, privateOnline = false, rememberedAccess;
+let accountMembersLoaded = false;
 const state = {
   privateFamily: false, localFamily: false, deviceFamilyAvailable: false, deviceOnly: Boolean(runtime.localOnly),
   gmailSyncAvailable: Boolean(runtime.spark && runtime.gmailSyncDeployment),
@@ -86,7 +91,7 @@ const mailChecks = state.gmailAvailable ? foregroundMail({
 function mailCheckScope() {
   const address = gmail.settings?.address;
   if (!scope || !address || !state.gmailAvailable || state.mode !== 'firebase' || state.role !== 'owner' ||
-      state.deletingAccount || state.accountClosing || (state.privateFamily && !privateSession)) return '';
+      state.deletingAccount || state.accountClosing || (state.privateFamily ? !privateSession : !accountMembersLoaded)) return '';
   // The tag binds this opt-in to a mailbox without storing the email address a second time.
   return 'gmail-check:' + scope + ':' + address.split('+')[1].split('@')[0];
 }
@@ -150,6 +155,7 @@ function unsubscribe() {
   stops = [];
 }
 function clearView() {
+  accountMembersLoaded = false;
   gmail.clear();
   privateSession = null;
   privateSnapshot++;
@@ -346,6 +352,7 @@ async function attach(hid) {
         (rows) => {
           if (epoch === active) {
             remote[key] = rows;
+            if (key === 'members') accountMembersLoaded = true;
             crestInputs.delete(key);
             state.teamSymbolsReady = !crestInputs.size;
             retain();
@@ -640,7 +647,7 @@ async function action(name, p = {}) {
     if (name === 'export') {
       if (state.role !== 'owner') throw Error('Only the household owner can export its data.');
       return privateSession ? privateData(await privateSession.getRows(), state.household.id) :
-        structuredClone({ ...remote, household: state.household });
+        structuredClone({ ...remote, people:remote.people.map(({forwardingEmail, ...profile}) => profile), household: state.household });
     }
     if (name !== 'removeRecord') throw Error('This action is unavailable for private families.');
   }
@@ -776,7 +783,7 @@ async function privateClient(householdId) {
   return privateCloud(runtime.firebase, { householdId, ...(runtime.emulators ? { emulatorHost: location.hostname } : {}) });
 }
 function setPrivateRows(rows) {
-  const data = privateData(rows, privateSession.access.householdId);
+  const data = privateData(rows, privateSession.access.householdId, state.role === 'owner');
   remote = { ...empty(), ...data };
   state.household = data.household;
   const familyAddress = rows.find(row => row.collection === 'household' && row.id === 'settings')?.data.gmailAddress;
@@ -869,7 +876,7 @@ async function copyPrivateFamily(localOnly, fromLocal) {
   if (state.role !== 'owner' || !state.household || (fromLocal ? !state.localFamily : state.privateFamily))
     throw Error('Open the original household as its owner first.');
   const generation = epoch, old = privateSession, household = state.household.id;
-  const original = () => fromLocal ? old.getRows().then(rows => privateData(rows, household)) : cloud.exportAgenda(household);
+  const original = () => fromLocal ? old.getRows().then(rows => privateData(rows, household, true)) : cloud.exportAgenda(household);
   const sourceVersion = fromLocal ? await old.version() : null;
   const before = await original();
   const sourceSymbols = { mode: state.mode, privateFamily: state.privateFamily, localFamily: state.localFamily,
@@ -887,9 +894,9 @@ async function copyPrivateFamily(localOnly, fromLocal) {
   try {
     if (!localOnly) {
       await target.write('household', 'settings', () => metadata);
-      if (rows.length) await importPrivateSchedule(target, rows);
+      if (rows.length) await importPrivateSchedule(target, rows, fromLocal ? before.people : []);
     }
-    const copied = privateData(await target.getRows(), target.access.householdId);
+    const copied = privateData(await target.getRows(), target.access.householdId, fromLocal);
     if (generation !== epoch || !migrationMatches(before, copied) || !migrationMatches(await original(), copied))
       throw Error('The schedule changed during the copy. Open the original and try again.');
     if (pack) {
