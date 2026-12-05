@@ -1,3 +1,4 @@
+import { hostedProviders } from './ai-config.js';
 import { onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
@@ -36,8 +37,8 @@ import {
 } from './delivery.js';
 
 const region = process.env.FUNCTION_REGION || 'europe-west1';
-const mailKey = defineSecret('INBOUND_HMAC_SECRET'),
-  modelKey = defineSecret('ANTHROPIC_API_KEY');
+const mailKey = defineSecret('INBOUND_HMAC_SECRET');
+const modelKeys = Object.fromEntries(hostedProviders().map(name => [name, defineSecret(name.toUpperCase() + '_API_KEY')]));
 async function limitPairRequests(ip) {
   const bucket = Math.floor(Date.now() / 3600000),
     key = digest('pair-grant|' + bucket + '|' + ip),
@@ -153,12 +154,12 @@ export const processImport = onDocumentCreated(
   {
     region,
     document: 'households/{h}/importJobs/{key}',
-    secrets: [modelKey],
+    secrets: Object.values(modelKeys),
     retry: true,
     timeoutSeconds: 150,
     memory: '512MiB',
   },
-  (event) => processJob(family(event.params.h), event.params.key, modelKey.value()),
+  (event) => processJob(family(event.params.h), event.params.key, Object.fromEntries(Object.entries(modelKeys).map(([name, secret]) => [name, secret.value()]))),
 );
 export const updateReminderSchedule = onDocumentWritten(
   { region, document: 'households/{h}/{collection}/{item}', retry: true },

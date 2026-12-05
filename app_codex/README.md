@@ -58,7 +58,7 @@ For a completely offline Android installation, install **KinDay Local**. If KinD
 
 ### Develop and deploy the Spark edition
 
-Local households use browser storage. Private sync uses anonymous Firebase device credentials and encrypted Firestore documents. Earlier Google and password accounts use the original Firestore model. Its security rules and build directory are separate from the Functions edition. The staging project is `phoneapp-bf45e` with its default Firestore database in `europe-west1`. A connected family Gmail inbox supports forwarding and on-device review. Widget pairing, push reminders, server-side email processing, AI extraction and continuously updating calendar subscriptions require the full-service backend. A one-time calendar file export is available for possible events.
+Local households use browser storage. Private sync uses anonymous Firebase device credentials and encrypted Firestore documents. Earlier Google and password accounts use the original Firestore model. Its security rules and build directory are separate from the Functions edition. The staging project is `phoneapp-bf45e` with its default Firestore database in `europe-west1`. A connected family Gmail inbox supports forwarding and on-device review. Widget pairing, push reminders, server-side email processing, KinDay-funded AI extraction and continuously updating calendar subscriptions require the full-service backend. A one-time calendar file export is available for possible events.
 
 From this directory, install dependencies with `npm ci` and `npm ci --prefix functions` (the migration test uses the Firebase Admin SDK). With Java 21 and Playwright Chromium installed, run:
 
@@ -213,18 +213,32 @@ The Android project produces an APK and a Play App Bundle. The widget and app li
 
 The architecture guide traces a calendar edit from one phone to another, follows a coach’s correction through the import service, and records the remaining public-release checks. [Implementation diagrams and release status](ARCHITECTURE.md)
 
-- **web/** contains Today, the shared calendar for sports, work, school and other activities, To-dos, import review, sign-in and household settings. The service worker caches versioned public assets. On a trusted device, the web adapter stores a household-scoped agenda and pending edits in IndexedDB. A rejected edit remains available for resolution. The browser never receives an AI key or the mail relay secret.
+- **web/** contains Today, the shared calendar for sports, work, school and other activities, To-dos, import review, sign-in and household settings. The service worker caches versioned public assets. On a trusted device, the web adapter stores a household-scoped agenda and pending edits in IndexedDB. A rejected edit remains available for resolution. Operator AI keys and the mail relay secret stay on the backend. A parent can separately enter a personal API key for the open session.
 - **shared/** expands dated events, routine preferences and one-date exceptions in household wall time, derives practical meeting times, and generates reminder instants and stable calendar entries. Daylight-saving transitions and exclusive all-day end dates have regression fixtures.
 - **functions/** implements the authenticated HTTP API, Firestore import processing and reminder planning and dispatch. All public client writes pass through role and field checks. Original model input is temporary. The database holds proposed and accepted changes, per-household monthly usage, and event-source metadata.
 - **email-worker/** receives the actual mail envelope at Cloudflare, parses MIME, and signs the relay to the backend. Matching trusted authenticated sources can update the schedule automatically. Other imports go to review. Each household adult sees their own verification under **Settings → Email forwarding**.
 - **android/** supplies the Trusted Web Activity, Android share handling, notification delegation, and a native resizable Today widget. The credential for the widget is separately revocable and read-only.
 - **tools/migrate/** reads the legacy export formats, checks the destination, preserves IDs and verifies a canonical digest of each imported collection.
 
+## Read email and images
+
+Open **Settings → Import reader** or tap **Reader** while describing an event or choosing a screenshot. The setting lasts for this family’s open session.
+
+| Choice | How it works | Who pays |
+|---|---|---|
+| On-device rules | English and Swedish text is parsed locally. You can enter details alongside a photo. | Free |
+| OpenAI or Anthropic with a personal key | The device sends the selected text or image and limited profile context directly to the provider. The key stays in memory. | The parent’s API account |
+| OpenAI or Anthropic paid by KinDay | The full-service backend checks household membership, meters the import and sends it to the configured provider. The result appears in the household inbox. | KinDay, capped at 40 unique inputs per household per month |
+
+For a trial, choose a personal reader and use **+ → Import an image** with one timetable screenshot. Tap **Read and review**, check the person, dates and times, deselect one slot and tap **Add selected**. In Calendar settings choose **School schedule → Individual lessons** to see each saved lesson. Closing or reloading the session clears the key. Each device chooses its own reader. Approved foreground Gmail checks have a separate AI opt-in on the reader screen. Pasted mail and imported .eml files use the reader on submission. The optional Google Apps Script uses its own rules.
+
+The defaults are OpenAI `gpt-4.1-mini` through the Responses API and Anthropic `claude-haiku-4-5` through Messages. The Spark staging site offers rules and personal keys. The build command `npm run android:local-ai` produces `build/artifacts/kinday-local-ai.apk` as a separate local-calendar Android app with network access to the two provider endpoints. The offline package uses `npm run android:local-only`. [OpenAI image inputs](https://developers.openai.com/api/docs/guides/images-vision) · [Anthropic vision](https://platform.claude.com/docs/en/build-with-claude/vision)
+
 ## Deploy a test or public instance
 
 1. Provision a Firebase project on a billing-enabled plan. Enable Firestore, a default Storage bucket, Firebase Hosting, Authentication (Google and email/password), Cloud Messaging, Cloud Functions, and scheduled functions. Choose Firestore and Storage locations before creating them. Functions are configured for `europe-west1`. Add the public hostname to Firebase Auth’s authorized domains.
-2. Obtain the public Firebase web-app configuration and Web Push VAPID public key. Set `FIREBASE_WEB_CONFIG` to the JSON object and `WEB_PUSH_VAPID_KEY` to the public key in the build environment. Set `PRIVACY_CONTACT` to the operator’s public contact address for the privacy notice at `/privacy`. Set `APP_ORIGIN` to the app’s HTTPS origin, `FORWARD_DOMAIN` to the inbound mail subdomain and `ANTHROPIC_MODEL` to the enabled model ID. Set `ANDROID_SHA256` to the comma-separated SHA-256 certificate fingerprints for the Android build(s) this origin should trust.
-3. In the intended Firebase project, use Secret Manager through the Firebase CLI for `INBOUND_HMAC_SECRET` and `ANTHROPIC_API_KEY`. Never put either secret in the client configuration. Set an AI spending limit and alerts on the provider account. The application also enforces a monthly input cap of 40 per household.
+2. Obtain the public Firebase web-app configuration and Web Push VAPID public key. Set `FIREBASE_WEB_CONFIG` to the JSON object and `WEB_PUSH_VAPID_KEY` to the public key in the build environment. Set `PRIVACY_CONTACT` to the operator’s public contact address for the privacy notice at `/privacy`. Set `APP_ORIGIN` to the app’s HTTPS origin, `FORWARD_DOMAIN` to the inbound mail subdomain and `KINDAY_AI_PROVIDERS` to `openai`, `anthropic` or a comma-separated list. The first provider reads incoming server mail. The default is Anthropic. Override `OPENAI_MODEL` or `ANTHROPIC_MODEL` when needed. Set `ANDROID_SHA256` to the comma-separated SHA-256 certificate fingerprints for the Android build(s) this origin should trust.
+3. In the intended Firebase project, use Secret Manager through the Firebase CLI for `INBOUND_HMAC_SECRET` and the selected providers’ `OPENAI_API_KEY` or `ANTHROPIC_API_KEY`. Keep operator keys out of client configuration. Set an AI spending limit and alerts on the provider account. The application also enforces a monthly input cap of 40 per household.
 4. From this directory run the release build below. The staged Functions package lives in `build/server`; the web client and Digital Asset Links live in `build/public`. Deploy only to the project used by the web configuration.
 
    ```sh

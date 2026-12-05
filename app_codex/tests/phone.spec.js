@@ -1951,3 +1951,46 @@ test('calendar gestures page days, weeks and months and keep vertical gestures a
   await page.mouse.wheel(-100,0); await page.mouse.wheel(-100,0); await expect(jump).toHaveValue('2026-10-01');
   await jump.fill('2027-01-04'); await expect(page.locator('#page-description')).toContainText('January');
 });
+
+test('a parent reads a photographed timetable with a session key, edits one slot and skips another', { tag:'@description' }, async ({page}) => {
+  const calls = [];
+  await page.route('https://api.openai.com/v1/responses', async route => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}});
+    calls.push(req.postDataJSON());
+    const candidates = ['Painting','Music'].map((label,i) => ({collection:'timetable',certain:true,
+      fields:{label,person:'p1',kind:'school',day:2,start:i ? '10:00' : '08:15',end:i ? '11:00' : '09:45'}}));
+    await route.fulfill({headers:{'Access-Control-Allow-Origin':'*'},json:{status:'completed',output:[{
+      type:'function_call',name:'suggest_schedule',arguments:JSON.stringify({candidates})}]}});
+  });
+  await page.goto('/');
+  const sheet = await openAdd(page);
+  await sheet.getByRole('button',{name:'Import an image',exact:true}).click();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=','base64');
+  await sheet.getByLabel('Photos or screenshots').setInputFiles({name:'timetable.png',mimeType:'image/png',buffer:png});
+  await sheet.getByRole('button',{name:'Reader · On-device rules'}).click();
+  await sheet.getByLabel('Read emails, descriptions and images with').selectOption('personal-openai');
+  await sheet.getByLabel('OpenAI API key').fill('fixture-key');
+  await sheet.getByRole('button',{name:'Use this reader'}).click();
+  await expect(sheet.getByRole('img',{name:'timetable.png'})).toBeVisible();
+  expect(calls).toHaveLength(0);
+  await sheet.getByRole('button',{name:'Read and review'}).click();
+  await expect(sheet.getByRole('heading',{name:'Review OpenAI suggestions'})).toBeVisible();
+  expect(calls).toHaveLength(1);
+  expect(calls[0].input[0].content[1].image_url).toBe('data:image/png;base64,'+png.toString('base64'));
+  const slots = sheet.locator('.email-item');
+  await slots.nth(1).locator('input[name="pick-1"]').uncheck();
+  await slots.first().getByText('Edit details',{exact:true}).click();
+  await slots.first().getByLabel('Lesson or shift').fill('Painting workshop');
+  await sheet.getByRole('button',{name:'Add selected'}).click();
+  await expect(sheet).toBeHidden();
+  await page.goto('/?calendar=day&date=2026-10-20');
+  const calendarSettings = await openCalendarSettings(page);
+  await calendarSettings.getByLabel('School schedule').selectOption('lessons');
+  await closeSheet(page);
+  await expect(page.locator('.planner-agenda')).toContainText('Painting workshop');
+  await expect(page.locator('.planner-agenda')).not.toContainText('Music');
+  await openDescription(page);
+  await expect(sheet.getByRole('button',{name:'Reader · On-device rules'})).toBeVisible();
+  expect(calls).toHaveLength(1);
+});

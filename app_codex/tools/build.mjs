@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 function configuration() {
   if (process.env.TS_LOCAL_ONLY === '1' || process.argv.includes('--local-only'))
-    return { localOnly:true, firebase:null, emulators:false, spark:false, gmailClientId:'', vapidKey:'' };
+    return { localOnly:true, personalAi:process.env.TS_LOCAL_AI === '1', firebase:null, emulators:false, spark:false, gmailClientId:'', vapidKey:'' };
   const emulators = process.env.TS_EMULATORS === '1';
   const spark = process.argv.includes('--spark') || process.env.TS_SPARK === '1';
   const projectId = spark ? 'demo-team-sheet-spark' : 'demo-team-sheet';
@@ -121,7 +121,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
     throw Error('PRIVACY_CONTACT must be a contact email.');
   const policyDir = join(root, config.localOnly ? 'web/local-only' : config.spark ? 'web/spark' : 'web');
   await cp(join(policyDir, 'delete-account.html'), join(publicDir, 'delete-account.html'));
-  const privacy = await readFile(join(policyDir, 'privacy.html'), 'utf8');
+  const privacy = await readFile(join(policyDir, config.personalAi ? 'privacy-ai.html' : 'privacy.html'), 'utf8');
   await writeFile(
     join(publicDir, 'privacy.html'),
     privacy.replace('__PRIVACY_CONTACT__', contact ? 'Privacy contact: ' + contact : ''),
@@ -191,7 +191,8 @@ export async function buildApp({ server = true, output, preview = false, emulato
       if (e.code !== 'ENOENT') throw e;
     }
     if (process.argv.includes('--release')) {
-      const envNames = ['APP_ORIGIN', 'FORWARD_DOMAIN', 'ANTHROPIC_MODEL'];
+      const envNames = ['APP_ORIGIN', 'FORWARD_DOMAIN',
+        ...['KINDAY_AI_PROVIDERS','ANTHROPIC_MODEL','OPENAI_MODEL'].filter(name => process.env[name])];
       for (const name of envNames)
         if (!process.env[name] || /[\r\n]/.test(process.env[name]))
           throw Error('Missing or invalid production environment variable ' + name);

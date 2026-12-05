@@ -1,0 +1,388 @@
+import { aiModels, aiNames, extractForPeople } from '../shared/ai-extract.js';
+import { cleanFields, complete } from '../shared/records.js';
+import { dayKey } from '../shared/schedule.js';
+import { emailItemId } from '../shared/mail-import.js';
+import { H, btn, canEdit, displayDateTime, field, options, selectField, submit } from './ui.js';
+
+let session;
+export function clearReader() {
+  session = undefined;
+}
+export function readerFor(s) {
+  return session && session.household === s.household?.id && session.user === s.user?.uid
+    ? session
+    : { mode: 'rules' };
+}
+export function hostedReaders(s) {
+  return s.mode === 'firebase' && !s.spark && !s.privateFamily
+    ? (s.settings?.aiProviders || []).filter((p) => Object.hasOwn(aiNames, p))
+    : [];
+}
+export function readerLabel(s) {
+  const { mode, provider } = readerFor(s);
+  return mode === 'rules'
+    ? 'On-device rules'
+    : aiNames[provider] + (mode === 'hosted' ? ' · KinDay API' : ' · personal key');
+}
+export function readerButton(s) {
+  return s.deviceOnly && !s.personalAi
+    ? '<small class="hint">Read on this device.</small>'
+    : btn('Reader · ' + readerLabel(s), 'import-reader', { cls: 'text-button' });
+}
+export function readerOptionsView(s, m) {
+  const current = readerFor(s);
+  const choice = m.choice || (current.mode === 'rules' ? 'rules' : current.mode + '-' + current.provider);
+  const choices = [['rules', 'On-device rules · no key']];
+  if (!s.deviceOnly || s.personalAi) {
+    for (const p of hostedReaders(s)) choices.push(['hosted-' + p, aiNames[p] + ' · paid by KinDay']);
+    for (const p of Object.keys(aiNames)) choices.push(['personal-' + p, aiNames[p] + ' · my API key']);
+  }
+  const [mode, provider] = choice.split('-');
+  const same = mode === current.mode && provider === current.provider;
+  const explanation =
+    mode === 'rules'
+      ? '<p>English and Swedish rules read text on this device. For a photo, enter the details alongside the image.</p>'
+      : '<p>' +
+        (mode === 'personal' ? 'This device sends' : 'The KinDay import service sends') +
+        ' the selected text or images, family first names, date and time zone to ' +
+        H(aiNames[provider]) +
+        ' (' +
+        H(mode === 'hosted' ? s.settings?.aiModels?.[provider] || aiModels[provider] : aiModels[provider]) +
+        '). ' +
+        (mode === 'personal'
+          ? 'Your API account pays. Your key stays in this open session and clears when you reload or leave the family.'
+          : 'KinDay pays for up to 40 imports per household per month.') +
+        '</p>';
+  return [
+    'Import reader',
+    '<form data-form="reader-settings">' +
+      selectField('Read emails, descriptions and images with', 'reader', options(choices, choice)) +
+      explanation +
+      (mode === 'personal'
+        ? field(aiNames[provider] + ' API key', 'apiKey', {
+            type: 'password',
+            required: !same,
+            attrs: 'autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="512"',
+          }) +
+          (same ? '<small class="hint">Leave blank to keep the key for this session.</small>' : '') +
+          (s.gmailAvailable && s.role === 'owner'
+            ? '<label class="check-row"><input type="checkbox" name="automatic"' +
+              (same && current.automatic ? ' checked' : '') +
+              '>Also send approved Gmail forwards to this reader during automatic checks</label>'
+            : '')
+        : '') +
+      '<div class="form-footer">' +
+      submit('Use this reader') +
+      '</div></form>',
+  ];
+}
+export function selectReader(s, choice, key, automatic) {
+  if (!canEdit(s) || !s.household) throw Error('Open a family with editing access.');
+  const [mode, provider] = choice.split('-');
+  if (mode === 'rules') {
+    clearReader();
+    return;
+  }
+  if (
+    !Object.hasOwn(aiModels, provider) ||
+    !['personal', 'hosted'].includes(mode) ||
+    (s.deviceOnly && !s.personalAi) ||
+    (mode === 'hosted' && !hostedReaders(s).includes(provider))
+  )
+    throw Error('Choose an available reader.');
+  if (mode === 'personal' && !key && readerFor(s).provider === provider) key = readerFor(s).key;
+  if (mode === 'personal' && (!key || key.length > 512 || /\s/.test(key)))
+    throw Error('Enter your provider API key.');
+  session = {
+    mode,
+    provider,
+    household: s.household.id,
+    user: s.user?.uid,
+    ...(mode === 'personal' ? { key, automatic: Boolean(automatic) } : {}),
+  };
+}
+
+const fieldSpecs = {
+  events: [
+    ['title', 'Event name'],
+    ['start', 'Start date and time'],
+    ['end', 'End date and time'],
+    ['meet', 'Meeting time', 'time'],
+    ['place', 'Place'],
+    ['notes', 'Notes'],
+    ['rsvpBy', 'Reply deadline'],
+    ['rsvpUrl', 'Reply link', 'url'],
+  ],
+  todos: [
+    ['title', 'To-do'],
+    ['due', 'Due date and time'],
+    ['detail', 'Details'],
+    ['url', 'Action link', 'url'],
+  ],
+  timetable: [
+    ['label', 'Lesson or shift'],
+    ['kind', 'Type'],
+    ['date', 'One-off date', 'date'],
+    ['day', 'Weekly day (Monday = 1)', 'number'],
+    ['from', 'First date', 'date'],
+    ['to', 'Last date', 'date'],
+    ['start', 'Start', 'time'],
+    ['end', 'End', 'time'],
+    ['place', 'Place'],
+    ['note', 'Notes'],
+  ],
+  routine: [
+    ['label', 'Activity'],
+    ['day', 'Weekly day (Monday = 1)', 'number'],
+    ['from', 'First date', 'date'],
+    ['to', 'Last date', 'date'],
+    ['start', 'Start', 'time'],
+    ['end', 'End', 'time'],
+    ['place', 'Place'],
+    ['note', 'Notes'],
+  ],
+  breaks: [
+    ['label', 'Holiday'],
+    ['from', 'First date', 'date'],
+    ['to', 'Last date', 'date'],
+    ['note', 'Notes'],
+  ],
+};
+const types = {
+  events: 'Event',
+  todos: 'To-do',
+  timetable: 'Timetable slot',
+  routine: 'Weekly activity',
+  breaks: 'School holiday',
+};
+
+export async function personalRows(s, input, reference, request) {
+  const reader = readerFor(s);
+  if (reader.mode !== 'personal' || !canEdit(s)) throw Error('Choose a personal AI reader first.');
+  const context = {
+    today: dayKey(reference || s.now || new Date(), s.household.timezone),
+    timezone: s.household.timezone,
+    people: s.people,
+  };
+  const candidates = await extractForPeople({
+    provider: reader.provider,
+    key: reader.key,
+    personal: true,
+    input,
+    context,
+    request,
+  });
+  if (readerFor(s) !== reader || !canEdit(s))
+    throw Error('The active reader or family changed. Reopen this import.');
+  return Promise.all(
+    candidates.map(async (candidate) => {
+      const { collection, fields: values } = candidate;
+      const fields = {},
+        warnings = [];
+      for (const [k, v] of Object.entries(values)) {
+        try {
+          Object.assign(fields, cleanFields(collection, { [k]: v }, true));
+        } catch {
+          warnings.push('Check the ' + k + ' field.');
+        }
+      }
+      if (candidate.unresolvedPerson) warnings.push('Choose the person for this item.');
+      if (!candidate.certain) warnings.push('Check this item against the original.');
+      if (candidate.previousDate || fields.status === 'cancelled')
+        warnings.push('This looks like a change. Open the existing event to update it.');
+      try {
+        complete(collection, fields);
+      } catch (e) {
+        warnings.push(e.message);
+      }
+      // A stable source identity survives edits in review and duplicate deliveries.
+      const id = ['events', 'todos'].includes(collection)
+        ? await emailItemId({ collection, fields })
+        : await emailItemId({
+            collection,
+            fields: {
+              title: fields.label,
+              start: [fields.day, fields.date, fields.from, fields.to, fields.start].join('|'),
+              end: fields.end,
+              personIds: values.personIds,
+              place: fields.place,
+            },
+          });
+      return {
+        collection,
+        fields,
+        id,
+        warnings,
+        selected: !warnings.length,
+        eventIndex: candidate.eventIndex,
+      };
+    }),
+  );
+}
+
+export async function readWithAi({ s, store, m, open }, input) {
+  const reader = readerFor(s);
+  if (!canEdit(s)) throw Error('Open this import with family editing access.');
+  if (s.online === false) throw Error('Reconnect to use the AI reader. Your input is still here.');
+  if (reader.mode === 'hosted') {
+    const result = await store.action('submitImport', { ...input, provider: reader.provider });
+    if (reader !== readerFor(s)) return;
+    if (m.shareId) await store.removeDraft(m.shareId);
+    open({ name: 'review', id: result.id || result.inboxId });
+    return;
+  }
+  const rows = await personalRows(s, input, m.receivedAt);
+  if (reader !== readerFor(s)) return;
+  for (const row of rows) if (s[row.collection]?.some((record) => record.id === row.id)) row.saved = true;
+  open({
+    name: 'ai-review',
+    household: s.household.id,
+    user: s.user?.uid,
+    rows,
+    provider: reader.provider,
+    shareId: m.shareId,
+    forwardedId: m.forwardedId,
+  });
+}
+
+function rowInputs(s, row, i) {
+  const f = row.fields;
+  const dates =
+    row.collection === 'events' ? ['start', 'end', 'rsvpBy'] : row.collection === 'todos' ? ['due'] : [];
+  return (
+    fieldSpecs[row.collection]
+      .map(([key, title, type]) => {
+        const name = 'field-' + i + '-' + key;
+        if (dates.includes(key)) {
+          const wall = f[key] || '',
+            label = title.replace(' date and time', '');
+          return (
+            '<div class="form-grid">' +
+            field(label + ' date', name, { type: 'date', value: wall.slice(0, 10) }) +
+            field(label + ' time', name + '-time', { type: 'time', value: wall.slice(11, 16) }) +
+            '</div>'
+          );
+        }
+        return field(title, name, {
+          type: type || 'text',
+          value: f[key] ?? '',
+          attrs: type === 'number' ? 'min="1" max="7"' : '',
+        });
+      })
+      .join('') +
+    '<fieldset class="people-field"><legend>Who</legend>' +
+    s.people
+      .map(
+        (p) =>
+          '<label class="check-row"><input type="checkbox" name="who-' +
+          i +
+          '" value="' +
+          H(p.id) +
+          '"' +
+          (f.personIds?.includes(p.id) ? ' checked' : '') +
+          '>' +
+          H(p.name) +
+          '</label>',
+      )
+      .join('') +
+    '</fieldset>'
+  );
+}
+export function aiReviewView(s, m) {
+  const title = 'Review ' + (aiNames[m.provider] || 'AI') + ' suggestions';
+  if (!m.rows?.length)
+    return [
+      title,
+      '<p>No schedule items found. Try a clearer crop or enter the details.</p>' +
+        btn('Back to import', 'back'),
+    ];
+  if (m.household !== s.household?.id || m.user !== s.user?.uid || !canEdit(s))
+    return [title, '<p>Reopen this import in its family.</p>'];
+  return [
+    title,
+    '<form data-form="ai-selection"><p>Choose the items to add to your family calendar.</p>' +
+      m.rows
+        .map((row, i) => {
+          const f = row.fields;
+          const weekly = f.day && ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][f.day];
+          const when = [weekly, f.date || f.from, f.start || f.due, f.end, f.to]
+            .filter(Boolean)
+            .map(displayDateTime)
+            .join(' · ');
+          const who = s.people
+            .filter((p) => f.personIds?.includes(p.id))
+            .map((p) => p.name)
+            .join(', ');
+          return (
+            '<section class="email-item"><label class="email-choice"><input type="checkbox" name="pick-' +
+            i +
+            '"' +
+            (row.saved ? ' disabled' : row.selected ? ' checked' : '') +
+            '><span><small>' +
+            types[row.collection] +
+            (row.saved ? ' · Already added' : '') +
+            '</small><strong>' +
+            H(f.title || f.label || 'Untitled item') +
+            '</strong><span>' +
+            H(when) +
+            '</span><span>' +
+            H([who, f.place].filter(Boolean).join(' · ')) +
+            '</span></span></label>' +
+            (row.saved
+              ? ''
+              : row.warnings.map((w) => '<p class="hint">' + H(w) + '</p>').join('') +
+                '<details class="review-edits"><summary>Edit details</summary>' +
+                rowInputs(s, row, i) +
+                '</details>') +
+            '</section>'
+          );
+        })
+        .join('') +
+      '<div class="form-footer">' +
+      submit('Add selected') +
+      '</div></form>',
+  ];
+}
+export async function saveAiReview({ s, m, store, close, notify }, data) {
+  const active = () => m.household === s.household?.id && m.user === s.user?.uid && canEdit(s);
+  if (!active()) throw Error('Reopen the import in the correct household.');
+  const chosen = [];
+  for (const [i, row] of m.rows.entries()) {
+    if (row.saved || !data.has('pick-' + i)) continue;
+    const f = { ...row.fields };
+    for (const [key, , type] of fieldSpecs[row.collection]) {
+      const value = String(data.get('field-' + i + '-' + key) || '').trim();
+      const time = data.get('field-' + i + '-' + key + '-time');
+      if (time && !value) throw Error('Choose a date for the selected time.');
+      if (value) f[key] = time ? value + 'T' + time : type === 'number' ? Number(value) : value;
+      else delete f[key];
+    }
+    f.personIds = data.getAll('who-' + i).filter((id) => s.people.some((p) => p.id === id));
+    if (row.collection === 'breaks') f.who = f.personIds;
+    if (row.collection === 'timetable') {
+      if (f.personIds.length !== 1) throw Error('Choose one person for each lesson or shift.');
+      f.person = f.personIds[0];
+    }
+    chosen.push({ ...row, fields: complete(row.collection, cleanFields(row.collection, f, true)) });
+  }
+  if (!chosen.length) throw Error('Select at least one item.');
+  for (const row of chosen) {
+    const event = m.rows[row.eventIndex];
+    if (
+      row.collection === 'todos' &&
+      event?.collection === 'events' &&
+      (event.saved || chosen.some((r) => r.id === event.id))
+    )
+      row.fields.eventId = event.id;
+  }
+  if (m.forwardedId) await store.saveForwardedMail(m.forwardedId, chosen);
+  else
+    for (const row of chosen) {
+      if (!active()) throw Error('The family changed before the import finished.');
+      await store.addEmailItem(row.collection, row.id, row.fields);
+    }
+  if (!active()) return;
+  if (m.shareId) await store.removeDraft(m.shareId);
+  close();
+  notify(chosen.length === 1 ? 'Item added to the calendar.' : chosen.length + ' items added.');
+}

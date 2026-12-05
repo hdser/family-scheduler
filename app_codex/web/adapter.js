@@ -1,5 +1,6 @@
+import { clearReader, personalRows, readerFor } from './import-reader.js';
 import { foregroundMail } from './foreground-mail.js';
-import { automaticMailRows, emailItemId } from '../shared/mail-import.js';
+import { automaticMailRows, emailItemId, requiresMailReview } from '../shared/mail-import.js';
 import { dayKey } from '../shared/schedule.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
 import { familyMetadata, initialPrivateRows, importPrivateSchedule, migrationMatches, privateData, privateLink, privateRecord, readPrivateLink, scheduleForMigration } from './private-agenda.js';
@@ -33,7 +34,7 @@ const gmail = gmailSession(runtime.gmailClientId, address => {
 let privateSession = null, privateUid = '', stopAuth, privateSnapshot = 0, privateOnline = false, rememberedAccess;
 let accountMembersLoaded = false;
 const state = {
-  privateFamily: false, localFamily: false, deviceFamilyAvailable: false, deviceOnly: Boolean(runtime.localOnly),
+  privateFamily: false, localFamily: false, deviceFamilyAvailable: false, deviceOnly: Boolean(runtime.localOnly), personalAi: Boolean(runtime.personalAi),
   gmailSyncAvailable: Boolean(runtime.spark && runtime.gmailSyncDeployment),
   gmailAvailable: Boolean(runtime.spark && runtime.gmailClientId),
   ...empty(),
@@ -75,7 +76,22 @@ const mailChecks = state.gmailAvailable ? foregroundMail({
     if (!active() || !address || state.role !== 'owner') return;
     const context = {today:dayKey(message.receivedAt,state.household.timezone),timezone:state.household.timezone,people:state.people};
     const text = 'Subject: ' + message.subject + '\nDate: ' + context.today + '\n\n' + message.text;
-    const rows = automaticMailRows(text, context);
+    let rows;
+    const reader = readerFor(state);
+    if (reader.mode === 'personal' && reader.automatic) {
+      // Only already-approved senders reach receive(). Leave corrections and uncertain items for review.
+      if (requiresMailReview(text)) return;
+      try {
+        const proposed = await personalRows(state,{text},message.receivedAt);
+        if (!proposed.length || proposed.some(row => row.warnings.length || row.eventIndex != null ||
+            !['events','todos'].includes(row.collection) || row.fields.optional || row.fields.rsvpBy ||
+            row.fields.status && row.fields.status !== 'confirmed')) return;
+        rows = proposed;
+      } catch {
+        // Preserve the original in Review forwarded mail; repeated Gmail checks must not repeatedly bill for a rejected import.
+        return;
+      }
+    } else rows = automaticMailRows(text, context);
     for (const row of rows) {
       const id = await emailItemId(row);
       if (!active() || epoch !== generation || gmail.settings?.address !== address || state.role !== 'owner') return;
@@ -156,6 +172,7 @@ function unsubscribe() {
 }
 function clearView() {
   accountMembersLoaded = false;
+  clearReader();
   gmail.clear();
   privateSession = null;
   privateSnapshot++;
@@ -1226,7 +1243,7 @@ export const store = {
   },
   patch: (c, id, fields, base) => queue(c, id, fields, false, base),
   async addEmailItem(collection, id, fields) {
-    if (!['events', 'todos'].includes(collection)) throw Error('Unsupported email item.');
+    if (!['events', 'todos', 'routine', 'timetable', 'breaks'].includes(collection)) throw Error('Unsupported schedule item.');
     return queue(collection, id, fields, true, null, { ifAbsent: true });
   },
   async add(collection, fields, photos, shareId) {

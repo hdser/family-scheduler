@@ -2,8 +2,11 @@ plugins { id("com.android.application") }
 
 val appRoot = rootProject.layout.projectDirectory.dir("..")
 val shell = rootProject.layout.projectDirectory.dir("demo")
+val personalAi = providers.gradleProperty("personalAi").orNull == "true"
+val edition = if (personalAi) "--local-ai" else "--local-only"
 val bundledAssets = layout.buildDirectory.dir("generated/board-assets")
 val bundleLocalSite by tasks.registering(Exec::class) {
+    inputs.property("edition", edition)
     inputs.dir(appRoot.dir("web"))
     inputs.dir(appRoot.dir("shared"))
     inputs.file(appRoot.file("tools/build.mjs"))
@@ -11,14 +14,14 @@ val bundleLocalSite by tasks.registering(Exec::class) {
     inputs.file(shell.file("bundle.mjs"))
     inputs.file(shell.file("packaged-sw.js"))
     outputs.dir(bundledAssets)
-    commandLine("node", shell.file("bundle.mjs"), bundledAssets.get().asFile, "--local-only")
+    commandLine("node", shell.file("bundle.mjs"), bundledAssets.get().asFile, edition)
 }
 
 android {
     namespace = "app.family.teamsheet.demo"
     compileSdk = 36
     defaultConfig {
-        applicationId = "app.family.teamsheet.localonly"
+        applicationId = if (personalAi) "app.family.teamsheet.localai" else "app.family.teamsheet.localonly"
         minSdk = 26
         targetSdk = 36
         versionCode = 8
@@ -29,6 +32,11 @@ android {
         java.srcDir(shell.dir("src/main/java"))
         res.srcDir(rootProject.file("shared/res"))
         assets.srcDir(bundledAssets)
+    }
+    if (personalAi) {
+        for (variant in listOf("debug", "release")) {
+            sourceSets.getByName(variant).manifest.srcFile("src/personalAi/AndroidManifest.xml")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -41,5 +49,5 @@ tasks.register<Copy>("standaloneApk") {
     dependsOn("assembleDebug")
     from(layout.buildDirectory.file("outputs/apk/debug/localOnly-debug.apk"))
     into(appRoot.dir("build/artifacts"))
-    rename { "family-team-sheet-local-only.apk" }
+    rename { if (personalAi) "kinday-local-ai.apk" else "family-team-sheet-local-only.apk" }
 }

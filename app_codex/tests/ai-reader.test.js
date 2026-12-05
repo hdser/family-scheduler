@@ -1,0 +1,183 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { aiModels, extractSchedule } from '../shared/ai-extract.js';
+import {
+  clearReader,
+  personalRows,
+  readWithAi,
+  readerFor,
+  readerOptionsView,
+  selectReader,
+} from '../web/import-reader.js';
+import { hostedProviders } from '../functions/ai-config.js';
+
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=';
+const school = {
+  collection: 'timetable',
+  certain: true,
+  fields: { label: 'Art', person: 'p1', day: 2, start: '08:15', end: '09:45', kind: 'school' },
+};
+const holiday = {
+  collection: 'breaks',
+  certain: true,
+  fields: { label: 'Winter break', from: '2026-12-18', to: '2027-01-06', who: ['p1'] },
+};
+const party = {
+  collection: 'events',
+  certain: true,
+  fields: {
+    title: 'Birthday party',
+    start: '2026-12-06T17:00',
+    end: '2026-12-06T20:00',
+    place: 'Maple Hall',
+    personIds: ['p1'],
+  },
+};
+function response(provider, candidates) {
+  return Response.json(
+    provider === 'anthropic'
+      ? {
+          stop_reason: 'tool_use',
+          content: [{ type: 'tool_use', name: 'suggest_schedule', input: { candidates } }],
+        }
+      : {
+          status: 'completed',
+          output: [
+            { type: 'function_call', name: 'suggest_schedule', arguments: JSON.stringify({ candidates }) },
+          ],
+        },
+  );
+}
+const family = {
+  mode: 'firebase',
+  spark: true,
+  role: 'owner',
+  user: { uid: 'example-user' },
+  household: { id: 'example-family', timezone: 'Europe/Stockholm' },
+  people: [
+    { id: 'secret-id', kind: 'child', name: 'Ava Example', forwardingEmail: 'hidden@example.invalid' },
+  ],
+  now: '2026-12-05T13:00:00Z',
+};
+
+for (const provider of ['openai', 'anthropic'])
+  test(
+    provider +
+      ' sends the photo and minimal profile context, validates output and keeps the key session-only',
+    async () => {
+      selectReader(family, 'personal-' + provider, 'fictional-test-key', false);
+      let called = false;
+      const rows = await personalRows(
+        family,
+        { text: 'Please read this timetable.', images: [{ mediaType: 'image/png', data: png }] },
+        null,
+        async (url, opts) => {
+          called = true;
+          const body = JSON.parse(opts.body);
+          assert.equal(
+            url,
+            provider === 'openai'
+              ? 'https://api.openai.com/v1/responses'
+              : 'https://api.anthropic.com/v1/messages',
+          );
+          assert.equal(body.model, aiModels[provider]);
+          assert.match(opts.body, /Ava/);
+          for (const hidden of ['secret-id', 'Example', 'hidden@example', 'fictional-test-key'])
+            assert.ok(!opts.body.includes(hidden));
+          assert.ok(opts.body.includes(png));
+          if (provider === 'openai') assert.equal(body.store, false);
+          else assert.equal(opts.headers['anthropic-dangerous-direct-browser-access'], 'true');
+          assert.equal(opts.redirect, 'error');
+          return response(provider, [school, holiday, party]);
+        },
+      );
+      assert.ok(called);
+      assert.deepEqual(
+        rows.map((row) => row.selected),
+        [true, true, true],
+      );
+      assert.equal(rows[0].fields.person, 'secret-id');
+      assert.equal(rows[1].fields.to, '2027-01-06');
+      assert.equal(rows[2].fields.end, '2026-12-06T20:00');
+      assert.ok(!readerOptionsView(family, {}).join('').includes('fictional-test-key'));
+      assert.equal(readerFor({ ...family, household: { id: 'different' } }).mode, 'rules');
+      clearReader();
+      assert.equal(readerFor(family).mode, 'rules');
+    },
+  );
+
+test('missing dates, cancelled events and unknown people require review', async () => {
+  selectReader(family, 'personal-openai', 'test-key', false);
+  const uncertain = [
+    { ...party, certain: false, fields: { title: 'Cup' } },
+    { ...party, fields: { ...party.fields, status: 'cancelled' } },
+    { ...school, fields: { ...school.fields, person: 'unknown-person' } },
+  ];
+  const rows = await personalRows(family, { text: 'Mixed dates' }, null, () => response('openai', uncertain));
+  assert.ok(rows.every((row) => !row.selected && row.warnings.length));
+  clearReader();
+});
+
+test('provider failures and partial reads never become schedule rows', async () => {
+  for (const [result, message] of [
+    [new Response(null, { status: 401 }), /key/],
+    [new Response(null, { status: 429 }), /usage limit/],
+    [Response.json({ status: 'incomplete', output: [] }), /incomplete/],
+    [
+      response('openai', [{ collection: 'people', certain: true, fields: { name: 'New child' } }]),
+      /incomplete/,
+    ],
+  ]) {
+    await assert.rejects(
+      extractSchedule({
+        provider: 'openai',
+        key: 'test',
+        input: { text: 'Try' },
+        context: {},
+        request: () => result,
+      }),
+      message,
+    );
+  }
+  assert.deepEqual(
+    await extractSchedule({
+      provider: 'anthropic',
+      key: 'test',
+      input: { text: 'Thanks' },
+      context: {},
+      request: () => response('anthropic', []),
+    }),
+    [],
+  );
+});
+
+test('hosted route uses the deployed providers and sends the chosen provider without a personal key', async () => {
+  assert.deepEqual(hostedProviders(), ['anthropic']);
+  assert.throws(() => selectReader(family, 'hosted-openai', '', false), /available/);
+  const state = { ...family, spark: false, settings: { aiProviders: ['openai'] } };
+  selectReader(state, 'hosted-openai', '', false);
+  let opened;
+  await readWithAi(
+    {
+      s: state,
+      store: {
+        action: async (name, body) => {
+          assert.equal(name, 'submitImport');
+          assert.deepEqual(body, { text: 'Cup', provider: 'openai' });
+          return { id: 'inbox-1' };
+        },
+      },
+      m: {},
+      open: (m) => {
+        opened = m;
+      },
+    },
+    { text: 'Cup' },
+  );
+  assert.deepEqual(opened, { name: 'review', id: 'inbox-1' });
+  clearReader();
+  assert.throws(
+    () => selectReader({ ...family, deviceOnly: true }, 'personal-openai', 'test', false),
+    /available/,
+  );
+});

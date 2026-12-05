@@ -1,3 +1,4 @@
+import { aiReviewView, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview, selectReader } from './import-reader.js';
 import { eventStates, stateChips } from './event-states.js';
 import { privateAccess, privatePanel } from './private-ui.js';
 import { reviewedEdit } from './edits.js';
@@ -72,13 +73,13 @@ const linkTypes = {
   breaks: 'School holiday',
   todos: 'To-do',
 };
-function describeEvent(m) {
+function describeEvent(s, m) {
   const text = m.text || '';
   return [
     'Describe an event',
     '<form data-form="description">' +
       textarea('What’s happening?', 'description', text, 'Birthday party tomorrow from 5pm to 8pm at Maple Hall') +
-      '<small class="hint">Read on this device.</small>' +
+      readerButton(s) +
       '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Fill in details</button>' +
     '</form>',
   ];
@@ -102,7 +103,7 @@ function emailEntry(s, m) {
         '<button type="button" class="text-button" data-action="paste-email"' + (text ? ' hidden' : '') + '>Paste</button></div>' +
         '<textarea id="email-event-text" name="description" aria-describedby="email-paste-help" placeholder="Paste your email here">' + H(text) + '</textarea>' +
         '<span class="hint" id="email-paste-help" role="status"></span></div>' +
-      '<label class="email-file-picker">' + icon('upload') + 'Open an email file (.eml)' +
+      readerButton(s) + '<label class="email-file-picker">' + icon('upload') + 'Open an email file (.eml)' +
       '<input type="file" name="emailFile" accept=".eml,message/rfc822"></label>' +
       '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Find events and to-dos</button></form>' +
     (s.deviceOnly ? '' : rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail'))];
@@ -1169,6 +1170,7 @@ function settings(s) {
   );
   body += section(
     'Imports and calendars',
+    (canEdit(s) ? rowButton('Import reader', readerLabel(s), 'import-reader', '', 'note') : '') +
     (canEdit(s) ? rowButton('Add from email', 'Paste a whole email or open an email file.', 'describe', '', 'mail', 'email') : '') +
     (!s.deviceOnly && (canEdit(s) || canUseFamilyGmail(s))
       ? rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail') : '') +
@@ -1557,7 +1559,9 @@ export function modalContent(s, u, m) {
         '</div>',
       ];
     case 'describe':
-      return m.value === 'email' ? emailEntry(s, m) : describeEvent(m);
+      return m.value === 'email' ? emailEntry(s, m) : describeEvent(s, m);
+    case 'import-reader': return readerOptionsView(s, m);
+    case 'ai-review': return aiReviewView(s, m);
     case 'email-review':
       return emailReviewView(s, m);
     case 'forwarded-mail':
@@ -1804,6 +1808,19 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     if (await saveFile(new Blob([xml], { type: 'application/xml' }), 'kinday-gmail-filter.xml'))
       notify('Filter file ready to import in Gmail.');
     return;
+  }
+  if (type === 'reader-settings') {
+    selectReader(s, v('reader'), v('apiKey'), f.has('automatic'));
+    form.reset();
+    back();
+    notify('Import reader updated for this session.');
+    return;
+  }
+  if (type === 'ai-selection') return saveAiReview({s,m,store,close,notify}, f);
+  if (readerFor(s).mode !== 'rules') {
+    if (type === 'email-message' || type === 'description')
+      return readWithAi({s,store,m,open}, {text:v('description')});
+    if (type === 'import') return submitImageImport({store,s,u,m,open,notify}, form);
   }
   if (type === 'email-message') return openEmailReview(s, m, v('description'), open);
   if (type === 'email-selection') return saveEmailSelection({ s, m, u, store, form, open, close, notify });
