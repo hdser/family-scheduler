@@ -26,6 +26,7 @@ const gmail = gmailSession(runtime.gmailClientId);
 let privateSession = null, privateUid = '', stopAuth, privateSnapshot = 0, privateOnline = false, rememberedAccess;
 const state = {
   privateFamily: false, localFamily: false, deviceFamilyAvailable: false, deviceOnly: Boolean(runtime.localOnly),
+  gmailSyncAvailable: Boolean(runtime.spark && runtime.gmailSyncDeployment),
   gmailAvailable: Boolean(runtime.spark && runtime.gmailClientId),
   ...empty(),
   canConnect: Boolean(runtime.firebase),
@@ -994,16 +995,29 @@ export const store = {
   },
   async googleMailStatus() {
     gmailHousehold();
-    return privateSession?.mailStatus?.() || '';
+    const session = privateSession;
+    const [last, expires] = await Promise.all([session.mailStatus(),session.mailPairExpiry()]);
+    return {last, expires};
   },
-  async googleMailScriptConfig() {
+  async beginGoogleMailSync() {
+    if (!runtime.gmailSyncDeployment) throw Error('Automatic sync is unavailable on this installation.');
     const household = gmailHousehold(), session = privateSession, active = epoch;
     if (!session || state.localFamily || !gmail.settings?.address || !runtime.firebase) throw Error('Open a synced private family and connect its Gmail address.');
     const address = gmail.settings.address;
     const setup = await session.mailSetup(address);
     if (active !== epoch || household !== state.household.id || gmail.settings?.address !== address) throw Error('Open the family mailbox again.');
-    return {...setup, apiKey:runtime.firebase.apiKey, projectId:runtime.firebase.projectId, address:gmail.settings.address,
-      timezone:state.household.timezone, people:state.people.map(({id,name}) => ({id,name}))};
+    const key = await session.prepareMailPair({...setup, address, timezone:state.household.timezone,
+      people:state.people.map(({id,name}) => ({id,name}))});
+    if (active !== epoch || gmail.settings?.address !== address) throw Error('Open the family mailbox again.');
+    const url = new URL('https://script.google.com/macros/s/' + runtime.gmailSyncDeployment + '/exec');
+    url.searchParams.set('family', household);
+    url.hash = key;
+    return url.href;
+  },
+  async stopGoogleMailSync() {
+    gmailHousehold();
+    if (!privateSession || state.localFamily) throw Error('Open the synced family as its owner.');
+    await privateSession.revokeRole('mail');
   },
   async disconnectGmailForwarding() {
     gmailHousehold(Boolean(state.privateFamily && !state.localFamily));

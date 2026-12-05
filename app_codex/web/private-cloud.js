@@ -2,7 +2,7 @@ import { mailDeliveries, mailDeliveryKey } from './mail-delivery.js';
 import { getApps, initializeApp } from 'firebase/app';
 import { connectAuthEmulator, deleteUser, getAuth, signInAnonymously } from 'firebase/auth';
 import { collection, connectFirestoreEmulator, doc, getDocFromServer, getDocsFromServer, getFirestore,
-  onSnapshot, runTransaction, writeBatch as firestoreBatch } from 'firebase/firestore';
+  Timestamp, onSnapshot, runTransaction, writeBatch as firestoreBatch } from 'firebase/firestore';
 import { createVaultKey, openVault, sealVault } from '../shared/private-vault.js';
 import { resetDigest, validateResetBatch } from '../shared/schedule-reset.js';
 
@@ -169,7 +169,7 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
     const cap = await runTransaction(db, async tx => {
       if (expectedAddress) {
         const settings = await tx.get(doc(items, await itemId('household','settings')));
-        if (!settings.exists() || (await unpack(settings)).data.gmailAddress !== expectedAddress) throw Error('Reconnect the family address before copying its script.');
+        if (!settings.exists() || (await unpack(settings)).data.gmailAddress !== expectedAddress) throw Error('Reconnect the family address before enabling automatic sync.');
       }
       const current = await tx.get(pointer);
       if (current.exists()) return current.get('capability');
@@ -190,6 +190,7 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
       const revision = old.get('revision') + 1;
       const envelope = await sealVault({key, householdId:householdId + '_' + settings.id, revision, data:row});
       tx.set(settings,{...envelope,revision,ownerOnly:true});
+      tx.delete(doc(home,'mailSetup','current'));
       if (link.exists()) {
         tx.delete(doc(home,'grants',link.get('capability')));
         tx.delete(pointer);
@@ -201,7 +202,9 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
     const pointer = doc(home, 'links', type);
     await runTransaction(db, async tx => {
       const cap = (await tx.get(pointer)).get('capability');
-      if (!cap || (expected && cap !== expected)) return;
+      if (expected && cap !== expected) return;
+      if (type === 'mail') tx.delete(doc(home,'mailSetup','current'));
+      if (!cap) return;
       tx.delete(doc(home, 'grants', cap));
       tx.delete(pointer);
     });
@@ -221,7 +224,7 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
         tx.update(home, {state:'deleting',ownerUid:uid});
     });
     const ownerDevice = doc(home, 'devices', uid), ownerGrant = doc(home, 'grants', capability);
-    for (const group of ['items','mailEvents','links','devices','grants']) {
+    for (const group of ['items','mailEvents','mailSetup','links','devices','grants']) {
       const snapshot = await getDocsFromServer(collection(home,group));
       const others = snapshot.docs.filter(d => d.ref.path !== ownerDevice.path && d.ref.path !== ownerGrant.path);
       for (let i = 0; i < others.length; i += 100) {
@@ -241,7 +244,22 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
       const pointer = await getDocFromServer(doc(home, 'links', 'mail'));
       return pointer.get('lastRun')?.toDate().toISOString() || '';
     },
+    async mailPairExpiry() {
+      const pair = await getDocFromServer(doc(home, 'mailSetup', 'current'));
+      return pair.get('expires')?.toMillis() || 0;
+    },
     disconnectMail,
+    async prepareMailPair(config) {
+      if (role !== 'owner' || config.householdId !== householdId) throw Error('Open the family as its owner.');
+      const pairKey = createVaultKey();
+      const {iv,ciphertext} = await sealVault({key:pairKey, householdId, revision:0, data:config});
+      await runTransaction(db, async tx => {
+        const grant = await tx.get(doc(home,'links','mail'));
+        if (grant.get('capability') !== config.capability) throw Error('Sync was turned off. Start setup again.');
+        tx.set(doc(home,'mailSetup','current'), {iv,ciphertext,expires:Timestamp.fromMillis(Date.now() + 600000)});
+      });
+      return pairKey;
+    },
     async mailSetup(expectedAddress) {
       const writer = await invite('mail', expectedAddress);
       return {householdId, capability:writer.capability, deliveryKey:await mailDeliveryKey(access)};

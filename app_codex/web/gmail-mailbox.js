@@ -19,13 +19,17 @@ export function newGmailAddress(mailbox, tag) {
     tag = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
   }
   if (!/^[a-f0-9]{24}$/u.test(tag)) throw Error('Reconnect Gmail to create the household address.');
-  return (local.length > 30 ? local.replaceAll('.', '') : local) + '+teamsheet-' + tag + '@gmail.com';
+  return (local.length > 30 ? local.replaceAll('.', '') : local) + '+kinday-' + tag.slice(0, 12) + '@gmail.com';
+}
+
+export function isFamilyGmailAddress(value) {
+  return typeof value === 'string' && /^[a-z0-9]+(?:\.[a-z0-9]+)*\+(?:kinday-[a-f0-9]{12}|teamsheet-[a-f0-9]{24})@gmail\.com$/u.test(value);
 }
 
 function taggedAddress(value) {
-  const match = typeof value === 'string' && value.toLowerCase().match(/^([a-z0-9.]+)\+teamsheet-([a-f0-9]{24})@gmail\.com$/u);
-  if (!match) throw Error('Reconnect Gmail to check the household address.');
-  return newGmailAddress(match[1] + '@gmail.com', match[2]);
+  const address = value?.toLowerCase();
+  if (!isFamilyGmailAddress(address)) throw Error('Reconnect Gmail to check the household address.');
+  return address;
 }
 
 async function gmailGet(token, path, params) {

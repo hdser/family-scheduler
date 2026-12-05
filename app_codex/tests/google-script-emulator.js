@@ -10,7 +10,7 @@ export async function googleScriptFixture(setup) {
     ...setup,
     apiKey: 'demo',
     projectId,
-    address: 'fixture+teamsheet-123@gmail.com',
+    address: 'fixture+kinday-123456abcdef@gmail.com',
     timezone: 'Europe/Stockholm',
     people: [],
   };
@@ -45,6 +45,7 @@ export async function googleScriptFixture(setup) {
     config,
     PropertiesService: {
       getUserProperties: () => ({
+        getKeys: () => [...stored.keys()],
         getProperty: (k) => stored.get(k),
         setProperty: (k, v) => stored.set(k, v),
         deleteProperty: (k) => stored.delete(k),
@@ -116,6 +117,7 @@ export async function googleScriptFixture(setup) {
           '--data-binary',
           '@-',
         ];
+        if (!opts.payload) args.splice(-2);
         if (opts.headers.Authorization) args.push('--header', 'Authorization: ' + opts.headers.Authorization);
         const result = execFileSync('curl', [...args, local], { input: opts.payload, encoding: 'utf8' }),
           i = result.lastIndexOf('\n');
@@ -134,6 +136,12 @@ export async function googleScriptFixture(setup) {
       vm.runInContext('KinDayRunner.sync(config)', context);
     },
     stop: () => vm.runInContext('KinDayRunner.stop()', context),
+    preview(id,key) { return context.KinDayRunner.previewFamily({apiKey:'demo',projectId},id,key); },
+    enable(id,key) { return context.KinDayRunner.enableFamily({apiKey:'demo',projectId},id,key); },
+    check(id) {
+      stored.set('family.' + id + '.cursor',JSON.stringify({from:Math.floor(+now/1000)-120}));
+      context.KinDayRunner.checkFamilies();
+    },
     triggers,
   };
 }

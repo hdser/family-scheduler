@@ -61,6 +61,17 @@ service cloud.firestore {
           request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastRun']) && request.resource.data.lastRun == request.time;
         allow delete: if (manager() && active()) || cleaner();
       }
+      // This short-lived envelope uses a random key sent separately to Google.
+      match /mailSetup/{id} {
+        allow get: if (id == 'current' && resource.data.expires > request.time) || manager();
+        allow list: if cleaner();
+        allow create, update: if id == 'current' && manager() && active() &&
+          request.resource.data.keys().hasOnly(['expires','iv','ciphertext']) &&
+          request.resource.data.expires > request.time && request.resource.data.expires <= request.time + duration.value(12,'m') &&
+          request.resource.data.iv.matches('^[A-Za-z0-9_-]{16}$') &&
+          request.resource.data.ciphertext is string && request.resource.data.ciphertext.size() <= 15000;
+        allow delete: if manager() || (id == 'current' && anonymous() && active() && role() == 'mail');
+      }
       match /mailEvents/{message} {
         function mailWriter() { return anonymous() && active() && role() == 'mail'; }
         function envelope() {

@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><base target="_top">
+<style>
+body{font:1rem/1.5 system-ui,sans-serif;color:#142039;background:#f6f7fa;margin:0;padding:24px}
+main{max-width:28rem;margin:6vh auto;background:white;border-radius:20px;padding:24px}
+h1{font-size:1.55rem;line-height:1.2} button{background:#244cdf;color:white;font:inherit;font-weight:650;border:0;border-radius:10px;padding:12px 18px;min-height:48px}button:disabled{opacity:.55}
+</style></head><body><main><b>KinDay</b><h1>Turn on automatic Gmail sync?</h1>
+<p>Google will check your family forwarding address about every five minutes. Approved new events are encrypted before they reach the family calendar.</p>
+<button id="approve" disabled>Turn on automatic sync</button><p id="status" role="status">Opening your setup…</p>
+<script>
+const button = document.getElementById('approve'), status = document.getElementById('status');
+google.script.url.getLocation(location => {
+  const family = location.parameter.family, key = location.hash;
+  if (!/^[a-f0-9]{32}$/.test(family) || !/^[A-Za-z0-9_-]{43}$/.test(key)) {
+    status.textContent = 'Return to KinDay and tap Turn on automatic sync again to finish connecting.'; return;
+  }
+  google.script.run.withSuccessHandler(address => {
+    status.textContent = 'Forwarding address: ' + address;
+    button.disabled = false;
+  }).withFailureHandler(error => {
+    status.textContent = error.message || 'Return to KinDay and retry setup.';
+  }).previewFamilyMail(family,key);
+  button.onclick = () => {
+    button.disabled = true; status.textContent = 'Connecting your calendar…';
+    google.script.run.withSuccessHandler(() => {
+      button.hidden = true; status.textContent = 'Automatic sync is on. Close this tab to return to KinDay.';
+    }).withFailureHandler(error => {
+      button.disabled = false; status.textContent = error.message || 'Return to KinDay and retry setup.';
+    }).enableFamilyMail(family,key);
+  };
+});
+</script></main></body></html>

@@ -1,4 +1,4 @@
-import { gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from './gmail-mailbox.js';
+import { isFamilyGmailAddress, gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from './gmail-mailbox.js';
 
 const gmailScope = 'https://www.googleapis.com/auth/gmail.readonly';
 let loading;
@@ -75,7 +75,7 @@ export function gmailSession(clientId) {
   return {
     clear,
     restore(saved) {
-      if (address === saved?.address || !/^[a-z0-9.]+\+teamsheet-[a-f0-9]{24}@gmail\.com$/.test(saved?.address || '')) return;
+      if (address === saved?.address || !isFamilyGmailAddress(saved?.address)) return;
       clear();
       address = saved.address;
       mailbox = address.split('+')[0] + '@gmail.com';

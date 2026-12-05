@@ -202,3 +202,36 @@ test('the Google timer installs once, refreshes its anonymous credential and del
   await home.revokeRole('mail'); assert.throws(()=>timer.sync(),/403/);
   timer.stop(); assert.equal(timer.triggers.length,0);
 });
+
+test('phone pairing is encrypted, bound to the inbox, consumed once and revocable per family', cloudTest, async t => {
+  const owner = await device(t), home = await owner.client.create(), setup = await home.mailSetup();
+  const address = 'fixture+kinday-123456abcdef@gmail.com';
+  const config = {...setup,address,people:[],timezone:'Europe/Stockholm'};
+  const {googleScriptFixture} = await import('./google-script-emulator.js');
+  const timer = await googleScriptFixture(setup);
+  const wrong = await home.prepareMailPair({...config,address:address.replace('fixture','another')});
+  assert.throws(() => timer.enable(setup.householdId,wrong),/Google account/);
+  const key = await home.prepareMailPair(config);
+  assert.throws(() => timer.enable(setup.householdId,wrong),/newer setup/);
+  assert.equal(timer.triggers.length,0);
+  assert.equal(timer.preview(setup.householdId,key),address);
+  assert.equal(timer.triggers.length,0);
+  const pairPath = database + 'privateVaults/' + setup.householdId + '/mailSetup/current';
+  const raw = await (await fetch(pairPath)).text();
+  assert.ok(raw.includes('ciphertext'));
+  for (const secret of [key,address,setup.capability,setup.deliveryKey,home.access.key]) assert.ok(!raw.includes(secret));
+  assert.equal(timer.enable(setup.householdId,key),true);
+  assert.throws(() => timer.enable(setup.householdId,key),/expired/);
+  assert.ok(await home.mailStatus());
+  const second = await device(t), home2 = await second.client.create(), setup2 = await home2.mailSetup();
+  const key2 = await home2.prepareMailPair({...config,...setup2,address:address.replace('abcdef','000001')});
+  timer.enable(setup2.householdId,key2);
+  assert.equal(timer.triggers.length,1);
+  timer.check(setup.householdId);
+  assert.equal((await home.getRows()).filter(r=>r.collection==='events').length,1);
+  assert.equal((await home2.getRows()).filter(r=>r.collection==='events').length,0);
+  await home.revokeRole('mail'); timer.check(setup.householdId);
+  assert.equal(timer.triggers.length,1);
+  await home2.revokeRole('mail'); timer.check(setup2.householdId);
+  assert.equal(timer.triggers.length,0);
+});

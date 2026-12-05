@@ -2,6 +2,13 @@
   "timeZone": "Etc/UTC",
   "runtimeVersion": "V8",
   "dependencies": { "enabledAdvancedServices": [{ "userSymbol": "Gmail", "version": "v1", "serviceId": "gmail" }] },
+  "webapp": { "access": "ANYONE", "executeAs": "USER_ACCESSING" },
+  "urlFetchWhitelist": [
+    "https://identitytoolkit.googleapis.com/v1/",
+    "https://securetoken.googleapis.com/v1/token",
+    "https://firestore.googleapis.com/v1/projects/"
+  ],
+  "exceptionLogging": "NONE",
   "oauthScopes": [
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/script.scriptapp",
