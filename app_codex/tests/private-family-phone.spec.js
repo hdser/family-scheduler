@@ -3,12 +3,12 @@ import { randomUUID } from 'node:crypto';
 import { button, dialog, openSettings, submitAccount } from './connected-household.js';
 import { origin, ports } from './spark-emulators.js';
 
-async function newFamily(page, name, shared = false) {
+async function newFamily(page, name, shared = false, childName = 'Juno Fixture') {
   await page.goto('/');
   await button(page, 'Create a private household').click();
   const sheet = dialog(page);
   await sheet.getByLabel('Household name').fill(name);
-  await sheet.getByLabel('Children’s names').fill('Juno Fixture');
+  await sheet.getByLabel('Children’s names').fill(childName);
   await sheet.getByLabel('Adults’ names').fill('Robin Fixture');
   if (shared) await sheet.getByRole('radio', { name: 'Sync privately across phones' }).check();
   else await expect(sheet.getByRole('radio', { name: 'On this device' })).toBeChecked();
@@ -175,7 +175,7 @@ test('a trusted phone reopens a queued private edit offline and delivers it to t
 });
 
 test('a family Gmail connection yields one shareable address and reviews only the mail sent there', async ({ page }) => {
-  const inbox = 'fictional.parent@gmail.com', subject = 'Garden rehearsal', expectedScope = 'https://www.googleapis.com/auth/gmail.readonly';
+  const inbox = 'fictional.parent@gmail.com', subject = 'School concert', expectedScope = 'https://www.googleapis.com/auth/gmail.readonly';
   let chooserLoads = 0, address = '', loadedBodies = 0;
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ text }) => { window.fixtureShared = text; } });
@@ -202,17 +202,17 @@ test('a family Gmail connection yields one shareable address and reviews only th
       data = { messages: [{ id: 'notice' }, { id: 'unrelated' }] };
     } else {
       const id = path.split('/').pop();
-      const headers = [{ name: 'To', value: id === 'notice' ? address : inbox }, { name: 'Subject', value: id === 'notice' ? subject : 'Private unrelated message' }];
+      const headers = [{ name: 'To', value: id === 'notice' ? address : inbox }, {name:'From', value:'Another Adult <adult@example.org>'}, { name: 'Subject', value: id === 'notice' ? subject : 'Private unrelated message' }];
       data = { id, labelIds: ['INBOX'], internalDate: String(Date.UTC(2031, 1, 1)), payload: { headers } };
       if (url.searchParams.get('format') === 'full') {
         expect(id).toBe('notice'); loadedBodies++;
-        const content = Buffer.from('Hello parents,\nGarden rehearsal for Juno Fixture on 2031-02-04 from 16:00 to 18:00 at Maple Hall.\nBest regards,\nFictional confidential footer');
+        const content = Buffer.from('Hello parents,\nSchool concert for Mira on 15 December 2026 from 15:00 to 16:00 at Maple Hall.\nBest regards,\nFictional confidential footer');
         Object.assign(data.payload, { mimeType: 'text/plain', body: { data: content.toString('base64url'), size: content.length } });
       }
     }
     await route.fulfill({ json: data });
   });
-  await newFamily(page, 'Gmail local fixture');
+  await newFamily(page, 'Gmail local fixture', false, 'Mira');
   await openSettings(page);
   const sheet = dialog(page);
   expect(chooserLoads).toBe(0);
@@ -247,6 +247,7 @@ test('a family Gmail connection yields one shareable address and reviews only th
   await sheet.getByRole('button', { name: new RegExp(subject) }).click();
   await expect(sheet.getByRole('heading', { name: 'Review email' })).toBeVisible();
   await expect(sheet.locator('.email-item')).toHaveCount(1);
+  await expect(sheet.locator('[data-email-meta]')).toHaveText('Mira · Maple Hall');
   await button(sheet, 'Add selected').click();
   await expect(sheet.getByRole('heading', { name: new RegExp(subject) })).toBeVisible();
   expect(loadedBodies).toBe(1);
@@ -303,7 +304,7 @@ test('fresh setup from an empty browser to the first shared event on a second ph
 
 test('an on-device family catches up visible Gmail forwards, pauses offline and reconnects without a hosted calendar', async ({page,context}) => {
   const inbox = 'device.fixture@gmail.com', cloud = [], full = [];
-  let address, searches = 0, selections = 0, serverError = false, delivered;
+  let address, searches = 0, selections = 0, serverError = false, delivered, subject, forwardedBody;
   page.on('request',req=>{
     if (/firestore\.googleapis|identitytoolkit\.googleapis|script\.google\.com|:(18089|19089)\//.test(req.url())) cloud.push(req.url());
   });
@@ -321,14 +322,22 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
     const id=path.split('/').pop();
     if(url.searchParams.get('format')==='full') full.push(id);
     return route.fulfill({json:{id,internalDate:String(delivered),labelIds:['SENT'],payload:{mimeType:'text/plain',
-      headers:[{name:'To',value:id==='one'?address:inbox},{name:'From',value:inbox},{name:'Subject',value:'Fwd: Rehearsal'}],
-      body:{data:Buffer.from('Garden rehearsal on 2031-02-04 from 16:00 to 18:00 at Maple Hall.').toString('base64url')}}}});
+      headers:[{name:'To',value:id==='one'?address:inbox},{name:'From',value:inbox},{name:'Subject',value:'Fwd: ' + subject}],
+      body:{data:Buffer.from(forwardedBody).toString('base64url')}}}});
   });
   const base = Date.now();
   await page.clock.install({time:new Date(base)});
-  await newFamily(page,'Phone calendar');
+  await newFamily(page,'Practice family',false,'Mira');
   const sheet = dialog(page);
   await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  const guideLink = sheet.getByRole('link',{name:'Try your first family email'});
+  const [guide] = await Promise.all([page.waitForEvent('popup'), guideLink.click()]);
+  await expect(guide.getByRole('heading',{name:'Try your first family email'})).toBeVisible();
+  subject = await guide.locator('#sample-subject').innerText();
+  const sample = await guide.locator('#sample-message').innerText();
+  forwardedBody = ['---------- Forwarded message ---------', 'From: Swim School <swim@example.org>',
+    'Date: Sat, 5 Dec 2026 at 08:00', 'Subject: ' + subject, 'To: ' + inbox, '', sample].join('\n');
+  await guide.close();
   await button(sheet,'Connect family Gmail').click();
   address=await sheet.getByLabel('Household forwarding address').inputValue();
   await button(sheet,'Turn on checks').click();
@@ -350,7 +359,7 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await expect(sheet.getByText(/^Last checked/)).toBeVisible();
   expect(cloud).toEqual([]);
   const raw = await storedRecords(page);
-  expect(raw).not.toContain('foreground-fixture'); expect(raw).not.toContain('Garden rehearsal');
+  expect(raw).not.toContain('foreground-fixture'); expect(raw).not.toContain('swim@example.org');
   const beforeTimer=searches;
   await page.clock.fastForward(300001);
   await expect.poll(()=>searches).toBeGreaterThan(beforeTimer);
@@ -370,7 +379,12 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   const stopped=searches;
   await visibility(true); await visibility(false);
   await button(dialog(page),'Close').click();
-  await button(page,'Calendar').click(); await page.getByLabel('Go to date').fill('2031-02-04');
-  await expect(page.locator('.planner-agenda').getByRole('button',{name:/Rehearsal.*Maple Hall/})).toHaveCount(1);
+  await button(page,'Calendar').click(); await page.getByLabel('Go to date').fill('2026-12-12');
+  const practice = page.locator('.planner-agenda').getByRole('button',{name:/Swimming practice.*Mira.*Central Pool/});
+  await expect(practice).toHaveCount(1);
+  await practice.click();
+  await expect(sheet.getByRole('heading',{name:'Swimming practice'})).toBeVisible();
+  await expect(sheet).toContainText('10:00');
+  await expect(sheet).toContainText('11:00');
   expect(searches).toBe(stopped); expect(cloud).toEqual([]);
 });

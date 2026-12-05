@@ -100,6 +100,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
     await cp(join(root, 'web', file), join(publicDir, file), { recursive: true });
   }
   if (config.spark) {
+    await cp(join(root, 'web/spark/test-email.html'), join(publicDir, 'test-email.html'));
     const dir = join(buildRoot, 'google-sync');
     await mkdir(dir, {recursive:true});
     const license = await readFile(join(root,'node_modules/@noble/ciphers/LICENSE'),'utf8');

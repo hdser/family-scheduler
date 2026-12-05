@@ -1,6 +1,8 @@
 import { googleSyncSetup } from './google-sync-setup.js';
 import { btn, external, field, H, isOwner, rowButton, section, submit } from './ui.js';
 
+export const firstEmailGuide = '<a class="button" href="/test-email.html" target="_blank" rel="noopener noreferrer">Try your first family email</a>';
+
 function connectedAddress(s) {
   const config = s.settings?.gmailForwarding;
   return config?.status === 'connected' ? config.address : '';
@@ -42,7 +44,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
       '<ol class="forwarding-steps"><li><b>Connect an inbox.</b> Google asks for read-only access to the messages and settings of the entire Gmail account you choose.</li>' +
       '<li><b>Copy your family address.</b> The address includes the Gmail username you choose and a family tag. Everyone can forward a whole message to it from their own email app.</li>' +
       '<li><b>Turn on checks.</b> From the connected inbox, forward a notice with a clear date and time to the family address. Tap <b>Check now</b> to see it on your calendar. Use <b>Review forwarded mail</b> for older messages and notices that need a decision.</li></ol>' +
-      connect + (s.online === false ? '<p class="hint">Connect to the internet to choose an inbox.</p>' : '') + localNotice +
+      connect + firstEmailGuide + (s.online === false ? '<p class="hint">Connect to the internet to choose an inbox.</p>' : '') + localNotice +
       '<details><summary>Why does Google show a warning?</summary><p>Google labels apps that have yet to complete verification for this mailbox permission. KinDay searches for mail addressed to your family and reads the selected message on this device. The permission itself covers the whole mailbox.</p>' +
       external('Google’s explanation of Gmail permissions', 'https://developers.google.com/workspace/gmail/api/auth/scopes') + '</details>' +
       rowButton('Add from email', 'Paste a message or open an .eml file on this device without connecting Gmail.', 'describe', '', 'mail', 'email')];
@@ -52,7 +54,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
     (owner && s.gmailAvailable ? (connectedAddress(s) === address
       ? rowButton('Review forwarded mail', 'Choose what to add to your calendar.', 'forwarded-mail', '', 'inbox')
       : '<p>To review mail on this device, connect the Gmail account for this address.</p>' + connect) : '') +
-    (owner && s.gmailAvailable && connectedAddress(s) === address ? '<div data-device-checks>' + deviceChecks(s) + '</div>' : '') +
+    (owner && s.gmailAvailable && connectedAddress(s) === address ? '<div data-device-checks>' + deviceChecks(s) + '</div>' + firstEmailGuide : '') +
     (owner && s.privateFamily && !s.localFamily && connectedAddress(s) === address &&
       (s.gmailSyncAvailable || modal.lastGoogleRun || modal.pairPending) ? googleSyncSetup(modal, s.gmailSyncAvailable, s.online) : '') +
     (owner && s.gmailAvailable && connectedAddress(s) === address ? '<details><summary>When someone else forwards a notice</summary><p>Open <b>Review forwarded mail</b> to choose what goes on the calendar. To automatically accept future notices from someone you trust, create a filter in the receiving Gmail account on a computer. Set <b>From</b> to their email and <b>To</b> to your full family address. Choose <b>Apply the label</b> and create or select <b>KinDay/Auto</b>. New matching notices with clear dates can then appear on the next check.</p></details>' : '') +
