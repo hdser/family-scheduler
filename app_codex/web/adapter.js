@@ -992,9 +992,23 @@ export const store = {
     notify();
     await snapshot();
   },
+  async googleMailStatus() {
+    gmailHousehold();
+    return privateSession?.mailStatus?.() || '';
+  },
+  async googleMailScriptConfig() {
+    const household = gmailHousehold(), session = privateSession, active = epoch;
+    if (!session || state.localFamily || !gmail.settings?.address || !runtime.firebase) throw Error('Open a synced private family and connect its Gmail address.');
+    const address = gmail.settings.address;
+    const setup = await session.mailSetup(address);
+    if (active !== epoch || household !== state.household.id || gmail.settings?.address !== address) throw Error('Open the family mailbox again.');
+    return {...setup, apiKey:runtime.firebase.apiKey, projectId:runtime.firebase.projectId, address:gmail.settings.address,
+      timezone:state.household.timezone, people:state.people.map(({id,name}) => ({id,name}))};
+  },
   async disconnectGmailForwarding() {
     gmailHousehold(Boolean(state.privateFamily && !state.localFamily));
-    if (privateSession) await privateSession.write('household','settings', current => {
+    if (privateSession && !state.localFamily) await privateSession.disconnectMail();
+    else if (privateSession) await privateSession.write('household','settings', current => {
       const { gmailAddress, ...settings } = current;
       return settings;
     });

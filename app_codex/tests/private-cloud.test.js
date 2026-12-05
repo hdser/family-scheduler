@@ -164,3 +164,41 @@ test('one phone uses independent family identities, retires one and resumes an i
   assert.deepEqual(await other.getRows(),[]);
   await other.destroy();
 });
+
+test('a closed-phone mail delivery reaches a viewer and editor once and its credential is revocable', cloudTest, async t => {
+  const { getAuth } = await import('firebase/auth');
+  const { setDoc } = await import('firebase/firestore');
+  const { sealVault } = await import('../shared/private-vault.js');
+  const owner = await device(t), home = await owner.client.create(), setup = await home.mailSetup();
+  const reader = await device(t, setup.householdId), viewer = await reader.client.open(await home.invite('viewer'));
+  const writer = await device(t,setup.householdId), uid = getAuth(writer.db.app).currentUser.uid;
+  const root = ['privateVaults',setup.householdId];
+  await setDoc(doc(writer.db,...root,'devices',uid),{role:'mail',capability:setup.capability});
+  const message = 'a'.repeat(64), ref = doc(writer.db,...root,'mailEvents',message);
+  const row = {collection:'events', fields:{title:'Rowing practice',start:'2031-02-04T16:00',personIds:[]}};
+  const envelope = await sealVault({key:setup.deliveryKey,householdId:setup.householdId+'_'+message,revision:1,data:row});
+  await setDoc(ref,envelope); await setDoc(ref,envelope);
+  await assert.rejects(getDocFromServer(ref),/permission/i);
+  await assert.rejects(getDocsFromServer(collection(writer.db,...root,'items')),/permission/i);
+  const preview = (await viewer.getRows()).find(r=>r.collection==='events');
+  assert.equal(preview.data.title,'Rowing practice');
+  await home.getRows();
+  await home.write('events',preview.id,old=>({...old,place:'Changed by family'}));
+  await setDoc(ref,envelope);
+  const rows = (await home.getRows()).filter(r=>r.collection==='events');
+  assert.equal(rows.length,1); assert.equal(rows[0].data.place,'Changed by family');
+  await home.revokeRole('mail');
+  await assert.rejects(setDoc(ref,envelope),/permission/i);
+});
+
+test('the Google timer installs once, refreshes its anonymous credential and delivers through real REST rules',cloudTest,async t=>{
+  const owner=await device(t), home=await owner.client.create(), setup=await home.mailSetup();
+  const {googleScriptFixture}=await import('./google-script-emulator.js');
+  const timer=await googleScriptFixture(setup);
+  timer.install(); timer.install(); assert.equal(timer.triggers.length,1); assert.equal(timer.triggers[0].minutes,5);
+  assert.ok(await home.mailStatus()); timer.sync(); timer.sync();
+  const events=(await home.getRows()).filter(r=>r.collection==='events');
+  assert.equal(events.length,1); assert.equal(events[0].data.place,'Maple Hall');
+  await home.revokeRole('mail'); assert.throws(()=>timer.sync(),/403/);
+  timer.stop(); assert.equal(timer.triggers.length,0);
+});

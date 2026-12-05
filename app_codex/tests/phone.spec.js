@@ -1905,3 +1905,41 @@ test('a parent reviews a team fixture, saves a portable copy and adds a possible
   await sheet.getByRole('button',{name:'Keep fixtures and save available crests'}).click();
   await expect(sheet.getByText('All selected fixtures were already on your calendar.')).toBeVisible();
 });
+
+test('calendar gestures page days, weeks and months and keep vertical gestures and event taps distinct', {tag:'@description'}, async ({ page }) => {
+  await page.goto('/?calendar=day');
+  const jump = page.getByLabel('Go to date');
+  await expect(jump).toHaveValue('2026-10-17');
+  const nav = page.locator('[data-calendar-pages]');
+  const strip = page.locator('.week-strip');
+  const box = await strip.boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  async function swipe(dx, dy, area=box) {
+    const x = area.x + area.width/2, y = area.y + area.height/2;
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart', touchPoints:[{x,y}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove', touchPoints:[{x:x+dx,y:y+dy}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd', touchPoints:[]});
+  }
+  await swipe(-85,2); await expect(jump).toHaveValue('2026-10-18');
+  await swipe(85,-2); await expect(jump).toHaveValue('2026-10-17');
+  await swipe(4,-55); await expect(jump).toHaveValue('2026-10-17');
+  await page.getByRole('button',{name:'Week',exact:true}).click();
+  const grid = page.locator('.planner-scroll');
+  // Families with many columns pan across the current week before paging to the next.
+  await grid.locator('.planner-inner').evaluate(el=>{el.style.minWidth='900px';});
+  const area = await grid.boundingBox(); area.height = 80;
+  await grid.evaluate(el=>{el.scrollLeft=0;});
+  await swipe(-85,2,area); await expect(jump).toHaveValue('2026-10-17');
+  await grid.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
+  await swipe(-85,2,area); await expect(jump).toHaveValue('2026-10-24');
+  await jump.fill('2026-10-17');
+  await page.setViewportSize({width:1280,height:850});
+  await page.getByRole('button',{name:'Week',exact:true}).click();
+  await nav.focus(); await page.keyboard.press('ArrowRight'); await expect(jump).toHaveValue('2026-10-24');
+  await page.getByRole('button',{name:'Month',exact:true}).click();
+  const month = await page.locator('.month-grid').boundingBox();
+  await page.mouse.move(month.x+200,month.y+20); await page.mouse.down(); await page.mouse.move(month.x+70,month.y+24,{steps:6}); await page.mouse.up();
+  await expect(jump).toHaveValue('2026-11-01');
+  await page.mouse.wheel(-100,0); await page.mouse.wheel(-100,0); await expect(jump).toHaveValue('2026-10-01');
+  await jump.fill('2027-01-04'); await expect(page.locator('#page-description')).toContainText('January');
+});

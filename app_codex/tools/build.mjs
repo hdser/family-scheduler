@@ -97,6 +97,14 @@ export async function buildApp({ server = true, output, preview = false, emulato
   for (const file of ['index.html', 'style.css', 'manifest.webmanifest', 'icons']) {
     await cp(join(root, 'web', file), join(publicDir, file), { recursive: true });
   }
+  if (config.spark) {
+    const dir = join(publicDir, 'google-sync');
+    await mkdir(dir, {recursive:true});
+    const license = await readFile(join(root,'node_modules/@noble/ciphers/LICENSE'),'utf8');
+    await build({...options, entryPoints:['google-sync/runner.js'], format:'iife', globalName:'KinDayRunner', target:'es2020', minify:false,
+      banner:{js:'/* ' + license + ' */'}, outfile:join(dir,'runner.txt')});
+    await cp(join(root,'google-sync/appsscript.json'),join(dir,'appsscript.json'));
+  }
   const contact = config.localOnly ? '' : process.env.PRIVACY_CONTACT || '';
   if (contact && !/^[^<>\s@]+@[a-z\d.-]+\.[a-z]+$/i.test(contact))
     throw Error('PRIVACY_CONTACT must be a contact email.');

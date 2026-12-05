@@ -1,8 +1,10 @@
+import { scriptFile } from './google-sync-setup.js';
 import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
 import { readEmailFile } from './email-file.js';
 import { pruneDrafts } from './local.js';
 import { canUseFamilyGmail, familyMailAddress } from './gmail-forwarding-ui.js';
+import { bindCalendarNavigation } from './calendar-navigation.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, onboarding, todayOf, monthMove, entries } from './screens.js';
 import { calendarCategories, normalizeCalendarPreferences, normalizeCalendarScopes } from './calendar.js';
@@ -171,6 +173,11 @@ function open(m, replace = false, writeRoute = true) {
     // Load the chooser on entering forwarding settings. The next tap can open Google's
     // consent popup while the browser still grants transient user activation.
     void store.prepareGmailConsent().catch(() => {});
+    if (s.privateFamily && !s.localFamily && familyMailAddress(s)) {
+      void store.googleMailStatus().then(last => {
+        if (stack.at(-1) === m && last) { m.lastGoogleRun = last; drawSheet(true); }
+      }).catch(() => {});
+    }
   }
   if (m.name === 'import' && s.mode === 'demo' && m.draft?.files?.length)
     openImageEntry(m, ui, sheet.querySelector('form'), open);
@@ -417,6 +424,9 @@ function applyQuery() {
     open({ name, id: p.get(name) }, false, false);
   }
 }
+const gridObserver = new ResizeObserver(entries => {
+  for (const {target} of entries) target.toggleAttribute('data-horizontal-scroll', target.scrollWidth > target.clientWidth + 2);
+});
 function draw() {
   if (s.deletingAccount) {
     if (sheet.open) dismiss();
@@ -512,6 +522,8 @@ function draw() {
     app.innerHTML = m;
     lastMarkup = m;
     const nextGrid = app.querySelector('.planner-scroll');
+    gridObserver.disconnect();
+    if (nextGrid) gridObserver.observe(nextGrid);
     if (previousGrid && nextGrid && gridKey === app.querySelector('.planner-day-column')?.dataset.date) {
       nextGrid.scrollLeft = scrollLeft;
       nextGrid.scrollTop = scrollTop;
@@ -702,16 +714,8 @@ async function handle(t) {
     draw();
     return;
   }
-  if (a === 'move') {
-    ui.date =
-      ui.period === 'month'
-        ? monthMove(ui.date, Number(value))
-        : addDays(ui.date, Number(value) * (ui.period === 'week' ? 7 : 1));
-    draw();
-    return;
-  }
-  if (a === 'date' || a === 'date-today' || a === 'planner-day') {
-    ui.date = a === 'date-today' ? todayOf(s) : id;
+  if (a === 'date' || a === 'planner-day') {
+    ui.date = id;
     if (a === 'planner-day') {
       ui.view = 'calendar';
       ui.period = 'day';
@@ -909,6 +913,14 @@ async function handle(t) {
     if (stack.at(-1) !== current || household !== s.household?.id || user !== s.user?.uid) return;
     drawSheet(true);
     if (s.settings?.gmailForwarding?.status === 'connected') notify('Your household forwarding address is ready.');
+    return;
+  }
+  if (a === 'gmail-script-manifest' || a === 'gmail-script-code') {
+    const manifest = a === 'gmail-script-manifest', household = s.household?.id;
+    const content = await scriptFile(manifest ? 'manifest' : 'code', store.googleMailScriptConfig);
+    if (household !== s.household?.id || stack.at(-1)?.name !== 'forwarding') return;
+    try { await navigator.clipboard.writeText(content); notify(manifest ? 'Manifest copied.' : 'Private family script copied.'); }
+    catch { await saveFile(new Blob([content], {type:'text/plain'}), manifest ? 'appsscript.json' : 'Code.gs'); notify('File saved. Open it to copy the contents.'); }
     return;
   }
   if (a === 'gmail-share') {
@@ -1159,6 +1171,11 @@ async function handle(t) {
   }
   open({ name: a, id, value });
 }
+bindCalendarNavigation(app, direction => {
+  if (sheet.open || ui.view !== 'calendar') return;
+  ui.date = ui.period === 'month' ? monthMove(ui.date, direction) : addDays(ui.date, direction * (ui.period === 'week' ? 7 : 1));
+  draw();
+});
 document.addEventListener('click', async (e) => {
   const target = e.target.closest('[data-action]');
   if (!target || target.disabled || busy) return;
@@ -1228,6 +1245,7 @@ document.addEventListener('invalid', (e) => {
   if (fields) fields.open = true;
 }, true);
 document.addEventListener('change', async (e) => {
+  if (e.target.matches('[data-calendar-jump]') && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) { ui.date = e.target.value; draw(); return; }
   const el = e.target;
   if (el.name === 'leaguePage' && el.closest('details')?.querySelector('[data-league-file]')) {
     el.closest('details').querySelector('[data-league-file]').href = el.value;
