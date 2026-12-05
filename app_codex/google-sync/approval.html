@@ -13,8 +13,12 @@ google.script.url.getLocation(location => {
   if (!/^[a-f0-9]{32}$/.test(family) || !/^[A-Za-z0-9_-]{43}$/.test(key)) {
     status.textContent = 'Return to KinDay and tap Turn on automatic sync again to finish connecting.'; return;
   }
-  status.textContent = 'Use the same Google account you connected in KinDay.';
-  button.disabled = false;
+  google.script.run.withSuccessHandler(address => {
+    status.textContent = 'Forwarding address: ' + address;
+    button.disabled = false;
+  }).withFailureHandler(error => {
+    status.textContent = error.message || 'Return to KinDay and retry setup.';
+  }).previewFamilyMail(family,key);
   button.onclick = () => {
     button.disabled = true; status.textContent = 'Connecting your calendar…';
     google.script.run.withSuccessHandler(() => {

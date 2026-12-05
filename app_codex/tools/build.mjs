@@ -108,6 +108,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
     await build({...options, entryPoints:['google-sync/runner.js'], format:'iife', globalName:'KinDayRunner', target:'es2020',
       banner:{js:'/* ' + license + ' */'}, footer:{js:[
         'function doGet(){return HtmlService.createHtmlOutput(' + JSON.stringify(approval) + ').setTitle("KinDay Gmail sync").addMetaTag("viewport","width=device-width, initial-scale=1");}',
+        'function previewFamilyMail(family,key){return KinDayRunner.previewFamily(' + project + ',family,key);}',
         'function enableFamilyMail(family,key){return KinDayRunner.enableFamily(' + project + ',family,key);}',
         'function checkFamilyMail(){KinDayRunner.checkFamilies();}'
       ].join('\n')}, outfile:join(dir,'Code.gs')});

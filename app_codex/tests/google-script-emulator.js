@@ -136,6 +136,7 @@ export async function googleScriptFixture(setup) {
       vm.runInContext('KinDayRunner.sync(config)', context);
     },
     stop: () => vm.runInContext('KinDayRunner.stop()', context),
+    preview(id,key) { return context.KinDayRunner.previewFamily({apiKey:'demo',projectId},id,key); },
     enable(id,key) { return context.KinDayRunner.enableFamily({apiKey:'demo',projectId},id,key); },
     check(id) {
       stored.set('family.' + id + '.cursor',JSON.stringify({from:Math.floor(+now/1000)-120}));

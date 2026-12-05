@@ -214,6 +214,12 @@ test('phone pairing is encrypted, bound to the inbox, consumed once and revocabl
   const key = await home.prepareMailPair(config);
   assert.throws(() => timer.enable(setup.householdId,wrong),/newer setup/);
   assert.equal(timer.triggers.length,0);
+  assert.equal(timer.preview(setup.householdId,key),address);
+  assert.equal(timer.triggers.length,0);
+  const pairPath = database + 'privateVaults/' + setup.householdId + '/mailSetup/current';
+  const raw = await (await fetch(pairPath)).text();
+  assert.ok(raw.includes('ciphertext'));
+  for (const secret of [key,address,setup.capability,setup.deliveryKey,home.access.key]) assert.ok(!raw.includes(secret));
   assert.equal(timer.enable(setup.householdId,key),true);
   assert.throws(() => timer.enable(setup.householdId,key),/expired/);
   assert.ok(await home.mailStatus());

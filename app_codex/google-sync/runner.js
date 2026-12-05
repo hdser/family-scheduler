@@ -261,31 +261,38 @@ function locked(operation) {
   if (!lock.tryLock(5000)) throw Error('A check is in progress. Try again in a moment.');
   try { return operation(); } finally { lock.releaseLock(); }
 }
+function readPair(project, householdId, key) {
+  if (!/^[a-f0-9]{32}$/.test(householdId) || !/^[A-Za-z0-9_-]{43}$/.test(key))
+    throw Error('Open automatic sync from the family’s Email forwarding screen.');
+  const base = { ...project, householdId };
+  const pairPath = db(base) + '/mailSetup/current';
+  let doc;
+  try { doc = request(pairPath, null, null, 'get'); }
+  catch { throw Error('Setup expired or was cancelled. Open KinDay and start setup again.'); }
+  const bytes = s => Uint8Array.from(Utilities.base64DecodeWebSafe(s + '='.repeat((4-s.length%4)%4)));
+  const aad = utf8(JSON.stringify(['family-team-sheet-vault',1,householdId,0]));
+  let input;
+  try {
+    const plain = gcm(bytes(key),bytes(doc.fields.iv.stringValue),aad).decrypt(bytes(doc.fields.ciphertext.stringValue));
+    input = JSON.parse(Utilities.newBlob(signed(plain)).getDataAsString('UTF-8'));
+  } catch { throw Error('A newer setup is available. Open KinDay and start setup again.'); }
+  if (input.householdId !== householdId || !/^[a-f0-9]{32}$/.test(input.capability) ||
+      !/^[A-Za-z0-9_-]{43}$/.test(input.deliveryKey) ||
+      !/^[a-z0-9.]+\+(?:kinday-[a-f0-9]{12}|teamsheet-[a-f0-9]{24})@gmail\.com$/.test(input.address) ||
+      !Array.isArray(input.people) || typeof input.timezone !== 'string')
+    throw Error('Open the family and restart setup.');
+  if (!isMailboxOwner(Gmail.Users.getProfile('me').emailAddress, input.address))
+    throw Error('Choose the Google account that receives the family forwarding address.');
+  const config = {...base, managed:true, capability:input.capability, deliveryKey:input.deliveryKey,
+    address:input.address, timezone:input.timezone, people:input.people};
+  return {config,doc};
+}
+export function previewFamily(project, householdId, key) {
+  return readPair(project, householdId, key).config.address;
+}
 export function enableFamily(project, householdId, key) {
   return locked(() => {
-    if (!/^[a-f0-9]{32}$/.test(householdId) || !/^[A-Za-z0-9_-]{43}$/.test(key))
-      throw Error('Open automatic sync from the family’s Email forwarding screen.');
-    const base = { ...project, householdId };
-    const pairPath = db(base) + '/mailSetup/current';
-    let doc;
-    try { doc = request(pairPath, null, null, 'get'); }
-    catch { throw Error('Setup expired or was cancelled. Open KinDay and start setup again.'); }
-    const bytes = s => Uint8Array.from(Utilities.base64DecodeWebSafe(s + '='.repeat((4-s.length%4)%4)));
-    const aad = utf8(JSON.stringify(['family-team-sheet-vault',1,householdId,0]));
-    let input;
-    try {
-      const plain = gcm(bytes(key),bytes(doc.fields.iv.stringValue),aad).decrypt(bytes(doc.fields.ciphertext.stringValue));
-      input = JSON.parse(Utilities.newBlob(signed(plain)).getDataAsString('UTF-8'));
-    } catch { throw Error('A newer setup is available. Open KinDay and start setup again.'); }
-    if (input.householdId !== householdId || !/^[a-f0-9]{32}$/.test(input.capability) ||
-        !/^[A-Za-z0-9_-]{43}$/.test(input.deliveryKey) ||
-        !/^[a-z0-9.]+\+(?:kinday-[a-f0-9]{12}|teamsheet-[a-f0-9]{24})@gmail\.com$/.test(input.address) ||
-        !Array.isArray(input.people) || typeof input.timezone !== 'string')
-      throw Error('Open the family and restart setup.');
-    if (!isMailboxOwner(Gmail.Users.getProfile('me').emailAddress, input.address))
-      throw Error('Choose the Google account that receives the family forwarding address.');
-    const config = {...base, managed:true, capability:input.capability, deliveryKey:input.deliveryKey,
-      address:input.address, timezone:input.timezone, people:input.people};
+    const {config,doc} = readPair(project, householdId, key);
     const data = JSON.stringify(config);
     if (utf8(data).length > 8500) throw Error('This household exceeds the Google sync profile limit.');
     const before = Object.fromEntries(['config','refresh','cursor','reported'].map(k => [k,readState(config,k)]));
@@ -299,7 +306,7 @@ export function enableFamily(project, householdId, key) {
       if (!ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'checkFamilyMail'))
         ScriptApp.newTrigger('checkFamilyMail').timeBased().everyMinutes(5).create();
       // Consume exactly the displayed setup and acknowledge the active timer in the same commit.
-      const docRoot = 'projects/' + base.projectId + '/databases/(default)/documents';
+      const docRoot = 'projects/' + config.projectId + '/databases/(default)/documents';
       request('https://firestore.googleapis.com/v1/' + docRoot + ':commit',{writes:[
         {delete:doc.name, currentDocument:{updateTime:doc.updateTime}},
         {transform:{document:docRoot + '/privateVaults/' + householdId + '/links/mail',
