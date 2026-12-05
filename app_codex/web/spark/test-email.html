@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Try your first family email · KinDay</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="account-page setup-guide">
+  <h1>Try your first family email</h1>
+  <p>Start with a test family and one swimming practice. You’ll know it worked when you can open the practice in Calendar and see its time, place and child.</p>
+
+  <h2>1. Open a test family</h2>
+  <p>On your phone, open KinDay in a new Chrome Incognito session. Keep the tab open throughout the test. For a permanent device-only calendar, use a regular browser tab. The offline KinDay Local APK supports pasted messages and email files.</p>
+  <p>Tap <strong>Create a private household</strong>. Call it <strong>Practice family</strong>, enter <strong>Mira</strong> under <strong>Children’s names</strong> and check the time zone. Leave <strong>On this device</strong> selected. Tap <strong>Create household</strong>. Today should show your new family with an empty schedule. <a href="/" target="_blank" rel="noopener">Open KinDay</a></p>
+
+  <h2>2. Connect the Gmail account you already use</h2>
+  <p>As the family owner, open <strong>Settings → Email forwarding → Connect family Gmail</strong>. Choose your personal Gmail account. Google asks for read-only access to the whole mailbox. KinDay uses the family tag and sender approval to decide which message bodies to open automatically. <a href="https://developers.google.com/workspace/gmail/api/auth/scopes">Google’s permission details</a></p>
+  <p>Back in KinDay, tap <strong>Copy address</strong>, then <strong>Turn on checks</strong>. The family address contains your Gmail username and a unique <strong>+kinday-</strong> tag. Use the complete address KinDay shows. Seeing <strong>Check now</strong> and <strong>Turn off checks</strong> means checks are enabled on this device.</p>
+
+  <h2>3. Forward one whole email</h2>
+  <p>In the connected Gmail account, send this fictional notice to your own ordinary address first. Open that message, tap <strong>Forward</strong>, paste the copied family address into <strong>To</strong>, then send. Leave the forwarded content as it is.</p>
+  <blockquote><p><strong>Subject</strong><br><span id="sample-subject">Swimming practice</span></p><p><strong>Message</strong><br><span id="sample-message">Swimming practice for Mira on 12 December 2026 from 10:00 to 11:00 at Central Pool.</span></p></blockquote>
+
+  <h2>4. Find it on the calendar</h2>
+  <p>Return to KinDay. In <strong>Email forwarding</strong>, tap <strong>Check now</strong> and look for <strong>Last checked</strong>. Close Settings, open <strong>Calendar → Go to date</strong> and choose <strong>12 December 2026</strong>. Use the <strong>Everyone</strong> filter. Open <strong>Swimming practice</strong>. You should see <strong>Mira, 10:00–11:00, Central Pool</strong>. Tap <strong>Check now</strong> again and confirm that the day still contains one practice.</p>
+
+  <h2>Try another setup</h2>
+  <details><summary>Another adult forwards a notice</summary>
+    <p>Share the family email address with the other adult. Ask them to send a notice with the subject <strong>School concert</strong> and the message “School concert for Mira on 15 December 2026 from 15:00 to 16:00 at Maple Hall.” On the owner’s phone, open <strong>Email forwarding → Review forwarded mail → Refresh</strong>. Open the concert, select it and tap <strong>Add selected</strong>. Check Calendar on 15 December.</p>
+    <p>To approve future messages from this person automatically, use Gmail on a computer. In the receiving inbox, open search options. Enter their address in <strong>From</strong> and your full family address in <strong>To</strong>. Choose <strong>Create filter → Apply the label</strong>, select or create <strong>KinDay/Auto</strong>, then save. Send a fresh notice to test it. <a href="https://support.google.com/mail/answer/6579?hl=en">Gmail’s filter instructions</a></p>
+  </details>
+  <details><summary>Someone changes the time or cancels</summary>
+    <p>Forward a new message saying “Swimming practice moved to 11:30 on 12 December 2026.” The original practice should still be at 10:00. You can find the message under <strong>Review forwarded mail</strong>. The current reader can show <strong>No schedule items found</strong> for a correction. Read the notice in Gmail, then open the existing practice in Calendar and edit its time. This release requires you to apply the change yourself.</p>
+  </details>
+  <details><summary>The phone was locked or offline</summary>
+    <p>With KinDay in the background, forward a fresh notice with a different title and time. Gmail receives it. Bring KinDay back to the foreground with internet access. It checks on return and about every five minutes while visible. Tap <strong>Reconnect Gmail</strong> if prompted after a reload or expired session. <strong>Waiting for internet</strong> means the device will catch up once it is online.</p>
+  </details>
+  <details><summary>See the practice on a second phone</summary>
+    <p>In the test family, open <strong>Settings → Private household access → Share across phones → Create shared copy</strong>. Save the owner recovery link privately. Under <strong>Private household access</strong>, choose <strong>Create viewer link</strong> or <strong>Create editor link</strong> and send that link privately to the second phone. Open it there and go to 12 December. Both phones should show Mira’s practice. The second parent can see the calendar without connecting Gmail. On the owner’s phone, check <strong>Email forwarding</strong> and turn checks on for the shared copy if needed.</p>
+  </details>
+  <details><summary>The practice is missing</summary>
+    <ol>
+      <li><strong>No “Connect family Gmail”.</strong> Open the web edition as the household owner. A demo, a viewer link and the offline APK have different controls.</li>
+      <li><strong>Google blocks access.</strong> Note the exact error on the Google screen. A blocked staging account may need to be added as a tester. You can still try the sample via <strong>Settings → Add from email → Find events and to-dos → Add selected</strong>.</li>
+      <li><strong>No message in “Review forwarded mail”.</strong> In Gmail, open the sent forward and compare its full To address with <strong>Copy address</strong>. Check Spam and Trash. In KinDay tap <strong>Refresh</strong>. Messages already automatically added can disappear from this list for the session.</li>
+      <li><strong>Message arrived but Calendar is empty.</strong> Look on the event’s date, select Everyone and enable the event’s category in Calendar settings. Earlier forwards, mail from other senders and uncertain dates can need manual review. <strong>Last checked</strong> records a mailbox check, even when it adds nothing.</li>
+    </ol>
+  </details>
+  <h2>Finish the trial</h2>
+  <p>Record the time you opened KinDay, the time the family address appeared and the time you found the practice. This separates setup effort from mail delivery. For a device-only trial, tap <strong>Turn off checks</strong> and close the Incognito session when finished. To remove Google’s permission, use your Google Account. <a href="https://myaccount.google.com/connections">Manage Google connections</a></p>
+  <p>If you created a shared copy just for the trial, it survives closing the tab. To remove it, check the family name is <strong>Practice family</strong>, then use <strong>Settings → Private household access → Delete private household</strong> and confirm. This deletes the shared test calendar for everyone using its links.</p>
+</main>
+</body>
+</html>

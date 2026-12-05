@@ -1,5 +1,5 @@
 import { btn, canEdit, H, icon, isOwner } from './ui.js';
-import { canUseFamilyGmail } from './gmail-forwarding-ui.js';
+import { canUseFamilyGmail, firstEmailGuide } from './gmail-forwarding-ui.js';
 
 export const guideTitle = 'How KinDay works';
 
@@ -55,7 +55,7 @@ function emailSteps(s) {
       ['inbox', 'Connect one family inbox', 'In Email forwarding, the owner chooses “Connect family Gmail.” Google grants read-only access to the whole selected mailbox. Your existing Gmail address works. KinDay creates a plus tag for this family.'],
       ['mail', 'Forward the whole message', 'Copy the family address. Everyone can forward to it from their own email app, even while the calendar is closed.'],
       ['tasks', 'Review and save', 'Open “Review forwarded mail” to choose what to add. Tap “Turn on checks” in Email forwarding to check about every five minutes while KinDay is open. An on-device family keeps its calendar on this phone. The original stays in Gmail.'],
-    ], action: btn('Email forwarding', 'forwarding') + (canEdit(s) ? paste : ''),
+    ], action: btn('Email forwarding', 'forwarding') + (isOwner(s) ? firstEmailGuide : '') + (canEdit(s) ? paste : ''),
   };
   if (s.mode === 'firebase' && !s.spark && s.settings?.forwardingAvailable !== false && canEdit(s)) return {
     steps: [

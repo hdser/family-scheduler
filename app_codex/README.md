@@ -6,6 +6,8 @@ A private household agenda for Android and the web. The original board runs inde
 
 Open **Settings → How KinDay works** for illustrated steps and shortcuts for your household. The guide opens offline in the Android app and in a previously loaded web app.
 
+To try a fresh family, follow [Try your first family email](https://phoneapp-bf45e.web.app/test-email.html). It gives you a sample to forward, the exact event to find, and separate checks for a second parent, a changed notice and a second phone. The web edition also links to it from **Settings → Email forwarding**.
+
 To clear a family calendar, the owner opens **Settings → Schedule files → Reset schedule**. Review the counts, optionally export a backup, then confirm **Reset schedule**. This clears the reviewed events, recurring activities, school and work slots, school breaks and to-dos, including attendance and dated exceptions. Family profiles, access, clubs, logos and settings stay available. Other people's changes after the review are kept. KinDay Local works offline. A shared household needs a connection, and this device must finish syncing any pending edits first.
 
 | What you want to do | KinDay Local for Android | KinDay on the web |
