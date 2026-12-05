@@ -77,7 +77,17 @@ export async function googleScriptFixture(setup) {
       Users: {
         getProfile: () => ({ emailAddress: 'fixture@gmail.com' }),
         Labels: { list: () => ({ labels: [] }) },
-        Messages: { list: () => ({ messages: [message] }), get: () => message },
+        Messages: {
+          list: () => ({ messages: [message] }),
+          get: (_user, _id, options) => {
+            if (
+              options.format === 'metadata' &&
+              options.fields !== 'id,internalDate,labelIds,payload(headers)'
+            )
+              throw Error('A candidate request must exclude message snippets.');
+            return message;
+          },
+        },
       },
     },
     UrlFetchApp: {

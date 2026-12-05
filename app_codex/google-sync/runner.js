@@ -70,29 +70,35 @@ function signIn(config, pair = false) {
   props().setProperty('refresh', refresh);
   return token;
 }
-function addressEquals(header, address) {
+function singleAddress(header) {
   const raw = String(header || '')
     .trim()
     .toLowerCase();
-  if (raw === address) return true;
-  // Accept one ordinary name <address> field. Leave complex lists for manual review.
-  const match = /^(?:"[^"\r\n]*"|[^<>,;"\r\n]*)\s*<([^<>\s]+)>$/.exec(raw);
-  return match?.[1] === address;
+  if (/^[^<>\s,;"]+@[^<>\s,;"]+$/.test(raw)) return raw;
+  // Leave groups, lists and unusual recipient syntax for manual review.
+  return /^(?:"[^"\r\n]*"|[^<>,;"\r\n]*)\s*<([^<>\s]+)>$/.exec(raw)?.[1] || '';
+}
+function isMailboxOwner(header, tagged) {
+  const address = singleAddress(header);
+  return (
+    /^[a-z0-9.]+@gmail\.com$/.test(address) &&
+    address.split('@')[0].replaceAll('.', '') === tagged.split('+')[0].replaceAll('.', '')
+  );
 }
 function eligible(mail, config, trustedLabel) {
   const labels = mail.labelIds || [],
     headers = mail.payload?.headers || [];
   if (labels.some((l) => ['SPAM', 'TRASH', 'DRAFT'].includes(l))) return false;
   if (
-    !headers.some((h) => /^(?:to|cc|delivered-to)$/i.test(h.name) && addressEquals(h.value, config.address))
+    !headers.some(
+      (h) => /^(?:to|cc|delivered-to)$/i.test(h.name) && singleAddress(h.value) === config.address,
+    )
   )
     return false;
   return (
     (trustedLabel && labels.includes(trustedLabel)) ||
     (labels.includes('SENT') &&
-      headers.some(
-        (h) => /^from$/i.test(h.name) && addressEquals(h.value, config.address.split('+')[0] + '@gmail.com'),
-      ))
+      headers.some((h) => /^from$/i.test(h.name) && isMailboxOwner(h.value, config.address)))
   );
 }
 function body(part) {
@@ -146,13 +152,23 @@ export function runPage(config, state, now, google, send) {
 }
 const gmail = {
   list: (q, pageToken) =>
-    Gmail.Users.Messages.list('me', { q, maxResults: 20, ...(pageToken ? { pageToken } : {}) }),
+    Gmail.Users.Messages.list('me', {
+      q,
+      maxResults: 20,
+      fields: 'messages(id),nextPageToken',
+      ...(pageToken ? { pageToken } : {}),
+    }),
   label: () => (Gmail.Users.Labels.list('me').labels || []).find((l) => l.name === 'KinDay/Auto')?.id,
   get(id, format) {
     try {
       return Gmail.Users.Messages.get('me', id, {
         format,
-        ...(format === 'metadata' ? { metadataHeaders: ['To', 'Cc', 'Delivered-To', 'From'] } : {}),
+        ...(format === 'metadata'
+          ? {
+              fields: 'id,internalDate,labelIds,payload(headers)',
+              metadataHeaders: ['To', 'Cc', 'Delivered-To', 'From'],
+            }
+          : { fields: 'id,internalDate,labelIds,payload' }),
       });
     } catch (error) {
       if (/not found|requested entity was not found/i.test(String(error))) return null;
@@ -209,7 +225,7 @@ export function sync(config) {
 }
 export function install(config) {
   const mailbox = Gmail.Users.getProfile('me').emailAddress.toLowerCase();
-  if (mailbox !== config.address.split('+')[0] + '@gmail.com')
+  if (!isMailboxOwner(mailbox, config.address))
     throw Error('Open this script in the Gmail account for the tagged address.');
   const token = signIn(config, true);
   if (!props().getProperty('cursor'))
