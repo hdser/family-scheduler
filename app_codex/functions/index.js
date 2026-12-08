@@ -1,3 +1,4 @@
+import { usesFederation, workerCredentials } from './ai-identity.js';
 import { hostedProviders } from './ai-config.js';
 import { onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -38,7 +39,8 @@ import {
 
 const region = process.env.FUNCTION_REGION || 'europe-west1';
 const mailKey = defineSecret('INBOUND_HMAC_SECRET');
-const modelKeys = Object.fromEntries(hostedProviders().map(name => [name, defineSecret(name.toUpperCase() + '_API_KEY')]));
+const federated = usesFederation();
+const modelKeys = Object.fromEntries((federated ? [] : hostedProviders()).map(name => [name, defineSecret(name.toUpperCase() + '_API_KEY')]));
 async function limitPairRequests(ip) {
   const bucket = Math.floor(Date.now() / 3600000),
     key = digest('pair-grant|' + bucket + '|' + ip),
@@ -155,11 +157,13 @@ export const processImport = onDocumentCreated(
     region,
     document: 'households/{h}/importJobs/{key}',
     secrets: Object.values(modelKeys),
+    ...(federated && process.env.KINDAY_AI_SERVICE_ACCOUNT ? { serviceAccount: process.env.KINDAY_AI_SERVICE_ACCOUNT } : {}),
     retry: true,
     timeoutSeconds: 150,
     memory: '512MiB',
   },
-  (event) => processJob(family(event.params.h), event.params.key, Object.fromEntries(Object.entries(modelKeys).map(([name, secret]) => [name, secret.value()]))),
+  (event) => processJob(family(event.params.h), event.params.key, federated
+    ? workerCredentials : (provider) => ({ key: modelKeys[provider]?.value() })),
 );
 export const updateReminderSchedule = onDocumentWritten(
   { region, document: 'households/{h}/{collection}/{item}', retry: true },

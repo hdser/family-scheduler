@@ -96,6 +96,12 @@ export function helpGuide(s, modal) {
   return [guideTitle, '<p class="guide-intro">' + H(whereSaved(s)) + '</p>' +
     topic('calendar', editable ? 'Save an event' : 'View an event', eventSteps,
       editable ? btn('Add to calendar', 'add') : '', openTopic) +
+    (editable ? topic('images', 'Add from a photo or chat screenshot', [
+      ['upload', 'Choose the image', 'Tap +, then “Import an image.” Choose a chat, invitation, school notice or timetable.'],
+      ['note', 'Pick out what matters', s.deviceOnly && !s.personalAi ? 'Read the image alongside the form and enter the details.' :
+        'You can leave the description empty, or say something like “Only add the Friday practice for Alva.” Choose a reader to send the image for review, or enter details yourself.'],
+      ['calendar', 'Review the calendar entries', 'Check the people, dates and times before saving.'],
+    ], btn('Import an image', 'import'), openTopic) : '') +
     topic('phones', 'Use a second phone', phoneSteps(s), access, openTopic) +
     topic('email', 'Bring in an email', mail.steps, mail.action, openTopic) + compareEditions(openTopic)];
 }

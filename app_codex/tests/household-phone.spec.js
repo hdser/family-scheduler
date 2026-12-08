@@ -151,13 +151,6 @@ test('a connected household can keep a screenshot offline and review its import 
   await button(page, 'Add to the schedule').click();
   await button(sheet, 'Import an image').click();
   await expect(sheet.getByLabel('Content', { exact: true })).toHaveCount(0);
-  async function chooseHostedReader() {
-    await sheet.getByRole('button', {name:/^Reader ·/}).click();
-    await sheet.getByLabel('Read emails, descriptions and images with').selectOption('hosted-anthropic');
-    await button(sheet, 'Use this reader').click();
-    await expect(sheet.getByRole('heading', {name:'Import an image'})).toBeVisible();
-  }
-  await chooseHostedReader();
   const notice = 'Fixture: Winter Cup, 2026-12-17 at 09:00 at North Arena.';
   await sheet.getByText('Paste a message', { exact: true }).click();
   await sheet.getByLabel('Message', { exact: true }).fill(notice);
@@ -165,6 +158,8 @@ test('a connected household can keep a screenshot offline and review its import 
   await sheet.getByLabel('Photos or screenshots').setInputFiles({
     name: 'notice.png', mimeType: 'image/png', buffer: image,
   });
+  const guidance = sheet.getByLabel('Description for the AI (optional)');
+  await guidance.fill('Use the cup invitation only.');
   await context.setOffline(true);
   await button(sheet, 'Save draft on this device').click();
   const draftURL = await sheet.getByRole('link', { name: 'Open saved draft' }).getAttribute('href');
@@ -173,8 +168,8 @@ test('a connected household can keep a screenshot offline and review its import 
   await expect(sheet.getByLabel('Message', { exact: true })).toHaveValue(notice);
   const source = sheet.getByRole('img', { name: 'notice.png' });
   await expect.poll(() => source.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
-  await chooseHostedReader();
-  await button(sheet, 'Read and review').click();
+  await expect(guidance).toHaveValue('Use the cup invitation only.');
+  await button(sheet, 'Send to Anthropic and review').click();
   await expect(sheet.locator('.review-item')).toContainText('Winter Cup', { timeout: 45_000 });
   await button(sheet, 'Apply reviewed changes').click();
   await expect(page.getByRole('status')).toContainText('Review saved');

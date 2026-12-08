@@ -1820,7 +1820,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
   if (readerFor(s).mode !== 'rules') {
     if (type === 'email-message' || type === 'description')
       return readWithAi({s,store,m,open}, {text:v('description')});
-    if (type === 'import') return submitImageImport({store,s,u,m,open,notify}, form);
+    if (type === 'import') return submitImageImport({store,s,u,m,open,notify}, form, submitter);
   }
   if (type === 'email-message') return openEmailReview(s, m, v('description'), open);
   if (type === 'email-selection') return saveEmailSelection({ s, m, u, store, form, open, close, notify });
@@ -1947,7 +1947,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     notify(sameHoliday ? 'This school holiday is already on the calendar.' : 'Saved to the schedule.');
     return;
   }
-  if (type === 'import') return submitImageImport({ store, s, u, m, open, notify }, form);
+  if (type === 'import') return submitImageImport({ store, s, u, m, open, notify }, form, submitter);
   if (type === 'review') {
     const q = s.inbox.find((x) => x.id === form.dataset.id),
       rows = q.candidates || q.items || q.drafts || [];

@@ -1,4 +1,4 @@
-import { extractForPeople } from '../shared/ai-extract.js';
+import { extractForPeople, imageDescriptionFor, reviewIssues } from '../shared/ai-extract.js';
 import { hostedProviders } from './ai-config.js';
 import { getStorage } from 'firebase-admin/storage';
 import { documents, db, family, membership } from './store.js';
@@ -62,7 +62,13 @@ export function importContent(body, forwarded = false) {
   const hint = kind || personId ? { ...(kind ? { kind } : {}), personId } : null;
   const provider = forwarded ? null : body.provider;
   requireThat(!provider || hostedProviders().includes(provider), 400, 'This hosted AI reader is unavailable.');
-  return { text, images: attachments, ...(hint ? { hint } : {}), ...(provider ? { provider } : {}) };
+  let imageDescription;
+  try {
+    imageDescription = imageDescriptionFor({ images: attachments, imageDescription: forwarded ? '' : body.imageDescription });
+  } catch (error) {
+    throw new Problem(400, error.message);
+  }
+  return { text, images: attachments, ...(imageDescription ? { imageDescription } : {}), ...(hint ? { hint } : {}), ...(provider ? { provider } : {}) };
 }
 export async function intake(
   h,
@@ -190,7 +196,7 @@ export async function receiveMail(req, secret) {
     subject: b.subject,
   });
 }
-export async function extract(input, context, key) {
+export async function extract(input, context, getCredentials) {
   if (process.env.FUNCTIONS_EMULATOR === 'true') {
     requireThat(
       process.env.GCLOUD_PROJECT?.startsWith('demo-'),
@@ -266,11 +272,11 @@ export async function extract(input, context, key) {
     ];
   }
   const provider = input.provider || hostedProviders()[0];
-  const apiKey = typeof key === 'string' && provider === 'anthropic' ? key : key?.[provider];
-  requireThat(apiKey, 503, 'The selected AI reader is unavailable.');
-  return extractForPeople({provider, key:apiKey, model:process.env[provider.toUpperCase() + '_MODEL'], input, context});
+  const credentials = await getCredentials(provider);
+  requireThat(credentials?.key || credentials?.bearerToken, 503, 'The selected AI reader is unavailable.');
+  return extractForPeople({ provider, ...credentials, model: process.env[provider.toUpperCase() + '_MODEL'], input, context });
 }
-export async function processJob(h, key, apiKey) {
+export async function processJob(h, key, getCredentials) {
   const jobRef = h.collection('importJobs').doc(key),
     inbox = h.collection('inbox').doc(key);
   const lease = opaque(12);
@@ -299,7 +305,7 @@ export async function processJob(h, key, apiKey) {
         timezone: zone,
         today: dayKey(new Date(job.sentAt || job.createdAt), zone),
       },
-      apiKey,
+      getCredentials,
     );
     for (const [eventIndex, item] of extracted.slice().entries()) {
       if (item.collection !== 'events' || !item.fields?.rsvpBy) continue;
@@ -348,7 +354,10 @@ export async function processJob(h, key, apiKey) {
         certain = false;
       }
       if ((fields.personIds || []).some((p) => !people.some((r) => r.id === p))) certain = false;
-      return { index, ...normalized, certain, ...choice };
+      return { index, ...normalized, certain, ...choice, ...(!certain ? {
+        suggestedAction: 'skip',
+        warning: Object.hasOwn(reviewIssues, x.reviewIssue) ? reviewIssues[x.reviewIssue] : 'Check this suggestion against the source before adding it.',
+      } : {}) };
     });
     for (const c of candidates) {
       if (c.eventIndex === null) continue;
