@@ -24,9 +24,9 @@ export function privateAccess(s) {
     (isOwner(s) ? section('Share with family', '<p>Anyone with a link can open this household with the access you choose. Send it directly to the intended person.</p>' +
       rowButton('Create editor link', 'Can view and change the schedule.', 'private-link', 'editor', 'users') +
       rowButton('Create viewer link', 'Can read the schedule.', 'private-link', 'viewer', 'users') +
-      '<details><summary>Revoke shared links</summary>' +
+      '<section class="form-section"><h3>Revoke shared links</h3>' +
       btn('Revoke editor link', 'private-revoke', { id: 'editor' }) +
-      btn('Revoke viewer link', 'private-revoke', { id: 'viewer' }) + '</details>') +
+      btn('Revoke viewer link', 'private-revoke', { id: 'viewer' }) + '</section>') +
       section('Owner recovery', '<p>Keep this link in your password manager. It restores full control of the household.</p>' +
       btn('Show recovery link', 'private-link', { id: 'owner' })) : '') +
     section('This device', privateTrust(s) + btn('Leave this device', 'private-leave')) +
@@ -73,7 +73,7 @@ export function privatePanel(s, m, copyBox) {
       return [owner ? 'Owner recovery link' : m.id === 'viewer' ? 'Viewer link' : 'Editor link',
         (owner ? '<p>Keep this link private. It grants owner access, including deletion.</p>' : '') +
         copyBox(m.link, 'Copy link', 'Private link') + share +
-        '<details><summary>Use an access code instead</summary>' + copyBox(code, 'Copy code', 'Access code') + '</details>'];
+        '<section class="form-section"><h3>Use an access code instead</h3>' + copyBox(code, 'Copy code', 'Access code') + '</section>'];
     }
     case 'private-migrate':
       return ['Copy to a private household', '<p>Copy your people, clubs, schedule and to-dos to this device. You can enable encrypted sharing afterward.</p>' +

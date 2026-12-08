@@ -48,7 +48,6 @@ test('a parent can read a whole forwarded email and cancel before saving in the 
   await button(sheet, 'Find events and to-dos').click();
   const item = sheet.locator('.email-item');
   await expect(item).toHaveCount(1);
-  await item.getByText('Edit details', { exact: true }).click();
   await expect(item.getByLabel('Date', { exact: true })).toHaveValue('2031-02-04');
   await expect(item.getByLabel('Start time', { exact: true })).toHaveValue('16:00');
   await expect(item.getByLabel('Place', { exact: true })).toHaveValue('Maple Hall');

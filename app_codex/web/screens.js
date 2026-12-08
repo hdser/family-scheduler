@@ -303,10 +303,10 @@ function openCalendarDay(date, label) {
   return btn(label, 'planner-day', { id: date, cls: 'text-button open-calendar-day',
     glyph: 'calendar', title: 'Open calendar for ' + dateLabel(date) });
 }
-function soonPanel(s, rows, person, today, featured) {
+function soonPanel(s, rows, person, today, featured, next) {
   const days = new Map();
   for (const row of rows) {
-    if (row === featured || row.date <= today || !row.eligible || row.continuation) continue;
+    if (row === featured || row === next || row.date <= today || !row.eligible || row.continuation) continue;
     if (!days.has(row.date)) {
       if (days.size === 3) break;
       days.set(row.date, []);
@@ -334,7 +334,15 @@ function today(s, u) {
   const dayRows = all.filter((r) => r.date === t);
   const current = dayRows.filter(r => r.eligible && !r.allDay && r.practical <= local && local < r.end)
     .sort((a, b) => a.end.localeCompare(b.end));
-  const featured = current[0] || nextUpcomingCommitment(all, local) || all.find(r => r.eligible && r.allDay);
+  const upcomingTimed = nextUpcomingCommitment(all, local);
+  const futureAllDay = all.find(r => r.eligible && r.allDay && !r.continuation && r.date > t);
+  const upcomingItem = futureAllDay && (!upcomingTimed || futureAllDay.date < upcomingTimed.date) ? futureAllDay : upcomingTimed;
+  const activeAllDay = dayRows.find(r => r.eligible && r.allDay);
+  const featured = current[0] || (upcomingItem?.date !== t && activeAllDay) || upcomingItem;
+  const next = featured !== upcomingItem ? upcomingItem : null;
+  const nextPanel = next ? '<section class="panel next-panel">' + sectionHead('Up next',
+    openCalendarDay(next.date, next.date === t ? 'Today' : next.date === addDays(t, 1) ? 'Tomorrow' : shortDate(next.date))) +
+    eventRow(s, next, u.person, false, true) + '</section>' : '';
   const groups = {
     'In progress': [],
     'All day': [],
@@ -343,7 +351,7 @@ function today(s, u) {
     'Earlier today': [],
   };
   for (const r of dayRows) {
-    if (r === featured) continue;
+    if (r === featured || r === next) continue;
     if (!r.eligible) groups['Other events'].push(r);
     else if (r.allDay) groups['All day'].push(r);
     else if (r.end <= local) groups['Earlier today'].push(r);
@@ -351,19 +359,16 @@ function today(s, u) {
     else groups['Later today'].push(r);
   }
   const sections = Object.entries(groups)
-    .filter(([, rows]) => rows.length)
     .map(([title, rows]) => {
+      if (!rows.length) return title === 'In progress' ? nextPanel : '';
       const body = rows.map(r => eventRow(s, r, u.person, title === 'In progress', true)).join('');
-      if (title === 'Earlier today')
-        return '<section class="schedule-list"><details class="earlier-list"><summary><h2>Earlier today</h2></summary>' +
-          body + '</details></section>';
-      return '<section class="schedule-list">' + sectionHead(title) + body + '</section>';
+      return '<section class="schedule-list">' + sectionHead(title) + body + '</section>' + (title === 'In progress' ? nextPanel : '');
     })
     .join('');
   const urgent = tasks.filter(task => ['Overdue', 'Due today'].includes(taskGroup(task, local, t)));
   const visibleTasks = urgent.length ? urgent : tasks;
   const alerts = s.spark ? [] : openDrafts(s);
-  const upcoming = soonPanel(s, all, u.person, t, featured);
+  const upcoming = soonPanel(s, all, u.person, t, featured, next);
   const date = dateLabel(t), count = dayRows.filter(r => r.eligible).length;
   const quietDay = count === groups['Earlier today'].length;
   const overview = !dayRows.length ? 'Nothing scheduled today' : !count ? 'No confirmed commitments today' :

@@ -39,9 +39,9 @@ export function calendarLegend(s) {
   const workKeys = [...peopleAtWork].map(id =>
     '<span class="work-key" style="--person-color:' + personColor(s, id) + '">' +
     H(personName(s, id)) + '</span>').join('');
-  return '<details class="calendar-legend"><summary>Calendar legend</summary>' + eventStateLegend() +
+  return '<section class="calendar-legend"><h3>Calendar legend</h3>' + eventStateLegend() +
     (workKeys ? '<p>In a child’s calendar, these lines mark booked work shifts.</p><div class="work-keys">' + workKeys + '</div>' : '') +
-    '</details>';
+    '</section>';
 }
 function personLane(row) {
   const people = row.personIds || [];

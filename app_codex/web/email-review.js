@@ -120,7 +120,7 @@ function reviewRow(row, i, s) {
     '</strong><span data-email-when>' + H(summary(row)) + '</span>' +
     '<span data-email-meta>' + H(itemMeta(s, row)) + '</span></span></label>' +
     (saved ? '' : (row.needsReview.length ? '<p class="email-check">' + H(row.needsReview.join(' ')) + '</p>' : '') + dateChoice +
-      '<details><summary>Edit details</summary><div class="email-fields">' +
+      '<section class="form-section"><h3>Edit details</h3><div class="email-fields">' +
       input('Title', 'title', 'text', fields.title) +
       (task ? input('Due date', 'date', 'date', start.slice(0, 10)) + input('Due time', 'start', 'time', row.startTime || hm(start)) :
         '<div class="form-grid">' + input('Date', 'date', 'date', start.slice(0, 10)) +
@@ -129,7 +129,7 @@ function reviewRow(row, i, s) {
         input('Place', 'place', 'text', fields.place || '') +
         (fields.meet ? input('Meeting time', 'meet', 'time', fields.meet) : '') +
         (fields.rsvpUrl ? input('Club reply link', 'rsvp', 'url', fields.rsvpUrl) : '')) +
-      people + (row.source ? '<blockquote>' + H(row.source) + '</blockquote>' : '') + '</div></details>') + '</section>';
+      people + (row.source ? '<blockquote>' + H(row.source) + '</blockquote>' : '') + '</div></section>') + '</section>';
 }
 
 export function emailReviewView(s, m) {
@@ -207,7 +207,6 @@ export async function saveEmailSelection({ s, m, u, store, form, open, close, no
       const fields = complete(row.collection, cleanFields(row.collection, row.fields, true));
       chosen.push({ row, fields, item, i });
     } catch (error) {
-      item.querySelector('details').open = true;
       item.querySelector('input[name="' + (!row.fields.title ? 'title' : 'date') + '-' + i + '"]').focus();
       throw Error((row.fields.title ? row.fields.title + ' — ' : '') + error.message);
     }

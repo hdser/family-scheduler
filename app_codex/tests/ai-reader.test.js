@@ -227,3 +227,21 @@ test('a conflicting image suggestion requires review and an echoed parent descri
     assert.equal(row.fields.notes, undefined);
   } finally { clearReader(); }
 });
+
+test('a personal model applies to foreground mail and clears with the key', async () => {
+  selectReader(family, 'personal-anthropic', 'fictional-key', true, 'claude-sonnet-4-6');
+  selectReader(family, 'personal-anthropic', '', true, 'custom-vision-model');
+  assert.equal(readerFor(family).automatic, true);
+  assert.throws(() => selectReader(family, 'personal-anthropic', '', true, 'bad model'), /model ID/);
+  const rows = await personalRows(family, { text: 'Family party' }, null, (_url, init) => {
+    assert.equal(JSON.parse(init.body).model, 'custom-vision-model');
+    assert.equal(init.headers['x-api-key'], 'fictional-key');
+    return response('anthropic', [party]);
+  });
+  assert.equal(rows.length, 1);
+  assert.match(readerOptionsView(family, {}).join(''), /custom-vision-model/);
+  assert.doesNotMatch(readerOptionsView(family, {}).join(''), /fictional-key/);
+  clearReader();
+  assert.equal(readerFor(family).model, undefined);
+  assert.equal(readerFor(family).key, undefined);
+});

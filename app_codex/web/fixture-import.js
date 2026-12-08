@@ -11,12 +11,12 @@ function check(s, expected) {
   if (!isOwner(s) || !s.household || scope(s) !== expected) throw Error('Open the schedule link again as the household owner.');
 }
 const clubNames = list => [...new Set(list.filter(Boolean))].sort((a,b) => a.localeCompare(b));
-function officialFiles(url, expanded = false) {
+function officialFiles(url) {
   const league = url && handballPage(publicUrl(url));
   if (!league) return '';
-  return '<details' + (expanded ? ' open' : '') + '><summary>Get the latest league files</summary><p>Open page 1 and save the JSON file from your browser. Repeat with the next page until a page contains fewer than 100 games. Choose the saved files together below.</p>' +
+  return '<section data-league-files><h3>Get the latest league files</h3><p>Open page 1 and save the JSON file from your browser. Repeat with the next page until a page contains fewer than 100 games. Choose the saved files together below.</p>' +
     selectField('League data page','leaguePage', options(Array.from({length:fixtureLimit/100},(_,i)=>[gamesPage(league,i+1),'Page '+(i+1)]),gamesPage(league,1))) +
-    '<a class="button" data-league-file href="'+H(gamesPage(league,1))+'" target="_blank" rel="noopener noreferrer">Open league data</a></details>';
+    '<a class="button" data-league-file href="'+H(gamesPage(league,1))+'" target="_blank" rel="noopener noreferrer">Open league data</a></section>';
 }
 function picture(row,side) {
   const src = row[side+'Image'];
@@ -54,7 +54,7 @@ export function fixtureImportView(s,m) {
     (s.deviceOnly ? '<p>Choose an .ics calendar, a league fixture file or a file saved with “Save selected for an offline phone” in the KinDay web app.</p>' :
       '<p>Paste a public competition, club calendar or iCalendar link. You’ll choose which games and crests to keep.</p>') + entry +
     (m.problem ? '<p role="status">'+H(m.problem)+'</p>' : '') +
-    (m.problem ? officialFiles(m.url,true) : '') +
+    (m.problem ? officialFiles(m.url) : '') +
     '<label class="field">Fixture files (.ics or .json)<input name="files" type="file" accept=".json,.ics,text/calendar,application/json" multiple></label>' + submit('Read fixtures') + '</form>'];
 }
 

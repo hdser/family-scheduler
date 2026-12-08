@@ -121,7 +121,8 @@ test('the next commitment changes at the practical meeting minute and the widget
   const page = today('2026-10-17T06:15:00Z', { events });
   assert.ok(card(page).includes('Meeting now') && card(page).includes('Autumn Cup'));
   assert.ok(card(page).includes(heroClock('09:00') + ' <small>Starts</small>'));
-  assert.ok(section(page, 'Later today').includes('Lesson'));
+  assert.match(page, /class="panel next-panel"[\s\S]*?Lesson[\s\S]*?<\/section>/);
+  assert.ok(!section(page, 'Later today').includes('Lesson'));
   assert.ok(section(page, 'Other events').includes('Possible game'));
   assert.ok(!section(page, 'In progress').includes('Possible game'));
 });
@@ -135,6 +136,10 @@ test('the card follows a cup from meeting to play to finish and keeps simultaneo
   const playing = today('2026-10-17T07:00:00Z', records);
   assert.match(card(playing), /In progress/);
   assert.match(card(playing), /Autumn Cup/);
+  const next = playing.match(/class="panel next-panel"([\s\S]*?)<\/section>/)[1];
+  assert.match(next, /Tomorrow/);
+  assert.match(next, /Choir/);
+  assert.equal(playing.match(/Choir/g).length, 1);
   assert.ok(card(playing).includes(heroClock('12:00') + ' <small>Ends</small>'));
   assert.ok(section(playing, 'In progress').includes('Long shift'));
   const finished = today('2026-10-17T10:00:00Z', records, 'kid');
@@ -152,4 +157,18 @@ test('the card supports all-day-only schedules and skips cancelled, tentative an
   events.push({id:'fair', title:'Autumn fair', start:'2026-10-17'});
   const allDay = card(today('2026-10-17T08:00:00Z', {events}));
   assert.ok(allDay.includes('Autumn fair') && allDay.includes('All day') && allDay.includes('In progress'));
+});
+
+test('an active shift and tomorrow’s all-day event lead Today ahead of a later timed event', () => {
+  const page = today('2026-10-19T13:00:00Z', {events:[
+    {id:'shift', title:'Front desk', start:'2026-10-19T12:00', end:'2026-10-19T17:00'},
+    {id:'trip', title:'School outing', start:'2026-10-20'},
+    {id:'party', title:'Cinema evening', start:'2026-10-22T19:00'},
+  ]});
+  assert.match(card(page), /In progress/);
+  assert.match(card(page), /Front desk/);
+  const next = page.match(/class="panel next-panel"([\s\S]*?)<\/section>/)[1];
+  assert.match(next, /School outing/);
+  assert.match(next, /Tomorrow/);
+  assert.equal(page.match(/School outing/g).length, 1);
 });

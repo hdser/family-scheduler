@@ -458,7 +458,6 @@ function editor(s, u, collection, id, entry = null) {
     const row = { ...r, person: people[0], personIds: people };
     const summary = seriesSummary(row, s.breaks);
     const checks = (entry?.needsReview || []).map(hint => '<p>' + H(hint) + '</p>').join('');
-    const incomplete = checks || !r.label || !r.start || !r.end || !r.from || (timetable && people.length !== 1);
     const sports = calendarCategory({ ...r, collection: 'events' }, new Map()) === 'sports';
     const categories = [
       ...(!old || !timetable ? [[sports ? r.kind : 'training', 'Sports'],
@@ -469,8 +468,7 @@ function editor(s, u, collection, id, entry = null) {
       old ? 'Edit weekly event' : 'Review weekly event',
       '<form data-form="edit" data-weekly-review data-id="' + H(id) + '" data-collection="' + H(collection) + '">' +
         (old ? '' : '<section class="series-recap" data-series-recap aria-label="Weekly event summary">' + weeklyRecap(s, row) +
-          '</section><details class="entry-details" data-series-fields' + (incomplete ? ' open' : '') +
-          '><summary>Edit details</summary><div class="entry-fields">') +
+          '</section><section class="entry-details" data-series-fields><h3>Edit details</h3><div class="entry-fields">') +
         (checks ? '<div class="description-check">' + checks + '</div>' : '') +
         field('Event name', 'label', { value: r.label, required: true }) +
         selectField('Repeats every', 'day', options(weekdays.map((n, i) => [String(i + 1), n]), String(r.day))) +
@@ -483,7 +481,7 @@ function editor(s, u, collection, id, entry = null) {
         personCheckboxes(s, people, timetable ? 'Choose the person whose timetable this belongs to.' : undefined) +
         editableClubField(s, r.club) + field('Place', 'place', { value: r.place }) +
         selectField('Category', 'kind', options(categories, r.kind)) +
-        textarea('Notes', 'note', r.note) + (old ? '' : '</div></details>') +
+        textarea('Notes', 'note', r.note) + (old ? '' : '</div></section>') +
         save(old ? 'Save changes' : 'Save series') + '</form>',
     ];
   }
@@ -577,7 +575,7 @@ function editor(s, u, collection, id, entry = null) {
       (r.optional ? 'checked' : '') +
       '>Optional activity</label>';
     b += entry
-      ? '<details class="entry-details"><summary>More details</summary><div class="entry-fields">' + details + '</div></details>'
+      ? '<section class="entry-details"><h3>More details</h3><div class="entry-fields">' + details + '</div></section>'
       : details;
   } else if (collection === 'todos') {
     b =
@@ -635,8 +633,8 @@ function editor(s, u, collection, id, entry = null) {
       (reviewingHoliday
         ? (children.length ? personCheckboxes({ people: children }, r.who || [],
             'Weekly lessons pause for the selected children through the last day.', 'Children') : '') +
-          '<details class="entry-details"><summary>More details</summary><div class="entry-fields">' +
-          textarea('Notes', 'note', r.note) + entryType + '</div></details>'
+          '<section class="entry-details"><h3>More details</h3><div class="entry-fields">' +
+          textarea('Notes', 'note', r.note) + entryType + '</div></section>'
         : personCheckboxes(s, r.who || assigned) + textarea('Notes', 'note', r.note));
     if (entry && !reviewingHoliday && s.breaks?.length)
       b += btn('View saved holidays', 'holidays', { cls: 'text-button' });
@@ -998,10 +996,10 @@ function reviewEdits(s, r, i) {
         )
       : '';
   return (
-    '<details class="review-edits"><summary>Edit extracted details</summary>' +
+    '<section class="review-edits"><h3>Edit extracted details</h3>' +
     profiles +
     controls +
-    '</details>'
+    '</section>'
   );
 }
 function displayField(key, value) {
@@ -1142,6 +1140,7 @@ function settings(s) {
       attrs([
         ['Name', s.household.name],
         ['Time zone', s.household.timezone],
+        ['Edition', s.deviceOnly ? (s.personalAi ? 'Android · on-device calendar with optional AI' : 'Android · fully offline') : ''],
         ['Your role', s.role],
         ['Account', s.user?.email],
       ]) +
@@ -1319,19 +1318,19 @@ function forwarding(s, m) {
         field('Sender email', 'sender', { type: 'email', value: m.sender || '', required: true, attrs: 'maxlength="254" placeholder="coach@example.com"' }) +
         submit('Download Gmail filter') + '</form><p>After confirming your address in Gmail, open <b>Import filters</b>, choose the downloaded XML, review the sender and click <b>Create filters</b>. Leave forwarding for all mail turned off.</p>' +
         external('Open Gmail filters', 'https://mail.google.com/mail/#settings/filters') +
-        '<details><summary>Set up manually or stop forwarding</summary><p>In Gmail search options, enter the sender under <b>From</b>, choose <b>Create filter</b> and select <b>Forward it to</b> with your KinDay address. To stop, delete that filter.</p></details>')];
+        '<section class="form-section"><h3>Set up manually or stop forwarding</h3><p>In Gmail search options, enter the sender under <b>From</b>, choose <b>Create filter</b> and select <b>Forward it to</b> with your KinDay address. To stop, delete that filter.</p></section>')];
   }
   let body = section('Your forwarding address', copyBox(addr, 'Copy address', 'Your forwarding address') +
     '<p>Open a message in your mail app, choose <b>Forward</b> and paste this address. Check the household inbox for the result.</p>') +
     rowButton('Set up a Gmail filter', 'Automatically forward future messages from one sender.', 'gmail-forwarding', '', 'mail') +
     btn('Open household inbox', 'inbox');
-  if (isOwner(s)) body += '<details><summary>Trusted senders</summary>' +
+  if (isOwner(s)) body += '<section class="form-section"><h3>Trusted senders</h3>' +
     '<p>Clear notices from verified, trusted senders can update the schedule automatically. Other messages need review.</p>' +
     (cfg.sources || []).map(x => '<div class="link-row"><span>' + H(x.email) + '</span>' +
       btn(x.trusted ? 'Stop trusting' : 'Trust', 'trust-toggle', { id: x.email, value: x.trusted ? 'false' : 'true', cls: 'button small' }) + '</div>').join('') +
-    '<form data-form="trust">' + field('Sender email', 'email', { type: 'email', required: true }) + submit('Trust sender') + '</form></details>';
-  body += '<details><summary>Replace this address</summary><p>Update your saved recipient and Gmail filters after replacing it.</p>' +
-    btn('Replace forwarding address', 'alias', { value: 'replace', disabled: s.online === false }) + '</details>';
+    '<form data-form="trust">' + field('Sender email', 'email', { type: 'email', required: true }) + submit('Trust sender') + '</form></section>';
+  body += '<section class="form-section"><h3>Replace this address</h3><p>Update your saved recipient and Gmail filters after replacing it.</p>' +
+    btn('Replace forwarding address', 'alias', { value: 'replace', disabled: s.online === false }) + '</section>';
   return [title, body];
 }
 function copyBox(value, label = 'Copy', fieldLabel = 'Link or address') {
@@ -1810,9 +1809,12 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     return;
   }
   if (type === 'reader-settings') {
-    selectReader(s, v('reader'), v('apiKey'), f.has('automatic'));
+    const model = v('modelChoice') === 'custom' ? v('customModel') : v('modelChoice');
+    selectReader(s, v('reader'), v('apiKey'), f.has('automatic'), model);
     form.reset();
-    back();
+    if (submitter?.name === 'openEmailChecks' && s.spark && !s.deviceOnly && s.gmailAvailable && isOwner(s))
+      open({ name: 'forwarding' }, true);
+    else back();
     notify('Import reader updated for this session.');
     return;
   }

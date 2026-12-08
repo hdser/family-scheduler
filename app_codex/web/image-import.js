@@ -52,9 +52,13 @@ export function updateImportSubmit(form, modal, state) {
   button.textContent = importSubmitLabel(state, modal, form.elements.text.value.trim());
   button.disabled = !files.length && !form.elements.text.value.trim();
   const guidance = form.querySelector('[data-image-guidance]');
-  if (guidance) guidance.hidden = !files.length;
-  const manual = form.querySelector('[name="manualImage"]');
   const reader = imageReaderFor(state);
+  if (guidance) guidance.hidden = !files.length || reader.mode === 'rules';
+  form.querySelector('[data-message-input]').hidden = Boolean(files.length);
+  const caption = form.querySelector('[data-source-caption]');
+  caption.textContent = files.length ? form.elements.text.value.trim() : '';
+  caption.hidden = !caption.textContent;
+  const manual = form.querySelector('[name="manualImage"]');
   if (manual) manual.hidden = !files.length;
   form.dataset.photoProvider = reader.provider || '';
 }
@@ -67,9 +71,11 @@ export function imageImportView(s, u, m) {
     '<form data-form="import">' +
       field('Photos or screenshots', 'files', { type: 'file', attrs: 'multiple accept="' + formats.join(',') + '"' }) +
       '<div class="source-images" data-source-images></div>' +
+      '<p class="source-caption" data-source-caption hidden></p>' +
+      '<div data-message-input>' + textarea('Message', 'text', text, 'Or paste the notice here.') + '</div>' +
       (s.deviceOnly && !s.personalAi ? '' :
         '<div data-image-guidance' + (importImages(m).length ? '' : ' hidden') + '>' +
-        textarea('Description for the AI (optional)', 'imageDescription', m.imageDescription ?? m.draft?.imageDescription ?? '',
+        textarea('What should the AI look for? (optional)', 'imageDescription', m.imageDescription ?? m.draft?.imageDescription ?? '',
           'For example, “Only add Alva’s Friday practice from this chat.”', imageDescriptionLimit) + '</div>') +
       (reader.mode === 'hosted'
         ? '<p class="hint">KinDay pays for the scan. Sending shares the selected images, description, any pasted message, family first names, profile types, date and time zone with ' +
@@ -78,8 +84,6 @@ export function imageImportView(s, u, m) {
         : readerButton(s) + '<p class="hint">' + (readerFor(s).mode === 'personal'
           ? 'Your chosen provider reads the images and description when you tap Read and review.'
           : 'Read the text in a screenshot or photo on this device and check the suggested calendar entries.') + '</p>') +
-      '<details class="review-edits"' + (text ? ' open' : '') + '><summary>Paste a message</summary>' +
-      textarea('Message', 'text', text, s.mode === 'demo' ? 'Try “Autumn Cup meet 08:15”.' : '') + '</details>' +
       '<p class="hint" role="status" data-scan-status></p>' +
       '<div class="form-footer">' + submit(importSubmitLabel(s, m, text.trim())) +
       '<button class="button" type="submit" name="manualImage" hidden>Enter details myself</button></div></form>',

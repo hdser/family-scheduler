@@ -378,8 +378,8 @@ export function clubEdit(s, id) {
       crestPickerFields() +
       field('Sport', 'sport', { value: c.sport }) +
       field('Team', 'team', { value: c.team }) +
-      '<details><summary>Club details</summary>' + field('Short name', 'short', { value: c.short }) +
-      field('Club website', 'web', { type: 'url', value: c.web }) + '</details>' +
+      '<section class="form-section"><h3>Club details</h3>' + field('Short name', 'short', { value: c.short }) +
+      field('Club website', 'web', { type: 'url', value: c.web }) + '</section>' +
       submit('Save club') +
       '</form>',
   ];
