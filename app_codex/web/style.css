@@ -2845,6 +2845,10 @@ form[data-form="import"] [hidden] {
 }
 .day-overview { margin-bottom: 8px; }
 .day-overview h2, .upcoming-heading h3 { font-size: .94rem; }
+.day-overview .school-view-choice { flex-basis: 100%; }
+.school-view-choice .field { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .65rem; }
+.school-view-choice select { width: auto; max-width: 100%; min-height: 48px; }
+.planner-agenda .section-head { flex-wrap: wrap; gap: .25rem 1rem; }
 .open-calendar-day { min-height: 48px; }
 .upcoming-day + .upcoming-day { border-top: 1px solid var(--line); }
 .upcoming-heading { padding-top: 4px; }

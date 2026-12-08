@@ -940,8 +940,8 @@ test('describing a Christmas break reviews both dates and pauses only the select
   expect(saved.events.some(row => /Christmas/i.test(row.title))).toBe(false);
   for (const [day, lessonsPaused] of [['2027-01-04', true], ['2027-01-11', false]]) {
     await page.goto('/?calendar=day&date=' + day);
-    await expect(page.locator('.planner-block[data-id*="tt-theo-1"]')).toBeVisible();
-    await expect(page.locator('.planner-block[data-id*="tt-alva-1"]')).toHaveCount(lessonsPaused ? 0 : 1);
+    await expect(page.locator('.planner-block[data-id="school-day:theo:' + day + '"]')).toBeVisible();
+    await expect(page.locator('.planner-block[data-id="school-day:alva:' + day + '"]')).toHaveCount(lessonsPaused ? 0 : 1);
     await expect(page.locator('.planner-agenda .event-row').filter({ hasText: 'Christmas school break' }))
       .toHaveCount(lessonsPaused ? 1 : 0);
   }
@@ -1595,7 +1595,7 @@ test('a calendar screenshot saves without typing and the original photo reopens 
   await expect(page.locator('.planner-agenda')).toContainText('Monday agenda');
 });
 
-test('a school-day slot opens each original lesson and the preferred view survives reload', async ({ page }) => {
+test('a school-day slot opens each original lesson and the preferred view survives reload @description', async ({ page }) => {
   await page.addInitScript(() => {
     const monday = { person: 'alva', kind: 'school', day: 1 };
     localStorage.setItem('teamsheet-demo-v1', JSON.stringify({
@@ -1639,11 +1639,87 @@ test('a school-day slot opens each original lesson and the preferred view surviv
   await expect(page.locator('.planner-block[data-id="s:art:' + day + '"]')).toBeVisible();
 });
 
-test('a school holiday entered with the same form pauses lessons only for the selected child', async ({ page }) => {
+test('Today and the day agenda share the school view, including dated lessons and separate buses @description', async ({page,context}) => {
+  const date = '2026-10-17'; // The demo opens at 07:30 household time, between these lessons.
+  await page.addInitScript(({date}) => {
+    if (localStorage.getItem('teamsheet-demo-v1')) return;
+    const school = {person:'alva', kind:'school', day:6};
+    localStorage.setItem('teamsheet-demo-v1', JSON.stringify({
+      household:{id:'example',name:'School family',timezone:'Europe/Stockholm'},
+      people:[{id:'alva',name:'Alva',kind:'child'}, {id:'theo',name:'Theo',kind:'child'}],
+      timetable:[
+        {...school,id:'out',label:'Bus to school',start:'06:20',end:'06:40'},
+        {...school,id:'art',label:'Art',start:'07:00',end:'07:20'},
+        {...school,id:'choir',label:'Choir',date,day:null,start:'08:15',end:'10:00'},
+        {...school,id:'home',label:'Bus home',start:'14:30',end:'15:00'},
+        {...school,id:'theo',person:'theo',label:'French',start:'08:40',end:'11:05'},
+      ],
+      events:[{id:'math',personIds:['alva'],kind:'school',title:'Math workshop',start:date+'T12:15',end:date+'T14:00'},
+        {id:'swim',personIds:['alva'],kind:'training',title:'Swimming',start:date+'T16:30'}],
+      routine:[],todos:[],breaks:[],clubs:[],inbox:[],members:[],settings:{},
+    }));
+  },{date});
+  await page.setViewportSize({width:360,height:800});
+  async function enter(tab = page) {
+    const demo = tab.getByRole('button',{name:'Explore the demo'});
+    await expect(demo.or(tab.locator('.today-dashboard'))).toBeVisible();
+    if (await demo.isVisible()) await demo.click();
+  }
+  await page.goto('/'); await enter();
+  await page.getByRole('button',{name:'Alva',exact:true}).click();
+  const choice = page.getByRole('combobox',{name:'School schedule',exact:true});
+  const today = page.locator('.today-dashboard');
+  const agenda = page.locator('.planner-agenda');
+  const hero = today.locator('.hero');
+  await expect(choice).toHaveValue('slot');
+  await expect(hero).toContainText('In progress');
+  await expect(hero.locator('h2')).toHaveText('School');
+  await expect(today.locator('.day-overview h2')).toHaveText('4 commitments today');
+  await expect(today.locator('.next-panel')).toContainText('Bus home');
+  await expect(today).toContainText('Bus to school');
+  await expect(today).not.toContainText('Math workshop');
+  await hero.getByRole('button',{name:'Details',exact:true}).click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading',{name:'School day'})).toBeVisible();
+  await expect(sheet.locator('[data-action="event"] strong')).toHaveText(['Art','Choir','Math workshop']);
+  await closeSheet(page);
+  const second = await context.newPage();
+  await second.setViewportSize({width:1280,height:800});
+  await second.goto('/'); await enter(second);
+  const secondChoice = second.getByRole('combobox',{name:'School schedule',exact:true});
+  await expect(secondChoice).toHaveValue('slot');
+  await choice.selectOption('lessons');
+  await expect(choice).toBeFocused();
+  await expect(secondChoice).toHaveValue('lessons');
+  await expect(hero.locator('h2')).toHaveText('Choir');
+  await expect(today.locator('.day-overview h2')).toHaveText('6 commitments today');
+  await today.locator('.day-overview [data-action="planner-day"]').click();
+  await expect(choice).toHaveValue('lessons');
+  await expect(agenda.locator('.event-row')).toHaveCount(6);
+  await expect(agenda).toContainText('Math workshop');
+  await choice.selectOption('slot');
+  await expect(secondChoice).toHaveValue('slot');
+  await second.close();
+  await expect(agenda.locator('.event-row')).toHaveCount(4);
+  await expect(page.locator('.planner-block[data-id="school-day:alva:' + date + '"]')).toHaveAttribute('data-end-minute','840');
+  await expect(agenda).toContainText('Bus home');
+  await expect(agenda).not.toContainText('Choir');
+  const settings = await openCalendarSettings(page);
+  await expect(settings.getByLabel('School schedule')).toHaveValue('slot');
+  await closeSheet(page);
+  await page.locator('[data-action="nav"][data-id="today"]:visible').click();
+  await expect(hero.locator('h2')).toHaveText('School');
+  await choice.selectOption('lessons');
+  await page.reload(); await enter();
+  await expect(choice).toHaveValue('lessons');
+  await expect(hero.locator('h2')).toHaveText('Choir');
+});
+
+test('a school holiday entered with the same form pauses lessons only for the selected child @description', async ({ page }) => {
   await page.goto('/?calendar=day&date=2026-10-19');
   const timetable = page.locator('.time-planner');
-  const alva = timetable.locator('.planner-block[data-id*="tt-alva-1"]');
-  const theo = timetable.locator('.planner-block[data-id*="tt-theo-1"]');
+  const alva = timetable.locator('.planner-block[data-id="school-day:alva:2026-10-19"]');
+  const theo = timetable.locator('.planner-block[data-id="school-day:theo:2026-10-19"]');
   await expect(alva).toBeVisible();
   await expect(theo).toBeVisible();
   const sheet = await openAdd(page);

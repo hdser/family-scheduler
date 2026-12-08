@@ -94,6 +94,16 @@ function remember() {
 function savePersonFilter(state) {
   return !state.privateFamily && (state.mode === 'demo' || Boolean(state.trustedDevice ?? state.settings?.trustedDevice));
 }
+window.addEventListener('storage', event => {
+  if (!s.household || event.key !== 'ts-ui:' + s.household.id || !event.newValue) return;
+  let saved;
+  try { saved = JSON.parse(localStorage.getItem(event.key))?.calendarPreferences; } catch { return; }
+  if (!saved) return;
+  const {schoolSchedule} = normalizeCalendarPreferences(saved);
+  if (schoolSchedule === ui.calendarPreferences.schoolSchedule) return;
+  ui.calendarPreferences = {...ui.calendarPreferences, schoolSchedule};
+  draw();
+});
 function routeURL(m = null) {
   const url = new URL(location.href);
   if (s.privateFamily) {
@@ -1357,13 +1367,14 @@ document.addEventListener('change', async (e) => {
     } finally { if (file === el.files[0]) el.value = ''; }
     return;
   }
-  if (stack.at(-1)?.name === 'calendar-settings' && Object.hasOwn(ui.calendarPreferences, el.name)) {
+  const inlineSchoolView = el.name === 'schoolSchedule' && el.closest('.school-view-choice');
+  if (inlineSchoolView || (stack.at(-1)?.name === 'calendar-settings' && Object.hasOwn(ui.calendarPreferences, el.name))) {
     ui.calendarPreferences = normalizeCalendarPreferences({
       ...ui.calendarPreferences, [el.name]: el.type === 'checkbox' ? el.checked : el.value,
     });
     remember();
     draw();
-    sheet.querySelector('[name="' + el.name + '"]')?.focus({ preventScroll: true });
+    (inlineSchoolView ? app : sheet).querySelector('[name="' + el.name + '"]')?.focus({ preventScroll: true });
     return;
   }
   if (el.name === 'kind' && el.form?.hasAttribute('data-weekly-review') && !el.form.dataset.id) {
