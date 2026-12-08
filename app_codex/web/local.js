@@ -1,3 +1,4 @@
+import { imageDescriptionFor } from '../shared/ai-extract.js';
 import { isEmailFile } from './email-share.js';
 
 const db = () =>
@@ -136,7 +137,8 @@ export async function ownedDraft(id, scope, reviewRows) {
   if (!result) throw Error(expired ? 'This shared draft expired. Share it again.' : 'This shared draft is unavailable for this account.');
   return result;
 }
-export async function saveDraft({ text = '', files = [], kind = null, personId = null }, scope) {
+export async function saveDraft({ text = '', files = [], kind = null, personId = null, imageDescription = '' }, scope) {
+  const description = imageDescriptionFor({ images: files, imageDescription });
   const emailFile = kind === 'email' && files.length === 1 && isEmailFile(files[0]);
   if (
     files.length > 4 ||
@@ -155,7 +157,7 @@ export async function saveDraft({ text = '', files = [], kind = null, personId =
     const active = records.get('activeScope');
     active.onsuccess = () => {
       if (scope !== undefined && scope !== (active.result || null)) return;
-      records.put({ text, files, kind, personId, scope: active.result || null, created: Date.now() }, 'draft:' + id);
+      records.put({ text, files, kind, personId, ...(description ? { imageDescription: description } : {}), scope: active.result || null, created: Date.now() }, 'draft:' + id);
       written = true;
     };
   });

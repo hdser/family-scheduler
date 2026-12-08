@@ -181,3 +181,49 @@ test('hosted route uses the deployed providers and sends the chosen provider wit
     /available/,
   );
 });
+
+test('image guidance is distinct from the original message and never required', async () => {
+  const { imageDescriptionFor } = await import('../shared/ai-extract.js');
+  const images = [{ mediaType: 'image/png', data: png }];
+  for (const [imageDescription, expected] of [['', undefined], ['  Only Ava’s game  ', 'Only Ava’s game']]) {
+    const input = { text:'Forwarded chat', images, imageDescription };
+    for (const provider of ['openai','anthropic']) {
+      const result = await extractSchedule({provider, bearerToken:'short-lived', context:{}, input, request:async (_, options) => {
+        assert.equal(options.headers.Authorization, 'Bearer short-lived');
+        assert.equal(options.headers['x-api-key'], undefined);
+        const body = JSON.parse(options.body);
+        const content = provider === 'openai' ? body.input[0].content : body.messages[0].content;
+        assert.equal(JSON.parse(content[0].text).imageDescription, expected);
+        assert.equal(JSON.parse(content[0].text).notice, 'Forwarded chat');
+        return response(provider, []);
+      }});
+      assert.deepEqual(result, []);
+    }
+  }
+  assert.throws(() => imageDescriptionFor({images:[], imageDescription:'No photo'}), /Choose an image/);
+  assert.throws(() => imageDescriptionFor({images, imageDescription:'x'.repeat(1001)}), /1,000/);
+});
+
+test('default funded reader applies to images only and honors an explicit local choice', async () => {
+  const { imageReaderFor } = await import('../web/import-reader.js');
+  const full = { ...family, spark:false, settings:{aiProviders:['anthropic','openai']} };
+  clearReader();
+  assert.equal(imageReaderFor(full).provider, 'anthropic');
+  assert.equal(readerFor(full).mode, 'rules');
+  assert.equal(imageReaderFor(family).mode, 'rules');
+  selectReader(full, 'rules', '', false);
+  assert.equal(imageReaderFor(full).mode, 'rules');
+  clearReader();
+});
+
+test('a conflicting image suggestion requires review and an echoed parent description stays out of notes', async () => {
+  const hint = 'Only Ava’s swim session.';
+  selectReader(family, 'personal-anthropic', 'fictional-key', false);
+  try {
+    const [row] = await personalRows(family, { imageDescription: hint, images: [{ mediaType: 'image/png', data: png }] }, null,
+      () => response('anthropic', [{ ...party, certain: true, reviewIssue: 'conflict', fields: { ...party.fields, notes: hint } }]));
+    assert.equal(row.selected, false);
+    assert.match(row.warnings[0], /disagree/);
+    assert.equal(row.fields.notes, undefined);
+  } finally { clearReader(); }
+});

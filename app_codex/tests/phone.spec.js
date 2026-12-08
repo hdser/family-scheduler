@@ -614,7 +614,7 @@ test('pasting the party description from the image screen can be reviewed and di
   await sheet.getByRole('button', { name: 'Import an image', exact: true }).click();
   await sheet.getByText('Paste a message', { exact: true }).click();
   await sheet.getByLabel('Message', { exact: true }).fill(partyDescription);
-  await sheet.locator('form[data-form=import] button[type=submit]').click();
+  await sheet.locator('form[data-form=import] button[type=submit]:not([name])').click();
   await expect(sheet.getByRole('heading', { name: 'Review event' })).toBeVisible();
   await expect(sheet.getByLabel('Place', { exact: true })).toHaveValue('Lönnvik');
   await expect(sheet.getByLabel('End time', { exact: true })).toHaveValue('20:00');
@@ -652,7 +652,7 @@ test('pasting a Friday night shift saves a weekly roster across New Year', { tag
   await sheet.getByLabel('Message', { exact: true }).fill(
     'Night shift for Sam every Friday from 22:00 to 06:00, starting 2026-12-18 through 2027-01-08 at Cedar Hall'
   );
-  await sheet.locator('form[data-form=import] button[type=submit]').click();
+  await sheet.locator('form[data-form=import] button[type=submit]:not([name])').click();
   await expect(sheet.getByRole('heading', { name: 'Review weekly event' })).toBeVisible();
   await expect(sheet.getByLabel('Event name')).toHaveValue('Night shift');
   await expect(sheet.getByLabel('Repeats every')).toHaveValue('5');
@@ -1348,6 +1348,7 @@ test('a calendar screenshot saves without typing and the original photo reopens 
     { name: 'Monday-agenda.png', mimeType: 'image/png', buffer: screenshot },
     { name: 'IMG_1234.png', mimeType: 'image/png', buffer: secondImage },
   ]);
+  await sheet.getByRole('button', { name: 'Enter details', exact: true }).click();
   await expect(sheet.getByLabel('Event name')).toHaveValue('Monday agenda');
   const preview = sheet.getByRole('img', { name: 'Monday-agenda.png', exact: true });
   await expect(preview).toBeVisible();
@@ -1442,9 +1443,10 @@ test('returning to the image picker shows the selected file and an invalid repla
   const sheet = await openAdd(page);
   await sheet.getByRole('button', { name: 'Import an image', exact: true }).click();
   const file = sheet.getByLabel('Photos or screenshots');
-  const submit = sheet.locator('form[data-form=import] button[type=submit]');
+  const submit = sheet.locator('form[data-form=import] button[type=submit]:not([name])');
   await expect(submit).toBeDisabled();
   await file.setInputFiles({ name: 'notice.png', mimeType: 'image/png', buffer: await page.screenshot() });
+  await sheet.getByRole('button', { name: /Enter details/ }).click();
   await expect(sheet.getByLabel('Event name')).toBeVisible();
   await sheet.getByRole('button', { name: 'Back', exact: true }).click();
   await expect(sheet.getByRole('img', { name: 'notice.png' })).toBeVisible();
@@ -1503,7 +1505,7 @@ test('installed shell opens offline and Android shared text becomes a review dra
   const sheet = page.getByRole('dialog');
   await expect(sheet.locator('textarea[name=text]')).toHaveValue('Autumn Cup meet 08:15');
   await context.setOffline(false);
-  await sheet.locator('form[data-form=import] button[type=submit]').click();
+  await sheet.locator('form[data-form=import] button[type=submit]:not([name])').click();
   await expect(sheet.getByLabel('Save as', { exact: true })).toHaveValue('update');
   await expect(sheet.getByLabel('Existing item', { exact: true })).toHaveValue(cup);
   await sheet.getByRole('button', { name: 'Apply reviewed changes' }).click();
@@ -1993,4 +1995,45 @@ test('a parent reads a photographed timetable with a session key, edits one slot
   await openDescription(page);
   await expect(sheet.getByRole('button',{name:'Reader · On-device rules'})).toBeVisible();
   expect(calls).toHaveLength(1);
+});
+
+test('a chat screenshot carries optional guidance into AI review and a conflicting time stays unselected', { tag: '@description' }, async ({page}) => {
+  const calls = [];
+  await page.route('https://api.openai.com/v1/responses', async route => {
+    if (route.request().method() === 'OPTIONS')
+      return route.fulfill({status:204, headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}});
+    calls.push(route.request().postDataJSON());
+    const candidates = [{ collection:'events', certain:false, reviewIssue:'conflict',
+      fields:{title:'Handball practice', start:'2026-10-23T16:30', place:'Maple Hall', personIds:['p1']} }];
+    await route.fulfill({headers:{'Access-Control-Allow-Origin':'*'}, json:{status:'completed',output:[
+      {type:'function_call',name:'suggest_schedule',arguments:JSON.stringify({candidates})}]}});
+  });
+  const chat = await page.context().newPage();
+  await chat.setContent('<article style="padding:24px;width:280px;font:18px sans-serif"><h2>Team chat</h2><p>Coach · 08:15</p><p>Alva’s practice is Friday 23 October at 16:30 in Maple Hall.</p><p>Theo’s game is Saturday at 10.</p></article>');
+  const png = await chat.locator('article').screenshot();
+  await chat.close();
+  await page.goto('/');
+  const sheet = await openAdd(page);
+  await sheet.getByRole('button',{name:'Import an image',exact:true}).click();
+  await sheet.getByLabel('Photos or screenshots').setInputFiles({name:'team-chat.png',mimeType:'image/png',buffer:png});
+  const description = 'Only Alva’s Friday practice. I thought it started at 17:00.';
+  const hint = sheet.getByLabel('Description for the AI (optional)');
+  await hint.fill(description);
+  await sheet.getByRole('button',{name:'Choose an AI reader'}).click();
+  await sheet.getByLabel('Read emails, descriptions and images with').selectOption('personal-openai');
+  await sheet.getByLabel('OpenAI API key').fill('fixture-key');
+  await sheet.getByRole('button',{name:'Use this reader'}).click();
+  await expect(hint).toHaveValue(description);
+  expect(calls).toHaveLength(0);
+  await sheet.getByRole('button',{name:'Read and review'}).click();
+  await expect(sheet.getByRole('heading',{name:'Review OpenAI suggestions'})).toBeVisible();
+  expect(calls).toHaveLength(1);
+  const [text, image] = calls[0].input[0].content;
+  expect(JSON.parse(text.text)).toMatchObject({notice:'',imageDescription:description});
+  expect(image.image_url).toBe('data:image/png;base64,'+png.toString('base64'));
+  await expect(sheet.getByText('The image and your description disagree.', {exact:false})).toBeVisible();
+  await expect(sheet.locator('[name="pick-0"]')).not.toBeChecked();
+  await sheet.getByText('Edit details',{exact:true}).click();
+  await expect(sheet.getByLabel('Notes',{exact:true})).toHaveValue('');
+  await expect(sheet.getByLabel('Start time',{exact:true})).toHaveValue('16:30');
 });

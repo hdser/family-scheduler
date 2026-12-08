@@ -1,4 +1,4 @@
-import { aiModels, aiNames, extractForPeople } from '../shared/ai-extract.js';
+import { aiModels, aiNames, extractForPeople, reviewIssues } from '../shared/ai-extract.js';
 import { cleanFields, complete } from '../shared/records.js';
 import { dayKey } from '../shared/schedule.js';
 import { emailItemId } from '../shared/mail-import.js';
@@ -17,6 +17,14 @@ export function hostedReaders(s) {
   return s.mode === 'firebase' && !s.spark && !s.privateFamily
     ? (s.settings?.aiProviders || []).filter((p) => Object.hasOwn(aiNames, p))
     : [];
+}
+// Default to a funded reader for photos only. An explicit on-device choice still wins.
+export function imageReaderFor(s) {
+  const choice = readerFor(s);
+  const provider = hostedReaders(s)[0];
+  return choice.mode === 'rules' && !choice.household && provider
+    ? { mode: 'hosted', provider }
+    : choice;
 }
 export function readerLabel(s) {
   const { mode, provider } = readerFor(s);
@@ -80,7 +88,7 @@ export function selectReader(s, choice, key, automatic) {
   if (!canEdit(s) || !s.household) throw Error('Open a family with editing access.');
   const [mode, provider] = choice.split('-');
   if (mode === 'rules') {
-    clearReader();
+    session = { mode, household: s.household.id, user: s.user?.uid };
     return;
   }
   if (
@@ -187,7 +195,8 @@ export async function personalRows(s, input, reference, request) {
         }
       }
       if (candidate.unresolvedPerson) warnings.push('Choose the person for this item.');
-      if (!candidate.certain) warnings.push('Check this item against the original.');
+      if (!candidate.certain) warnings.push(Object.hasOwn(reviewIssues, candidate.reviewIssue)
+        ? reviewIssues[candidate.reviewIssue] : 'Check this item against the original.');
       if (candidate.previousDate || fields.status === 'cancelled')
         warnings.push('This looks like a change. Open the existing event to update it.');
       try {
@@ -221,14 +230,18 @@ export async function personalRows(s, input, reference, request) {
 }
 
 export async function readWithAi({ s, store, m, open }, input) {
-  const reader = readerFor(s);
+  const lookup = input.images?.length ? imageReaderFor : readerFor;
+  const reader = lookup(s);
+  const household = s.household?.id, user = s.user?.uid;
+  const active = () => household === s.household?.id && user === s.user?.uid && canEdit(s) &&
+    reader.mode === lookup(s).mode && reader.provider === lookup(s).provider;
   if (!canEdit(s)) throw Error('Open this import with family editing access.');
   if (s.online === false) throw Error('Reconnect to use the AI reader. Your input is still here.');
   if (reader.mode === 'hosted') {
     const result = await store.action('submitImport', { ...input, provider: reader.provider });
-    if (reader !== readerFor(s)) return;
+    if (!active()) return;
     if (m.shareId) await store.removeDraft(m.shareId);
-    open({ name: 'review', id: result.id || result.inboxId });
+    if (active()) open({ name: 'review', id: result.id || result.inboxId });
     return;
   }
   const rows = await personalRows(s, input, m.receivedAt);

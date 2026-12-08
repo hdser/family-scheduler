@@ -1,3 +1,5 @@
+import { federationSettings, validateFederation } from '../functions/ai-identity.js';
+import { hostedProviders } from '../functions/ai-config.js';
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, readdir, writeFile, access, rm } from 'node:fs/promises';
@@ -191,8 +193,9 @@ export async function buildApp({ server = true, output, preview = false, emulato
       if (e.code !== 'ENOENT') throw e;
     }
     if (process.argv.includes('--release')) {
+      validateFederation(hostedProviders());
       const envNames = ['APP_ORIGIN', 'FORWARD_DOMAIN',
-        ...['KINDAY_AI_PROVIDERS','ANTHROPIC_MODEL','OPENAI_MODEL'].filter(name => process.env[name])];
+        ...[...federationSettings, 'KINDAY_AI_PROVIDERS','ANTHROPIC_MODEL','OPENAI_MODEL'].filter(name => process.env[name])];
       for (const name of envNames)
         if (!process.env[name] || /[\r\n]/.test(process.env[name]))
           throw Error('Missing or invalid production environment variable ' + name);

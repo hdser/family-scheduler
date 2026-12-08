@@ -1226,6 +1226,13 @@ body:has(dialog[open]) {
   border-top: 1px solid var(--line);
   padding: 12px 0 0;
 }
+form[data-form="import"] .form-footer {
+  display: grid;
+  gap: 8px;
+}
+form[data-form="import"] [hidden] {
+  display: none;
+}
 .form-footer button {
   width: 100%;
 }

@@ -24,8 +24,8 @@ android {
         applicationId = if (personalAi) "app.family.teamsheet.localai" else "app.family.teamsheet.localonly"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.1.7-local"
+        versionCode = if (personalAi) 9 else 8
+        versionName = if (personalAi) "0.1.8-local-ai" else "0.1.7-local"
     }
     sourceSets.getByName("main") {
         manifest.srcFile(shell.file("src/main/AndroidManifest.xml"))

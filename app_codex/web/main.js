@@ -14,7 +14,7 @@ import { canReadForwardedMail, openEmailReview, updateEmailSelection } from './e
 import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
 import { exportHouseholdSchedule } from './household-import.js';
-import { clearImagePreviews, openImageEntry, selectImportImages, showImportImages, updateImportSubmit } from './image-import.js';
+import { clearImagePreviews, selectImportImages, showImportImages, updateImportSubmit } from './image-import.js';
 import { H, icon, mark, btn, canEdit, personName, shortDate } from './ui.js';
 
 const app = document.querySelector('#app'),
@@ -177,8 +177,6 @@ function open(m, replace = false, writeRoute = true) {
       refreshMailStatus();
     }
   }
-  if (m.name === 'import' && s.mode === 'demo' && readerFor(s).mode === 'rules' && m.draft?.files?.length)
-    openImageEntry(m, ui, sheet.querySelector('form'), open);
   if (m.name === 'inbox' && canEdit(s) && store.listDrafts) {
     const household = s.household.id;
     store
@@ -221,9 +219,21 @@ function forgetEmailInputs() {
 function dismiss() {
   clearImagePreviews(sheet);
   const clearedEmail = forgetEmailInputs();
+  let clearedImages = false;
   for (const trail of historyModals.values()) {
     for (const modal of trail) {
       clearForwardedReview(modal);
+      if (modal.name === 'import') {
+        delete modal.imageDescription;
+        delete modal.pickedFiles;
+        delete modal.text;
+        delete modal.draft;
+        clearedImages = true;
+      }
+      if (modal.sourceImages) {
+        delete modal.sourceImages;
+        clearedImages = true;
+      }
       if (modal.name === 'private-link') delete modal.link;
       if (modal.name === 'forwarded-mail') {
         delete modal.messages;
@@ -232,7 +242,7 @@ function dismiss() {
       }
     }
   }
-  if (clearedEmail || stack.some(m => m.forwardedId || ['forwarded-mail', 'private-open', 'private-link'].includes(m.name))) sheet.replaceChildren();
+  if (clearedEmail || clearedImages || stack.some(m => m.forwardedId || ['forwarded-mail', 'private-open', 'private-link'].includes(m.name))) sheet.replaceChildren();
   stack.length = 0;
   sheetVersion = '';
   if (sheet.open) sheet.close();
@@ -1282,8 +1292,8 @@ document.addEventListener('input', (e) => {
       e.target.form.querySelector('#email-paste-help').textContent = '';
     }
   }
-  if (e.target.name === 'text' && e.target.form?.dataset.form === 'import') {
-    stack.at(-1).text = e.target.value;
+  if (['text', 'imageDescription'].includes(e.target.name) && e.target.form?.dataset.form === 'import') {
+    stack.at(-1)[e.target.name] = e.target.value;
     updateImportSubmit(e.target.form, stack.at(-1), s);
   }
 });
@@ -1342,10 +1352,6 @@ document.addEventListener('change', async (e) => {
     try {
       selectImportImages(el, modal);
       sheet.querySelector('.error-line').textContent = '';
-      if (s.mode === 'demo' && readerFor(s).mode === 'rules' && s.online === false && modal.pickedFiles.length) {
-        openImageEntry(modal, ui, el.form, open);
-        return;
-      }
     } catch (error) { fail(error); }
     showImportImages(sheet, modal, s);
     return;

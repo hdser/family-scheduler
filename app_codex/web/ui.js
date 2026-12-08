@@ -269,7 +269,7 @@ export function selectField(label, name, opts) {
     '</select></label>'
   );
 }
-export function textarea(label, name, value = '', placeholder = '') {
+export function textarea(label, name, value = '', placeholder = '', maxLength) {
   return (
     '<label class="field">' +
     H(label) +
@@ -279,6 +279,7 @@ export function textarea(label, name, value = '', placeholder = '') {
     H(name) +
     '" placeholder="' +
     H(placeholder) +
+    (maxLength ? '" maxlength="' + Number(maxLength) : '') +
     '">' +
     H(value) +
     '</textarea></label>'

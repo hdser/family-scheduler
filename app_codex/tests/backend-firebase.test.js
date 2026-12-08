@@ -113,6 +113,11 @@ test(
     const { importContent } = await import('../functions/imports.js');
     assert.deepEqual(importContent(input).hint, { personId: 'kid' });
     assert.equal(importContent({ ...input, kind: 'work' }).hint.kind, 'work');
+    assert.equal(importContent({ ...input, imageDescription:' Only the cup ' }).imageDescription, 'Only the cup');
+    assert.deepEqual(importContent({ ...input, imageDescription:' ' }), importContent(input));
+    assert.throws(() => importContent({ text:'A notice', imageDescription:'missing photo' }), /Choose an image/);
+    assert.throws(() => importContent({ ...input, imageDescription:'x'.repeat(1001) }), /1,000/);
+    input.imageDescription = 'Only add the cup.';
     const created = await api(prefix + 'imports', second.token, input, 202);
     const duplicate = await api(prefix + 'imports', parent.token, input, 202);
     assert.equal(created.id, duplicate.id);

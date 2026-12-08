@@ -209,9 +209,9 @@ test('one or four shared photos remain local while the parent enters the event',
     for (const count of [1, 4]) {
       const images = files.slice(0, count);
       const m = { name: 'import', shareId: 'draft-id', draft: { files: images, personId: 'alva' } };
-      const form = { elements: { text: { value: 'Remember the kit' } } };
+      const form = { elements: { text: { value: 'Remember the kit' }, imageDescription: { value: 'Only use the invitation' } } };
       let entry;
-      await submitImageImport({ store: {}, s, u: ui, m, open: (next) => { entry = next; } }, form);
+      await submitImageImport({ store: {}, s, u: ui, m, open: (next) => { entry = next; } }, form, {name:'manualImage'});
       assert.equal(entry.name, 'calendar-entry');
       assert.equal(entry.value, 'events');
       assert.equal(entry.shareId, 'draft-id');

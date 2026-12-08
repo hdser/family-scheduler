@@ -73,6 +73,7 @@ try {
   const reference = sheet.getByRole('img', { name: screenshot, exact: true });
   await expect(reference).toBeVisible();
   await expect.poll(() => reference.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  await sheet.getByRole('button', { name: /^Enter details/ }).click();
   const photoTitle = await sheet.getByLabel('Event name').inputValue();
   expect(photoTitle.trim()).not.toBe('');
   await sheet.getByRole('button', { name: 'Add event' }).click();
