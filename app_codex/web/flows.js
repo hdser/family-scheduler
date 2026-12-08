@@ -1204,7 +1204,7 @@ function settings(s) {
             ['light', 'Light'],
             ['dark', 'Dark'],
           ],
-          localStorage.getItem('team-sheet-theme') || 'auto',
+          globalThis.document?.documentElement.dataset.theme || 'auto',
         ),
       ),
   );

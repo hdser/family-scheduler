@@ -83,6 +83,36 @@ test('the Settings guide opens offline, shows the guide sections and returns to 
   await page.goBack();
   await expect(guideEntry).toBeVisible();
 });
+test.describe('Privacy notice appearance', { tag: '@description' }, () => {
+  test.use({ colorScheme: 'dark' });
+  test('the notice follows the saved appearance when opened, changed and reopened offline', async ({ page, context }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+    const sheet = page.getByRole('dialog');
+    const appearance = sheet.getByLabel('Appearance');
+    await appearance.selectOption('light');
+    await waitForOfflineShell(page);
+    const [notice] = await Promise.all([
+      context.waitForEvent('page'),
+      sheet.getByRole('link', { name: 'Privacy notice' }).click(),
+    ]);
+    const root = notice.locator('html');
+    await expect(notice.getByRole('heading', { name: 'Your family’s privacy' })).toBeVisible();
+    await expect(root).toHaveCSS('color-scheme', 'light');
+    await expect(notice.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#f7f8fa');
+    await context.setOffline(true);
+    await notice.reload();
+    await expect(root).toHaveCSS('background-color', 'rgb(247, 248, 250)');
+    await notice.emulateMedia({ colorScheme: 'light' });
+    await appearance.selectOption('dark');
+    await expect(root).toHaveCSS('color-scheme', 'dark');
+    await expect(notice.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#0e1117');
+    await appearance.selectOption('auto');
+    await expect(root).toHaveCSS('color-scheme', 'light');
+    await notice.emulateMedia({ colorScheme: 'dark' });
+    await expect(root).toHaveCSS('color-scheme', 'dark');
+  });
+});
 test.describe('Private device agenda', { tag: '@description' }, () => {
   test.use({ serviceWorkers: 'block' });
   test('welcome choices and storage disclosures fit phone, large text and desktop layouts', async ({ page }) => {
