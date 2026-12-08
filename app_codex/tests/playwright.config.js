@@ -12,7 +12,9 @@ export default defineConfig({
   use: {
     ...devices['Pixel 7'],
     baseURL,
-    channel: process.env.TS_CHROME_CHANNEL || undefined,
+    // Full Chromium provides the device notification service. Headless Shell reports
+    // Notification.permission as denied even after the browser grants permission.
+    channel: process.env.TS_CHROME_CHANNEL || 'chromium',
     trace: 'retain-on-failure',
   },
   webServer: !sourceDescriptions && process.env.TS_TEST_URL

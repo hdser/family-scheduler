@@ -136,8 +136,30 @@ self.addEventListener('push', (event) => {
     })(),
   );
 });
+self.addEventListener('message', event => {
+  const m = event.data;
+  if (m?.type !== 'schedule-update' || !event.source?.id) return;
+  event.waitUntil((async () => {
+    const active = await localGet('activeScope');
+    if (!active || active !== m.scope || !await localGet('update-alerts:' + active)) return;
+    await self.registration.showNotification(m.title,{
+      body:m.body,tag:'kinday-updates',icon:'/icons/icon-192.png',
+      data:{update:m.id,client:event.source.id,url:'/'},
+    });
+  })());
+});
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
+  const data = event.notification.data;
+  if (data?.update && data.client) {
+    event.waitUntil((async () => {
+      const source = await clients.get(data.client);
+      if (!source) return clients.openWindow('/');
+      await source.focus();
+      source.postMessage({type:'open-schedule-updates',id:data.update});
+    })());
+    return;
+  }
   const url = new URL(event.notification.data?.url || '/', location.origin);
   if (url.origin !== location.origin) return;
   event.waitUntil(clients.openWindow(url.href));

@@ -4,6 +4,7 @@ import { store } from './adapter.js';
 import { readEmailFile } from './email-file.js';
 import { pruneDrafts } from './local.js';
 import { canUseFamilyGmail, deviceChecks, familyMailAddress } from './gmail-forwarding-ui.js';
+import { calendarSyncStatus } from './calendar-connections-ui.js';
 import { bindCalendarNavigation } from './calendar-navigation.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, planner, onboarding, todayOf, monthMove, entries } from './screens.js';
@@ -42,6 +43,10 @@ let s = store.state,
   sheetVersion = '',
   pendingLink = false;
 const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion'];
+navigator.serviceWorker?.addEventListener('message', ({data}) => {
+  if (data?.type === 'open-schedule-updates' && s.recentUpdates?.some(batch => batch.id === data.id))
+    open({name:'schedule-updates'});
+});
 function notify(msg, undo = null) {
   undoAction = undo;
   notice.textContent = msg;
@@ -159,6 +164,8 @@ function open(m, replace = false, writeRoute = true) {
   history[method](state, '', destination);
   openedLink = destination.search;
   drawSheet(true);
+  if (m.name === 'google-calendar' && s.googleCalendarAvailable && s.role === 'owner' && s.online)
+    void store.prepareGmailConsent().catch(() => {});
   if (m.name === 'forwarding' && canUseFamilyGmail(s) && s.gmailAvailable && s.role === 'owner' && s.online) {
     // Load the chooser on entering forwarding settings. The next tap can open Google's
     // consent popup while the browser still grants transient user activation.
@@ -281,6 +288,11 @@ function drawSheet(force = false) {
     body +
     '</div>';
   if (!force) {
+    if (m.name === 'google-calendar') {
+      const current = sheet.querySelector('[data-calendar-sync-status]');
+      if (current) current.innerHTML = calendarSyncStatus(s.googleCalendar);
+      if (sheet.querySelector('form') && !s.googleCalendar?.connected) force = true;
+    }
     if (m.name === 'import') {
       const form = sheet.querySelector('form[data-form="import"]');
       if (form && !busy) updateImportSubmit(form, m, s);
@@ -295,7 +307,7 @@ function drawSheet(force = false) {
     }
     if (sheetVersion === markup) return;
     if (
-      sheet.querySelector('form') &&
+      !force && sheet.querySelector('form') &&
       !(m.name === 'review' && !sheet.querySelector('[data-id][data-form="review"] .review-item'))
     )
       return;
@@ -920,6 +932,14 @@ async function handle(t) {
       notify(s.settings?.verification?.expiresAt > Date.now() ? 'Gmail confirmation received.' : 'No confirmation yet. Try again after Gmail sends it.');
     return;
   }
+  if (a === 'google-calendar-connect' || a === 'google-calendar-stop' || a === 'schedule-update-alerts') {
+    const modal = stack.at(-1);
+    if (a === 'google-calendar-connect') await store.connectGoogleCalendar();
+    else if (a === 'google-calendar-stop') await store.stopGoogleCalendar();
+    else await store.setUpdateAlerts(value === 'on');
+    if (stack.at(-1) === modal) drawSheet(true);
+    return;
+  }
   if (a === 'gmail-connect') {
     const current = stack.at(-1), household = s.household?.id, user = s.user?.uid;
     await store.setupGmailForwarding();
@@ -1251,6 +1271,7 @@ document.addEventListener('submit', async (e) => {
   try {
     await submitFlow({ store, s, u: ui, m: stack.at(-1) || {}, open, back, close, notify }, form, button);
     if (form.dataset.form === 'email-selection') forgetEmailInputs();
+    if (form.dataset.form === 'google-calendar' && stack.at(-1)?.name === 'google-calendar') drawSheet(true);
     if (form.dataset.form === 'edit') remember();
     draw();
   } catch (err) {

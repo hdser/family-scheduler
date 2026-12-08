@@ -304,10 +304,7 @@ function fold(line) {
   }
   return out;
 }
-export function calendarFeed(
-  items,
-  { timezone, origin, householdId, type = 'family', personId, excluded = [] },
-) {
+export function calendarFeedRows(items, { type = 'family', personId }) {
   let rows = items.filter(
     (i) =>
       i.eligible &&
@@ -331,7 +328,10 @@ export function calendarFeed(
     }
     rows = blocks;
   }
-  return calendarFile(rows, { timezone, origin, householdId, excluded });
+  return rows;
+}
+export function calendarFeed(items, { timezone, origin, householdId, type = 'family', personId, excluded = [] }) {
+  return calendarFile(calendarFeedRows(items, { type, personId }), { timezone, origin, householdId, excluded });
 }
 export function calendarDescription(row) {
   const details = [];

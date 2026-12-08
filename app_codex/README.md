@@ -16,6 +16,16 @@ To clear a family calendar, the owner opens **Settings → Schedule files → Re
 | Use a second phone | In Settings, **Export schedule and logos**. Transfer the file privately and select **Import schedule or logos** on the other phone. Each phone gets its own copy. | In a private household, open **Private household access → Share across phones**. Send an editor or viewer link. Keep the owner recovery link private. |
 | Add an email | In **Add from email**, paste the whole message or open an `.eml` file. Review the suggested events and to-dos, then save your selection. | The same import works here. For ongoing forwarding, the owner can also connect Gmail, share one family address and review incoming messages. Connecting Gmail is a separate choice from calendar sharing. |
 
+## Try Google Calendar and update notifications
+
+1. In the hosted app, the household owner opens **Settings → Google Calendar sync → Connect Google Calendar**. Choose a Google account that can edit the destination calendar. Gmail forwarding is a separate connection.
+2. Select a family activities calendar, a work calendar with a person, or both. For a first trial alongside an active board, use a separate Google calendar. Tap **Start sync**. Confirmed family activities use the practical meeting time. Optional activities appear after someone marks Going. The work destination receives that person’s booked shifts.
+3. Keep KinDay open and online. It checks the coming 30 days every five minutes. **Save and sync now** runs an immediate check. After a reload or an expired Google session, reconnect and confirm the destinations. **Stop Google Calendar sync** leaves previous copies in Google.
+4. Open **Settings → Schedule updates → Enable update notifications** on each device where you want alerts. Try adding an event, changing its venue, and completing a to-do. Changes observed in the open household appear in the session summary. Unchanged items stay quiet.
+5. To test email, use the exact tagged address under **Settings → Email forwarding**, enable checks, and forward one dated notice. Check the last batch counts there and the resulting event or to-do under **Schedule updates**. A repeat delivery should leave the calendar alone. A correction that needs a decision stays in **Review forwarded mail**.
+
+The connected edition requires Google Calendar API (`calendar-json.googleapis.com`) enabled on the web OAuth client’s project. The consent request uses `calendar.calendarlist.readonly` and `calendar.events`. Only the browser holds the token. These outgoing calendar checks require an open session. The standalone offline Android package has no Google Calendar connection.
+
 ## Use the local-first agenda on Android
 
 Open [KinDay staging](https://phoneapp-bf45e.web.app/) in Chrome. Use **Install app** or **Add to Home screen**. The previously distributed standalone demo opens its own local example.

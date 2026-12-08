@@ -9,7 +9,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed }) {
   let key = '', saved, timer, run, loading, readVersion = 0;
   let status = {};
   function publish(extra = {}) {
-    status = {enabled:Boolean(saved), lastChecked:saved?.lastChecked || 0,
+    status = {enabled:Boolean(saved), lastChecked:saved?.lastChecked || 0, lastBatch:saved?.lastBatch,
       reconnect:Boolean(saved && !gmail.authorized), ...extra};
     changed(status);
   }
@@ -61,14 +61,20 @@ export function foregroundMail({ gmail, online, visible, receive, changed }) {
       const window = {from:latest.from,end,pageToken:latest.pageToken || ''};
       let checkpoint;
       try {
+        const batch = {checked:0,added:0,unchanged:0,review:0,noItems:0,...latest.batch};
         const pageToken = await gmail.poll(window, async message => {
-          if (active()) await receive(message,active);
+          if (!active()) return;
+          const result = await receive(message,active);
+          if (!result) return;
+          batch.checked++;
+          for (const field of ['added','unchanged','review','noItems']) batch[field] += result[field] || 0;
         },control.signal);
-        checkpoint = pageToken ? {...latest,end,pageToken} : {id:latest.id,from:end,lastChecked:Date.now()};
+        checkpoint = pageToken ? {...latest,end,pageToken,batch} : {id:latest.id,from:end,lastChecked:Date.now(),
+          lastBatch:batch.checked ? {...batch,at:Date.now()} : latest.lastBatch};
       } catch (error) {
         // Gmail can retire a saved page token. Replay that bounded window.
         if (error.status !== 400 || !window.pageToken) throw error;
-        checkpoint = {...latest,end,pageToken:''};
+        checkpoint = {...latest,end,pageToken:'',batch:undefined};
       }
       if (!active()) return;
       const outcome = await updateLocal(current, record => {

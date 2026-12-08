@@ -61,6 +61,7 @@ import { householdImportView, submitHouseholdImport } from './household-import.j
 import { fixtureImportView, submitFixtureImport } from './fixture-import.js';
 import { gmailFilterXml } from './gmail-filter.js';
 import { canUseFamilyGmail, familyMailAddress, gmailForwardingStatus, gmailForwardingView } from './gmail-forwarding-ui.js';
+import { calendarConnectionView, googleCalendarLink, scheduleUpdatesView } from './calendar-connections-ui.js';
 import { saveFile } from './file-export.js';
 import { guideTitle, helpGuide } from './help-guide.js';
 
@@ -1173,7 +1174,7 @@ function settings(s) {
     (canEdit(s) ? rowButton('Add from email', 'Paste a whole email or open an email file.', 'describe', '', 'mail', 'email') : '') +
     (!s.deviceOnly && (canEdit(s) || canUseFamilyGmail(s))
       ? rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail') : '') +
-      (s.spark ? rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar')
+      googleCalendarLink(s) + (s.spark ? rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar')
         : rowButton('Calendar subscriptions', 'Subscribe on another calendar app.', 'feeds', '', 'calendar')) +
       (!s.spark && usage
         ? '<p>' + H(usage.count || 0) + ' of ' + H(usage.limit || 40) + ' monthly imports used.</p>'
@@ -1181,6 +1182,7 @@ function settings(s) {
   );
   body += section(
     'This phone',
+    (s.mode === 'firebase' ? rowButton('Schedule updates', 'Recent changes and device notifications.', 'schedule-updates', '', 'bell') : '') +
     (s.privateFamily ? '' : rowButton(
       s.spark ? 'Offline access' : 'Reminders and offline access',
       s.spark ? 'Choose whether to keep the schedule on this phone.' : 'Manage notifications and what stays on this device.',
@@ -1650,6 +1652,10 @@ export function modalContent(s, u, m) {
     }
     case 'devices':
       return devices(s);
+    case 'google-calendar':
+      return calendarConnectionView(s);
+    case 'schedule-updates':
+      return scheduleUpdatesView(s);
     case 'forwarding':
     case 'gmail-forwarding':
       return forwarding(s, m);
@@ -1718,7 +1724,7 @@ export function modalContent(s, u, m) {
         section(
           'Show on calendar',
           '<div class="calendar-scopes" role="group" aria-label="Calendar categories">' + choices + '</div>' + visibility,
-        ) + (s.spark ? rowButton('Export possible events', '', 'fixtures') : rowButton('Calendar subscriptions', '', 'feeds')) +
+        ) + googleCalendarLink(s) + (s.spark ? rowButton('Export possible events', '', 'fixtures') : rowButton('Calendar subscriptions', '', 'feeds')) +
         calendarLegend(s),
       ];
     }
@@ -1802,6 +1808,10 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     f = new FormData(form),
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
+  if (type === 'google-calendar') {
+    await store.startGoogleCalendar({family:v('family'),work:v('work'),person:v('work') ? v('person') : ''});
+    return;
+  }
   if (type === 'gmail-filter') {
     const cfg = s.settings || {};
     const familyGmail = m.name === 'forwarding' && canUseFamilyGmail(s);

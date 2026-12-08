@@ -245,9 +245,8 @@ export async function foregroundNotifications() {
   });
 }
 
-export async function exportAgenda(hid) {
+export async function exportAgenda(hid, names = ['people', 'clubs', 'events', 'routine', 'timetable', 'breaks', 'todos', 'teamSymbols']) {
   const household = doc(db, 'households', hid);
-  const names = ['people', 'clubs', 'events', 'routine', 'timetable', 'breaks', 'todos', 'teamSymbols'];
   const [detail, ...lists] = await Promise.all([getDocFromServer(household),
     ...names.map(name => getDocsFromServer(collection(household, name)))]);
   return { household: { ...detail.data(), id: hid },

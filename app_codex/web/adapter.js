@@ -1,6 +1,9 @@
 import { clearReader, personalRows, readerFor } from './import-reader.js';
 import { foregroundMail } from './foreground-mail.js';
-import { automaticMailRows, emailItemId, requiresMailReview } from '../shared/mail-import.js';
+import { calendarConnection } from './calendar-connection.js';
+import { updateTracker } from './schedule-updates.js';
+import { requiresMailReview } from '../shared/mail-import.js';
+import { planForward } from './forwarded-updates.js';
 import { dayKey } from '../shared/schedule.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
 import { familyMetadata, initialPrivateRows, importPrivateSchedule, migrationMatches, privateData, privateLink, privateRecord, readPrivateLink, scheduleForMigration } from './private-agenda.js';
@@ -37,6 +40,7 @@ const state = {
   privateFamily: false, localFamily: false, deviceFamilyAvailable: false, deviceOnly: Boolean(runtime.localOnly), personalAi: Boolean(runtime.personalAi),
   gmailSyncAvailable: Boolean(runtime.spark && runtime.gmailSyncDeployment),
   gmailAvailable: Boolean(runtime.spark && runtime.gmailClientId),
+  googleCalendarAvailable: Boolean(runtime.gmailClientId && !runtime.localOnly),
   ...empty(),
   canConnect: Boolean(runtime.firebase),
   spark: Boolean(runtime.spark || runtime.localOnly),
@@ -64,6 +68,35 @@ let remote = empty(),
   draining = false;
 const listeners = new Set();
 const encode = encodeURIComponent;
+let alertScope = '';
+const calendarSync = state.googleCalendarAvailable && calendarConnection({
+  clientId:runtime.gmailClientId,
+  visible:() => state.online && !document.hidden,
+  async readAgenda() {
+    if (!scope || state.mode !== 'firebase' || state.role !== 'owner' || !state.household || !state.online || state.pending.length)
+      throw Error('Open the household as owner and let pending edits finish before syncing.');
+    const household = state.household.id;
+    return state.privateFamily ? privateData(await privateSession.getRows(), household) :
+      cloud.exportAgenda(household, ['people','events','routine','timetable','breaks']);
+  },
+  changed(status) { state.googleCalendar = status; for (const fn of listeners) fn(state); },
+});
+const changes = updateTracker(batch => {
+  if (!scope || !state.household || !state.role || state.accountClosing || state.deletingAccount) return;
+  batch.id = crypto.randomUUID();
+  state.recentUpdates = [batch,...(state.recentUpdates || [])].slice(0,8);
+  for (const fn of listeners) fn(state);
+  if (state.updateAlerts && globalThis.Notification?.permission === 'granted' && navigator.serviceWorker) {
+    const current = scope;
+    void navigator.serviceWorker.getRegistration().then(registration => {
+      if (registration?.active && scope === current && state.updateAlerts)
+        registration.active.postMessage({type:'schedule-update',id:batch.id,scope:current,
+          title:batch.count === 1 ? batch.lines[0].title : batch.count + ' schedule updates',
+          body:batch.lines.slice(0,3).map(line => batch.count === 1 ? line.detail : [line.title,line.detail].filter(Boolean).join(' · ')).join('\n'),
+        });
+    }).catch(() => {});
+  }
+});
 const mailChecks = state.gmailAvailable ? foregroundMail({
   gmail, online:() => state.online, visible:() => document.visibilityState === 'visible',
   changed(status) {
@@ -76,32 +109,34 @@ const mailChecks = state.gmailAvailable ? foregroundMail({
     if (!active() || !address || state.role !== 'owner') return;
     const context = {today:dayKey(message.receivedAt,state.household.timezone),timezone:state.household.timezone,people:state.people};
     const text = 'Subject: ' + message.subject + '\nDate: ' + context.today + '\n\n' + message.text;
-    let rows;
+    let proposed;
     const reader = readerFor(state);
     if (reader.mode === 'personal' && reader.automatic) {
       // Only already-approved senders reach receive(). Leave corrections and uncertain items for review.
-      if (requiresMailReview(text)) return;
+      if (requiresMailReview(text)) return {review:1};
       try {
-        const proposed = await personalRows(state,{text},message.receivedAt);
-        if (!proposed.length || proposed.some(row => row.warnings.length || row.eventIndex != null ||
-            !['events','todos'].includes(row.collection) || row.fields.optional || row.fields.rsvpBy ||
-            row.fields.status && row.fields.status !== 'confirmed')) return;
-        rows = proposed;
+        proposed = await personalRows(state,{text},message.receivedAt);
       } catch {
         // Preserve the original in Review forwarded mail; repeated Gmail checks must not repeatedly bill for a rejected import.
-        return;
+        return {review:1};
       }
-    } else rows = automaticMailRows(text, context);
+    }
+    const rows = await planForward(text,context,state,proposed);
+    if (!rows) return {review:1};
+    if (!rows.length) return {noItems:1};
+    let added = 0;
     for (const row of rows) {
-      const id = await emailItemId(row);
+      const {id} = row;
       if (!active() || epoch !== generation || gmail.settings?.address !== address || state.role !== 'owner') return;
-      if (state[row.collection].some(item => item.id === id)) continue;
+      if (row.exists || state[row.collection].some(item => item.id === id)) continue;
       try {
         await live('records/' + row.collection + '/' + id, {fields:row.fields,base:{},revision:0,create:true,
           idempotencyKey:idOf()}, 'POST');
+        added++;
       } catch (error) { if (error.status !== 409) throw error; }
     }
     if (rows.length && active() && epoch === generation) gmail.hide(message.id);
+    return {added, unchanged:added ? 0 : 1};
   },
 }) : null;
 function mailCheckScope() {
@@ -112,6 +147,14 @@ function mailCheckScope() {
   return 'gmail-check:' + scope + ':' + address.split('+')[1].split('@')[0];
 }
 const notify = () => {
+  calendarSync && calendarSync.select(state.role === 'owner' && state.household && !state.accountClosing && !state.deletingAccount ? scope : '');
+  const active = state.household && state.role ? scope : '';
+  if (active !== alertScope) {
+    alertScope = active; state.updateAlerts = false;
+    if (active) void localGet('update-alerts:' + active).then(value => {
+      if (alertScope === active && value) { state.updateAlerts = true; for (const fn of listeners) fn(state); }
+    }).catch(() => {});
+  }
   mailChecks?.select(mailCheckScope());
   for (const callback of listeners) callback(state);
 };
@@ -171,6 +214,9 @@ function unsubscribe() {
   stops = [];
 }
 function clearView() {
+  changes.reset(); state.recentUpdates = [];
+  if (scope && navigator.serviceWorker)
+    void navigator.serviceWorker.getRegistration().then(r => r?.getNotifications({tag:'kinday-updates'})).then(list => list?.forEach(n => n.close())).catch(() => {});
   accountMembersLoaded = false;
   clearReader();
   gmail.clear();
@@ -369,6 +415,7 @@ async function attach(hid) {
         (rows) => {
           if (epoch === active) {
             remote[key] = rows;
+            changes.observe(key,rows,remote.people);
             if (key === 'members') accountMembersLoaded = true;
             crestInputs.delete(key);
             state.teamSymbolsReady = !crestInputs.size;
@@ -802,6 +849,7 @@ async function privateClient(householdId) {
 function setPrivateRows(rows) {
   const data = privateData(rows, privateSession.access.householdId, state.role === 'owner');
   remote = { ...empty(), ...data };
+  for (const key of collections) changes.observe(key,remote[key],remote.people);
   state.household = data.household;
   const familyAddress = rows.find(row => row.collection === 'household' && row.id === 'settings')?.data.gmailAddress;
   state.settings.familyForwardingAddress = familyAddress || '';
@@ -1003,6 +1051,23 @@ function gmailHousehold(online = true) {
   return state.household.id;
 }
 export const store = {
+  connectGoogleCalendar: () => calendarSync.connect(),
+  startGoogleCalendar: choice => calendarSync.start(choice),
+  stopGoogleCalendar: () => calendarSync.stop(),
+  async setUpdateAlerts(enabled) {
+    const current = scope;
+    if (!current || !state.household) throw Error('Open a household to change notifications.');
+    if (enabled && (!globalThis.Notification || !navigator.serviceWorker || await Notification.requestPermission() !== 'granted'))
+      throw Error('Allow KinDay notifications in your browser or phone settings. You can also read updates in KinDay.');
+    if (current !== scope) return;
+    await localSet('update-alerts:' + current,enabled);
+    if (current === scope) { state.updateAlerts = enabled; notify(); }
+    if (!enabled && navigator.serviceWorker) {
+      const registration = await navigator.serviceWorker.getRegistration();
+      const shown = await registration?.getNotifications({tag:'kinday-updates'});
+      shown?.forEach(n => n.close());
+    }
+  },
   createPrivateFamily,
   async openPrivateFamily(raw) {
     requireSavedEdits('opening another household');
@@ -1316,6 +1381,7 @@ export const store = {
 window.addEventListener('online', () => {
   state.online = true;
   notify();
+  if (calendarSync) calendarSync.resume();
   mailChecks?.resume();
   if (rememberedAccess) {
     const expected = epoch, access = rememberedAccess;
@@ -1330,7 +1396,7 @@ window.addEventListener('offline', () => {
   mailChecks?.resume();
   notify();
 });
-document.addEventListener('visibilitychange', () => mailChecks?.resume());
+document.addEventListener('visibilitychange', () => { mailChecks?.resume(); if (calendarSync) calendarSync.resume(); });
 window.addEventListener('pageshow', event => { if (event.persisted) mailChecks?.resume(); });
 window.addEventListener('storage', async (e) => {
   if (scope !== 'demo:example' || e.key !== demoKey) return;
