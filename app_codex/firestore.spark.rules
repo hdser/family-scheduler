@@ -365,7 +365,8 @@ service cloud.firestore {
         return d.keys().hasOnly(['source','revision','updatedAt'].concat(fields));
       }
       function recordPerson(d) {
-        return recordKeys(d, ['name','kind','color','colour','initial']) && recordLabel(d, 'name')
+        return recordKeys(d, ['name','kind','color','colour','initial','useProfileColor']) && recordLabel(d, 'name')
+          && recordBool(d,'useProfileColor')
           && d.kind in ['adult','child','kid','caregiver']
           && recordText(d,'color',32) && recordText(d,'colour',32) && recordText(d,'initial',32);
       }

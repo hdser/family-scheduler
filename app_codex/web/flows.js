@@ -49,7 +49,7 @@ import {
   itemKey,
 } from './ui.js';
 import { todayOf, entries, changeLabel, invitationControls, verificationControls } from './screens.js';
-import { calendarCategories, calendarCategory, calendarLegend, normalizeCalendarPreferences, normalizeCalendarScopes, schoolDaySlots } from './calendar.js';
+import { calendarCategories, calendarCategory, calendarLegend, normalizeCalendarPreferences, normalizeCalendarScopes, personColor, schoolDaySlots } from './calendar.js';
 import { validDate } from '../shared/records.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription, parseSchoolHoliday } from '../shared/event-description.js';
@@ -64,6 +64,7 @@ import { canUseFamilyGmail, familyMailAddress, gmailForwardingStatus, gmailForwa
 import { calendarConnectionView, googleCalendarLink, scheduleUpdatesView } from './calendar-connections-ui.js';
 import { saveFile } from './file-export.js';
 import { guideTitle, helpGuide } from './help-guide.js';
+import { memberColorPicker } from './member-colors.js';
 
 const grid = (a, b) => '<div class="form-grid">' + a + b + '</div>';
 const save = (label) => '<div class="form-footer">' + submit(label) + '</div>';
@@ -615,7 +616,7 @@ function editor(s, u, collection, id, entry = null) {
           ['adult', 'caregiver'].includes(r.kind) ? 'adult' : 'child',
         ),
       ) +
-      field('Profile colour', 'color', { type: 'color', value: r.color || r.colour || '#1f4fd8' });
+      memberColorPicker(s.people || [], r);
     if (s.privateFamily && s.gmailAvailable && isOwner(s))
       b += field('Forwarding email (optional)', 'forwardingEmail', {type:'email', value:r.forwardingEmail,
         attrs:'autocomplete="off" maxlength="254" aria-describedby="forwarding-email-help"'}) +
@@ -825,7 +826,8 @@ export function editData(s, form, validating = true) {
       url: v('url'),
       priority: v('priority'),
     };
-  if (coll === 'people') return { name: v('name'), kind: v('kind'), color: v('color'),
+  if (coll === 'people') return { name: v('name'), kind: v('kind'),
+    ...(v('useProfileColor') === 'true' ? {color:v('color'), useProfileColor:true} : {}),
     ...(f.has('forwardingEmail') ? {forwardingEmail:v('forwardingEmail').toLowerCase() || null} : {}) };
   if (coll === 'breaks') {
     if (validating && (!validDate(v('from')) || !validDate(v('to')) || v('to') < v('from')))
@@ -1243,8 +1245,13 @@ function members(s) {
   const owner = isOwner(s);
   const profiles = (s.people || []).map((p) => {
     const kind = ['adult', 'caregiver'].includes(p.kind) ? 'Adult' : 'Child';
-    if (owner) return rowButton(p.name, kind, 'edit', p.id, 'edit', 'people');
-    return '<div class="link-row"><span><strong>' + H(p.name) + '</strong><small>' + kind + '</small></span></div>';
+    const dot = '<span class="member-dot" aria-hidden="true" style="--swatch:' + personColor(s,p.id) + '"></span>';
+    const label = '<span><strong>' + H(p.name) + '</strong><small>' + kind + '</small></span>';
+    if (!owner) return '<div class="link-row">' + dot + label + '</div>';
+    return '<div class="member-row"><button type="button" class="member-shortcut" data-action="member-color" data-id="' +
+      H(p.id) + '" aria-label="Change color for ' + H(p.name) + '" title="Change color">' + dot + '</button>' +
+      '<button type="button" class="link-row" data-action="edit" data-value="people" data-id="' +
+      H(p.id) + '">' + label + icon('edit') + '</button></div>';
   });
   const list = section(
     'Schedule profiles',
@@ -1629,6 +1636,12 @@ export function modalContent(s, u, m) {
     }
     case 'people':
       return members(s);
+    case 'member-color': {
+      const person = s.people.find(p => p.id === m.id);
+      if (!person || !isOwner(s)) return members(s);
+      return ['Color for ' + person.name, '<form data-form="member-color" data-collection="people">' +
+        memberColorPicker(s.people,person,true) + '<button class="button primary" type="submit" data-save-color hidden>Save custom color</button></form>'];
+    }
     case 'invite-adult':
       return inviteAdult(s);
     case 'member': {
@@ -1808,8 +1821,18 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     f = new FormData(form),
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
+  if (type === 'member-color') {
+    if (!m.original || !isOwner(s)) return;
+    const color = submitter?.name === 'preset' ? submitter.value : v('color');
+    await store.patch('people',m.id,{color,useProfileColor:true},
+      {color:m.original.color ?? null,useProfileColor:m.original.useProfileColor ?? null});
+    back();
+    return;
+  }
   if (type === 'google-calendar') {
-    await store.startGoogleCalendar({family:v('family'),work:v('work'),person:v('work') ? v('person') : ''});
+    const includeWork = f.has('includeWork');
+    if (includeWork && !v('work')) throw Error('Choose a Google calendar for the work shifts.');
+    await store.startGoogleCalendar({family:v('family'),work:includeWork ? v('work') : '',person:includeWork ? v('person') : ''});
     return;
   }
   if (type === 'gmail-filter') {

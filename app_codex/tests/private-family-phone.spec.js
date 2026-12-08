@@ -135,6 +135,15 @@ test('two phones open a private calendar by link and only the editor can add to 
     }
     await button(dialog(page), 'Close').click();
     await expect(page.locator('#content')).toContainText(title);
+    await openSettings(page);
+    await dialog(page).locator('[data-action="people"]').click();
+    await button(dialog(page), 'Change color for Juno Fixture').click();
+    await button(dialog(page), 'Teal').click();
+    const viewer = guests[1].pages()[0];
+    await expect(button(viewer, 'Juno Fixture').locator('.filter-dot')).toHaveCSS('background-color', 'rgb(8, 127, 130)');
+    await openSettings(viewer);
+    await dialog(viewer).locator('[data-action="people"]').click();
+    await expect(button(dialog(viewer), 'Change color for Juno Fixture')).toHaveCount(0);
     const wire = requests.join('\n');
     for (const clear of [home, title, 'Juno Fixture', 'Robin Fixture',
       ...Object.values(links).map(link => new URL(link).hash.slice('#family='.length))])

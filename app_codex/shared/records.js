@@ -42,7 +42,7 @@ function wall(value) {
 }
 export const collections = ['people', 'events', 'routine', 'todos', 'timetable', 'clubs', 'breaks', 'teamSymbols'];
 const fieldLists = {
-  people: 'name kind color colour initial',
+  people: 'name kind color colour initial useProfileColor',
   events:
     'title short personIds kid club kind start end meet place notes optional status team series games rsvpBy rsvpUrl infoUrl infoLabel attend attendBy attendAt hidden hiddenAt cancelReason statusByHand cancelsRoutine overrideRoutine',
   routine: 'kid personIds club kind label day start end place note yieldsTo from to',
@@ -59,7 +59,7 @@ export function scheduleFields(collection, row) {
     .map(key => [key, row[key]]));
 }
 const humanOnly = new Set(
-  'attend attendBy attendAt statusByHand hidden hiddenAt cancelReason yieldsTo done doneAt cancelsRoutine overrideRoutine'.split(
+  'attend attendBy attendAt statusByHand hidden hiddenAt cancelReason yieldsTo done doneAt cancelsRoutine overrideRoutine useProfileColor'.split(
     ' ',
   ),
 );
@@ -107,7 +107,7 @@ export function cleanFields(collection, fields, imported = false) {
           400,
           'Invalid attendance.',
         );
-      else if (['done', 'optional', 'hidden', 'statusByHand'].includes(k))
+      else if (['done', 'optional', 'hidden', 'statusByHand', 'useProfileColor'].includes(k))
         requireThat(typeof v === 'boolean', 400, 'Invalid choice.');
       else if (k === 'order') requireThat(Number.isFinite(v), 400, 'Invalid order.');
       else if (k === 'day') requireThat(Number.isInteger(v) && v >= 1 && v <= 7, 400, 'Choose a weekday.');

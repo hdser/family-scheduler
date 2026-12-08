@@ -10,6 +10,7 @@ import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, planner, onboarding, todayOf, monthMove, entries } from './screens.js';
 import { calendarCategories, normalizeCalendarPreferences, normalizeCalendarScopes } from './calendar.js';
 import { modalContent, submitFlow, editData, changeEntryType, itemFor, feedTeamOptions } from './flows.js';
+import { updateMemberColor } from './member-colors.js';
 import { updateSeriesPreview } from './weekly-event.js';
 import { canReadForwardedMail, openEmailReview, updateEmailSelection } from './email-review.js';
 import { downloadCalendar } from './match-calendars.js';
@@ -147,6 +148,7 @@ function open(m, replace = false, writeRoute = true) {
   if (!replace) rememberEntryDraft();
   if (replace) stack.pop();
   if (m.name === 'club-edit' && m.id) m.original = structuredClone(s.clubs.find((c) => c.id === m.id) || {});
+  if (m.name === 'member-color') m.original = structuredClone(s.people.find(p => p.id === m.id));
   if (m.name === 'edit' && m.id)
     m.original = structuredClone((s[m.value] || []).find((x) => x.id === m.id) || {});
   const priorDepth = pageDepth(),
@@ -1247,6 +1249,7 @@ bindCalendarNavigation(app, direction => {
   draw();
 }, direction => planner(s, { ...ui, date: adjacentDate(direction) }, true));
 document.addEventListener('click', async (e) => {
+  if (e.target.name === 'memberSwatch') updateMemberColor(e.target);
   const target = e.target.closest('[data-action]');
   if (!target || target.disabled || busy) return;
   if (target.type === 'checkbox') return;
@@ -1291,6 +1294,7 @@ function currentSymbolSearch(target, page = 0) {
   results.innerHTML = symbolResults(s, m);
 }
 document.addEventListener('input', (e) => {
+  updateMemberColor(e.target);
   if (e.target.form?.dataset.form === 'gmail-filter' && e.target.name === 'sender')
     stack.at(-1).sender = e.target.value;
   if (e.target.form?.hasAttribute('data-weekly-review')) updateSeriesPreview(e.target.form, s);
@@ -1314,6 +1318,11 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-calendar-jump]') && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) { ui.date = e.target.value; draw(); return; }
   const el = e.target;
+  if (el.name === 'includeWork' && el.form?.dataset.form === 'google-calendar') {
+    const fields = el.form.querySelector('#work-destination');
+    fields.hidden = fields.disabled = !el.checked;
+    return;
+  }
   if (el.name === 'modelChoice' && el.form?.dataset.form === 'reader-settings') {
     const custom = el.value === 'custom';
     el.form.querySelector('[data-custom-model]').hidden = !custom;
