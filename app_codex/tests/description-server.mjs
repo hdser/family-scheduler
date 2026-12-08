@@ -21,7 +21,7 @@ const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
 const cachePaths = [...assets.keys()].filter(path => path !== '/sw.js');
 createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
-  const path = pathname === '/' ? '/index.html' : pathname === '/privacy' ? '/privacy.html' : pathname;
+  const path = ({ '/': '/index.html', '/privacy': '/privacy.html', '/delete-account': '/delete-account.html' })[pathname] || pathname;
   const file = assets.get(path);
   if (!file || req.method !== 'GET') {
     res.writeHead(404).end();

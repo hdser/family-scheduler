@@ -1,25 +1,28 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Delete your account · KinDay</title>
-    <link rel="stylesheet" href="/style.css" />
+    <meta name="theme-color" content="#f7f8fa">
+    <link rel="stylesheet" href="/style.css">
+    <script src="/appearance.js"></script>
   </head>
   <body>
-    <main class="account-page">
+    <main class="account-page privacy-page">
+      <a class="privacy-home" href="/">← KinDay</a>
       <h1>Delete your KinDay account</h1>
-      <p>
-        Sign in with the account you want to delete. Open Household settings and choose Delete account.
-        Review the effect on your household before confirming.
-      </p>
-      <p>
-        If you own a shared household, transfer ownership or remove other members before deleting it. An
-        account deletion removes the account’s access and personal connections. A shared schedule can
-        continue for its remaining members.
-      </p>
-      <a class="button primary" href="/?accountDeletion=1">Open household settings</a>
-      <p><a href="/privacy">Privacy</a></p>
+      <p class="privacy-lead">Sign in with the account you want to delete.</p>
+      <section>
+        <h2>Before deleting your account</h2>
+        <p>If you own a shared household, transfer ownership or remove other members before deleting it. Account deletion removes your access and personal connections. A shared schedule can continue for its remaining members.</p>
+      </section>
+      <section>
+        <h2>Delete your account</h2>
+        <p>Open Household settings and choose <strong>Delete account</strong>. Review the effect on your household before confirming.</p>
+        <a class="button primary" href="/?accountDeletion=1">Open household settings</a>
+      </section>
+      <a href="/privacy">Privacy notice</a>
     </main>
   </body>
 </html>
