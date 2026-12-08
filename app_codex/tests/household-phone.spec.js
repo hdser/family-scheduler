@@ -152,20 +152,20 @@ test('a connected household can keep a screenshot offline and review its import 
   await button(sheet, 'Import an image').click();
   await expect(sheet.getByLabel('Content', { exact: true })).toHaveCount(0);
   const notice = 'Fixture: Winter Cup, 2026-12-17 at 09:00 at North Arena.';
-  await sheet.getByText('Paste a message', { exact: true }).click();
   await sheet.getByLabel('Message', { exact: true }).fill(notice);
   const image = await sheet.getByLabel('Message', { exact: true }).screenshot();
   await sheet.getByLabel('Photos or screenshots').setInputFiles({
     name: 'notice.png', mimeType: 'image/png', buffer: image,
   });
-  const guidance = sheet.getByLabel('Description for the AI (optional)');
+  const guidance = sheet.getByLabel('What should the AI look for? (optional)');
   await guidance.fill('Use the cup invitation only.');
   await context.setOffline(true);
   await button(sheet, 'Save draft on this device').click();
   const draftURL = await sheet.getByRole('link', { name: 'Open saved draft' }).getAttribute('href');
   await context.setOffline(false);
   await page.goto(draftURL);
-  await expect(sheet.getByLabel('Message', { exact: true })).toHaveValue(notice);
+  await expect(sheet.locator('[data-source-caption]')).toHaveText(notice);
+  await expect(sheet.locator('textarea:visible')).toHaveCount(1);
   const source = sheet.getByRole('img', { name: 'notice.png' });
   await expect.poll(() => source.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
   await expect(guidance).toHaveValue('Use the cup invitation only.');

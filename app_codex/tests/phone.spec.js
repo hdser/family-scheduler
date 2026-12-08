@@ -62,7 +62,7 @@ async function openEmailEntry(page) {
   await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
   return sheet;
 }
-test('the Settings guide opens offline, expands a topic and returns to Settings', { tag: '@description' }, async ({ page, context }) => {
+test('the Settings guide opens offline, shows the guide sections and returns to Settings', { tag: '@description' }, async ({ page, context }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Today', exact: true })).toBeVisible();
   await waitForOfflineShell(page);
@@ -73,12 +73,8 @@ test('the Settings guide opens offline, expands a topic and returns to Settings'
   const guideEntry = sheet.getByRole('button', { name: /^How .+ works/ });
   await guideEntry.click();
   await expect(sheet.getByRole('heading', { name: /^How .+ works$/ })).toBeVisible();
-  const secondPhone = sheet.locator('details').filter({ has: page.locator('summary', { hasText: 'Use a second phone' }) });
-  await expect(secondPhone).not.toHaveAttribute('open', '');
-  await secondPhone.locator('summary').focus();
-  await page.keyboard.press('Enter');
-  await expect(secondPhone).toHaveAttribute('open', '');
-  await sheet.getByText('Bring in an email', { exact: true }).click();
+  await expect(sheet.getByRole('heading', { name: 'Use a second phone' })).toBeVisible();
+  await expect(sheet.locator('details')).toHaveCount(0);
   const addFromEmail = sheet.getByRole('button', { name: 'Add from email', exact: true });
   await addFromEmail.click();
   await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
@@ -186,7 +182,6 @@ test('a Gmail owner reviews one forwarded message, retries an edited selection a
   await openMail();
   await message.click();
   const card = sheet.locator('.email-item');
-  await card.getByText('Edit details', { exact: true }).click();
   await card.getByLabel('Place', { exact: true }).fill('Elm Hall');
   await card.getByRole('checkbox').first().check();
   await sheet.getByRole('button', { name: 'Add selected' }).click();
@@ -343,7 +338,6 @@ for (const allowPaste of [true, false]) {
     const item = sheet.locator('.email-item');
     await expect(item).toHaveCount(1);
     await expect(item.getByRole('checkbox', { name: /basketball practice/i })).toBeChecked();
-    await item.getByText('Edit details', { exact: true }).click();
     await expect(item.getByLabel('Date', { exact: true })).toHaveValue('2031-02-04');
     await expect(item.getByLabel('Start time', { exact: true })).toHaveValue('16:00');
     await expect(item.getByLabel('End time', { exact: true })).toHaveValue('18:00');
@@ -389,15 +383,12 @@ test('a whole Swedish club email keeps the tournament, shift and reply deadline 
   const tournament = items.filter({ has: page.locator('[data-email-title]').filter({ hasText: /^Vintercupen(?: 2026)?$/i }) });
   const shift = items.filter({ has: page.getByRole('checkbox', { name: /Kiosk/i }) });
   const deadline = items.filter({ has: page.getByLabel('Due date', { exact: true }) });
-  await tournament.getByText('Edit details', { exact: true }).click();
   await expect(tournament.getByLabel('Date', { exact: true })).toHaveValue('2026-12-26');
   await expect(tournament.getByLabel('Last date', { exact: true })).toHaveValue('2026-12-29');
-  await shift.getByText('Edit details', { exact: true }).click();
   await expect(shift.getByLabel('Start time', { exact: true })).toHaveValue('16:30');
   await expect(shift.getByLabel('End time', { exact: true })).toHaveValue('18:30');
   await expect(shift.getByLabel('Date', { exact: true })).toHaveValue('2026-12-27');
   await shift.getByRole('checkbox').first().uncheck();
-  await deadline.getByText('Edit details', { exact: true }).click();
   await expect(deadline.getByLabel('Due date', { exact: true })).toHaveValue('2026-12-04');
   await deadline.getByLabel('Title', { exact: true }).fill('Answer the cup invitation');
   await sheet.getByRole('button', { name: 'Add selected', exact: true }).click();
@@ -433,9 +424,7 @@ test('adding a time to a multi-day email event validates all selected items befo
   const tournament = items.filter({ has: page.getByText('Harbor Cup', { exact: true }) });
   const skipped = items.filter({ has: page.getByText('Kiosk shift', { exact: true }) });
   await skipped.getByRole('checkbox', { name: /Kiosk shift/ }).uncheck();
-  await skipped.getByText('Edit details', { exact: true }).click();
   await skipped.getByLabel('Date', { exact: true }).fill('');
-  await tournament.getByText('Edit details', { exact: true }).click();
   await tournament.getByLabel('Start time', { exact: true }).fill('14:00');
   const add = sheet.getByRole('button', { name: 'Add selected', exact: true });
   await add.click();
@@ -612,7 +601,6 @@ test('pasting the party description from the image screen can be reviewed and di
   await page.goto('/?calendar=day&date=2026-10-18');
   const sheet = await openAdd(page);
   await sheet.getByRole('button', { name: 'Import an image', exact: true }).click();
-  await sheet.getByText('Paste a message', { exact: true }).click();
   await sheet.getByLabel('Message', { exact: true }).fill(partyDescription);
   await sheet.locator('form[data-form=import] button[type=submit]:not([name])').click();
   await expect(sheet.getByRole('heading', { name: 'Review event' })).toBeVisible();
@@ -648,7 +636,6 @@ test('pasting a Friday night shift saves a weekly roster across New Year', { tag
   await page.goto('/?calendar=day&date=2026-10-17');
   const sheet = await openAdd(page);
   await sheet.getByRole('button', { name: 'Import an image', exact: true }).click();
-  await sheet.getByText('Paste a message', { exact: true }).click();
   await sheet.getByLabel('Message', { exact: true }).fill(
     'Night shift for Sam every Friday from 22:00 to 06:00, starting 2026-12-18 through 2027-01-08 at Cedar Hall'
   );
@@ -853,7 +840,6 @@ test('a possible all-day school event exports and confirms under the same event 
   await page.getByRole('button', { name: 'Add to the schedule' }).click();
   await sheet.getByRole('button', { name: 'Enter details', exact: true }).click();
   await sheet.getByLabel('Event name').fill('Class museum visit');
-  await sheet.getByText('More details', { exact: true }).click();
   await sheet.getByLabel('Category', { exact: true }).selectOption('school');
   await sheet.getByLabel('Status', { exact: true }).selectOption('tentative');
   await sheet.getByLabel('Alva', { exact: true }).check();
@@ -975,6 +961,7 @@ test('Today opens the exact in-progress and all-day events after a meeting time 
   await todayTab.click();
   const underway = page.locator('.hero');
   await expect(underway).toContainText('Meeting now');
+  await expect(page.locator('.next-panel .event-row')).toBeVisible();
   await expect(underway).toContainText('Autumn Cup');
   await expect(underway.locator('.hero-time')).toContainText('Starts');
   await expect(page.locator('.event-row').filter({ hasText: 'Autumn Cup' })).toHaveCount(0);
@@ -1299,7 +1286,7 @@ test('entering a shift from Add keeps the title, selected date and Work filter',
   const sheet = await openAdd(page);
   await sheet.getByRole('button', { name: 'Enter details', exact: true }).click();
   await expect(sheet.getByLabel('Entry type')).toHaveValue('events');
-  await expect(sheet.getByLabel('Place', { exact: true })).toBeHidden();
+  await expect(sheet.getByLabel('Place', { exact: true })).toBeVisible();
   await sheet.getByLabel('Event name').fill('Evening reception');
   await sheet.getByLabel('Entry type').selectOption('timetable');
   await expect(sheet.getByLabel('Type', { exact: true })).toHaveValue('work');
@@ -1454,7 +1441,6 @@ test('returning to the image picker shows the selected file and an invalid repla
   await expect(sheet.getByRole('alert')).toContainText('JPEG, PNG or WebP');
   await expect(sheet.getByRole('img', { name: 'notice.png' })).toHaveCount(0);
   await expect(submit).toBeDisabled();
-  await sheet.getByText('Paste a message', { exact: true }).click();
   await sheet.getByLabel('Message', { exact: true }).fill('   ');
   await expect(submit).toBeDisabled();
   await sheet.getByLabel('Message', { exact: true }).fill('Autumn Cup meet 08:15');
@@ -1855,7 +1841,6 @@ test('editing a weekly category puts library duty in the selected person’s wor
   const sheet = await openDescription(page);
   await sheet.getByLabel('What’s happening?').fill('Library duty for Sam every Friday from 15:00 to 18:00');
   await sheet.getByRole('button', { name: 'Fill in details' }).click();
-  await sheet.getByText('Edit details', { exact: true }).click();
   await sheet.getByLabel('Category', { exact: true }).selectOption({ label: 'Work' });
   await sheet.getByRole('button', { name: 'Back', exact: true }).click();
   await sheet.getByRole('button', { name: 'Fill in details' }).click();
@@ -1973,6 +1958,7 @@ test('a parent reads a photographed timetable with a session key, edits one slot
   await sheet.getByRole('button',{name:'Reader · On-device rules'}).click();
   await sheet.getByLabel('Read emails, descriptions and images with').selectOption('personal-openai');
   await sheet.getByLabel('OpenAI API key').fill('fixture-key');
+  await sheet.getByLabel('Model', { exact: true }).selectOption('gpt-4.1');
   await sheet.getByRole('button',{name:'Use this reader'}).click();
   await expect(sheet.getByRole('img',{name:'timetable.png'})).toBeVisible();
   expect(calls).toHaveLength(0);
@@ -1982,7 +1968,6 @@ test('a parent reads a photographed timetable with a session key, edits one slot
   expect(calls[0].input[0].content[1].image_url).toBe('data:image/png;base64,'+png.toString('base64'));
   const slots = sheet.locator('.email-item');
   await slots.nth(1).locator('input[name="pick-1"]').uncheck();
-  await slots.first().getByText('Edit details',{exact:true}).click();
   await slots.first().getByLabel('Lesson or shift').fill('Painting workshop');
   await sheet.getByRole('button',{name:'Add selected'}).click();
   await expect(sheet).toBeHidden();
@@ -2017,23 +2002,26 @@ test('a chat screenshot carries optional guidance into AI review and a conflicti
   await sheet.getByRole('button',{name:'Import an image',exact:true}).click();
   await sheet.getByLabel('Photos or screenshots').setInputFiles({name:'team-chat.png',mimeType:'image/png',buffer:png});
   const description = 'Only Alva’s Friday practice. I thought it started at 17:00.';
-  const hint = sheet.getByLabel('Description for the AI (optional)');
-  await hint.fill(description);
+  const hint = sheet.getByLabel('What should the AI look for? (optional)');
+  await expect(sheet.locator('textarea:visible')).toHaveCount(0);
   await sheet.getByRole('button',{name:'Reader · On-device rules'}).click();
   await sheet.getByLabel('Read emails, descriptions and images with').selectOption('personal-openai');
   await sheet.getByLabel('OpenAI API key').fill('fixture-key');
+  await sheet.getByLabel('Model', {exact:true}).selectOption('custom');
+  await sheet.getByLabel('Model ID').fill('example-vision-model');
   await sheet.getByRole('button',{name:'Use this reader'}).click();
-  await expect(hint).toHaveValue(description);
+  await expect(sheet.locator('textarea:visible')).toHaveCount(1);
+  await hint.fill(description);
   expect(calls).toHaveLength(0);
   await sheet.getByRole('button',{name:'Read and review'}).click();
   await expect(sheet.getByRole('heading',{name:'Review OpenAI suggestions'})).toBeVisible();
   expect(calls).toHaveLength(1);
+  expect(calls[0].model).toBe('example-vision-model');
   const [text, image] = calls[0].input[0].content;
   expect(JSON.parse(text.text)).toMatchObject({notice:'',imageDescription:description});
   expect(image.image_url).toBe('data:image/png;base64,'+png.toString('base64'));
   await expect(sheet.getByText('The image and your description disagree.', {exact:false})).toBeVisible();
   await expect(sheet.locator('[name="pick-0"]')).not.toBeChecked();
-  await sheet.getByText('Edit details',{exact:true}).click();
   await expect(sheet.getByLabel('Notes',{exact:true})).toHaveValue('');
   await expect(sheet.getByLabel('Start time',{exact:true})).toHaveValue('16:30');
 });
@@ -2055,7 +2043,6 @@ test('on-device OCR reads a dark Swedish invitation offline, saves its real slot
   await sheet.getByLabel('Photos or screenshots').setInputFiles({name:'Screenshot.png',mimeType:'image/png',buffer:photo});
   await sheet.getByRole('button',{name:'Read on this device',exact:true}).click();
   await expect(sheet.getByRole('heading',{name:'Review image'})).toBeVisible({timeout:30000});
-  await sheet.getByText('Edit details',{exact:true}).click();
   await expect(sheet.getByLabel('Title',{exact:true})).toHaveValue('Träning');
   await expect(sheet.getByLabel('Date',{exact:true})).toHaveValue('2026-12-15');
   await expect(sheet.getByLabel('Start time',{exact:true})).toHaveValue('17:00');
@@ -2083,4 +2070,27 @@ test('a blank image keeps the parent in the picker with an explicit manual route
   await expect(sheet.getByRole('alert')).toContainText('No calendar item found',{timeout:20000});
   await sheet.getByRole('button',{name:'Enter details myself',exact:true}).click();
   await expect(sheet.getByLabel('Event name')).toHaveValue('');
+});
+
+test('save a personal reader and open scheduled Gmail checks in the same flow', {tag:'@description'}, async ({page}) => {
+  test.skip(process.env.TS_DESCRIPTION_SOURCE !== '1', 'Uses the source store with a fictional connected mailbox.');
+  await page.goto('/');
+  await expect(page.getByRole('heading', {name:'Today', exact:true})).toBeVisible();
+  await page.evaluate(async () => {
+    const {store} = await import('/adapter.js');
+    Object.assign(store.state, {mode:'firebase', spark:true, gmailAvailable:true, online:true});
+    store.state.settings.gmailForwarding = {status:'connected',address:'family+example@gmail.com'};
+  });
+  const sheet = page.getByRole('dialog');
+  await page.getByRole('button', {name:'Household settings',exact:true}).click();
+  await sheet.getByRole('button', {name:/^Import reader/}).click();
+  await sheet.getByLabel('Read emails, descriptions and images with').selectOption('personal-anthropic');
+  await expect(sheet.getByLabel('Model', {exact:true})).toHaveValue('claude-haiku-4-5');
+  await sheet.getByLabel('Model', {exact:true}).selectOption('claude-sonnet-4-6');
+  await sheet.getByLabel('Anthropic API key').fill('fictional-test-key');
+  await sheet.getByLabel(/Also send approved Gmail forwards/).check();
+  await sheet.getByRole('button', {name:'Save and open email checks'}).click();
+  await expect(sheet.getByRole('heading',{name:'Email forwarding',exact:true})).toBeVisible();
+  await expect(sheet.getByText('Reader for these checks · claude-sonnet-4-6')).toBeVisible();
+  await expect(sheet.getByRole('button',{name:'Turn on checks'})).toBeVisible();
 });

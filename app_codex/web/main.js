@@ -278,7 +278,7 @@ function drawSheet(force = false) {
   } else [title, body] = modalContent(s, ui, m);
   if (m.sourceImages?.length) {
     const images = '<div class="source-images" data-source-images></div>';
-    body = (m.imageReview ? '<details><summary>View original image</summary>' + images + '</details>' : images) + body;
+    body = m.imageReview ? body + '<section class="source-reference"><h3>Original image</h3>' + images + '</section>' : images + body;
   }
   const markup =
     '<header class="sheet-head"><div class="title-line">' +
@@ -1300,21 +1300,24 @@ document.addEventListener('input', (e) => {
     updateImportSubmit(e.target.form, stack.at(-1), s);
   }
 });
-document.addEventListener('invalid', (e) => {
-  const fields = e.target.closest('details[data-series-fields]');
-  if (fields) fields.open = true;
-}, true);
 document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-calendar-jump]') && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) { ui.date = e.target.value; draw(); return; }
   const el = e.target;
+  if (el.name === 'modelChoice' && el.form?.dataset.form === 'reader-settings') {
+    const custom = el.value === 'custom';
+    el.form.querySelector('[data-custom-model]').hidden = !custom;
+    el.form.elements.customModel.required = custom;
+    if (custom) el.form.elements.customModel.focus();
+    return;
+  }
   if (el.name === 'reader' && el.form?.dataset.form === 'reader-settings') {
     stack.at(-1).choice = el.value;
     drawSheet(true);
     sheet.querySelector('[name="reader"]')?.focus();
     return;
   }
-  if (el.name === 'leaguePage' && el.closest('details')?.querySelector('[data-league-file]')) {
-    el.closest('details').querySelector('[data-league-file]').href = el.value;
+  if (el.name === 'leaguePage' && el.closest('[data-league-files]')?.querySelector('[data-league-file]')) {
+    el.closest('[data-league-files]').querySelector('[data-league-file]').href = el.value;
     return;
   }
   if (el.name === 'emailFile' && el.files?.length) {
@@ -1405,12 +1408,6 @@ document.addEventListener('change', async (e) => {
     if (tar) tar.hidden = el.value !== 'update';
   }
 });
-sheet.addEventListener('toggle', (e) => {
-  const m = stack.at(-1);
-  if (m?.name === 'help-guide' && e.target.matches('details.guide-topic')) {
-    m.topic = sheet.querySelector('.guide-topic[open]')?.dataset.topic || '';
-  }
-}, true);
 sheet.addEventListener('cancel', (e) => {
   e.preventDefault();
   back();
@@ -1433,7 +1430,10 @@ window.addEventListener('pageshow', event => {
   if (event.persisted && signingInWithGoogle) location.reload();
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) void pruneDrafts().catch(() => {});
+  if (!document.hidden) {
+    void pruneDrafts().catch(() => {});
+    if (s.household && ui.view === 'today' && !sheet.open) draw();
+  }
 });
 window.addEventListener('popstate', () => {
   rememberEntryDraft();

@@ -17,14 +17,12 @@ export async function verifyWeeklyTraining(page, captureReview) {
   for (const value of ['Every Monday', /(?:16:00|4:00\s*PM)/i, /(?:18:30|6:30\s*PM)/i,
     'Alva', 'Fjord HC', '19 occurrences', '2026', '2027', /(?:Feb\s+28|28\s+Feb)/,
     /(?:Feb\s+22|22\s+Feb)/]) await expect(recap).toContainText(value);
-  const edit = sheet.getByText('Edit details', { exact: true });
   const place = sheet.getByLabel('Place', { exact: true });
-  await expect(place).toBeHidden();
+  await expect(place).toBeVisible();
   const save = sheet.getByRole('button', { name: 'Save series', exact: true });
   const footer = await save.boundingBox();
   expect(footer.y + footer.height).toBeLessThanOrEqual(await page.evaluate(() => innerHeight + 1));
   if (captureReview) await captureReview();
-  await edit.click();
   await expect(sheet.getByLabel('Event name')).toHaveValue('Handball training');
   await expect(sheet.getByLabel('Repeats every')).toHaveValue('1');
   await expect(sheet.getByLabel('Starts on')).toHaveValue('2026-10-19');

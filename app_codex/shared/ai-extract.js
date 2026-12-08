@@ -195,6 +195,8 @@ export async function extractSchedule({
   }
   if ([401, 403].includes(response.status))
     throw Error(aiNames[provider] + ' declined the API key or model access.');
+  if (response.status === 404 && personal)
+    throw Error('Model unavailable. Check the model ID and your account’s access in Import reader.');
   if (response.status === 429)
     throw Error(aiNames[provider] + ' reached a usage limit. Check the API account or try later.');
   if (!response.ok)

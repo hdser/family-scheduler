@@ -38,7 +38,7 @@ function itemPreview({ collection, fields: f }) {
 function importWarnings(lines) {
   if (!lines.length) return '';
   return section('Check before importing', notes(lines.slice(0, 3)) + (lines.length > 3
-    ? '<details><summary>' + quantity(lines.length - 3, 'more note', 'more notes') + '</summary>' + notes(lines.slice(3)) + '</details>' : ''));
+    ? '<section class="form-section"><h3>' + quantity(lines.length - 3, 'more note', 'more notes') + '</h3>' + notes(lines.slice(3)) + '</section>' : ''));
 }
 export function householdImportView(s, m) {
   if (!isOwner(s)) return ['Import schedule or logos', '<p>The household owner can import a schedule.</p>'];
@@ -68,7 +68,7 @@ export function householdImportView(s, m) {
     const canApply = p.records.length || m.logos.added || m.logos.updated;
     return ['Review import', '<p><strong>' + H(m.filename) + '</strong> → <strong>' + H(s.household.name) + '</strong></p>' +
       (changes.length ? section('Add to household schedule', notes(changes) +
-        (examples.length ? '<details><summary>Preview items</summary>' + notes(examples) + '</details>' : '')) : '') +
+        (examples.length ? '<section class="form-section"><h3>Preview items</h3>' + notes(examples) + '</section>' : '')) : '') +
       notes(skipped(p.existing, p.conflicts)) + logoNote + importWarnings(p.warnings) +
       (canApply ? '<form data-form="apply-schedule-import">' + submit('Import') + '</form>' : '<p>There are no new items to import from this file.</p>') +
       btn('Choose another file', 'back', { cls: 'text-button' })];

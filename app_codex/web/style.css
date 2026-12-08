@@ -109,12 +109,7 @@ body {
   border-inline-start: 3px solid var(--accent);
   background: var(--paper);
 }
-.setup-guide summary {
-  padding: 0.75rem 0;
-  font-weight: 650;
-  cursor: pointer;
-}
-.setup-guide details {
+.setup-guide .form-section {
   border-block-end: 1px solid var(--line);
 }
 .setup-guide li + li {
@@ -954,13 +949,18 @@ body:has(dialog[open]) {
   border-top: 1px solid var(--line);
   padding-block: 4px;
 }
-.guide-topic summary {
-  color: var(--accent-ink);
-  font-weight: 650;
-  min-height: 48px;
-  padding: 12px 0;
-  cursor: pointer;
+.sheet-body .form-section, .sheet-body .source-reference {
+  margin-block: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
 }
+.sheet-body :is(.form-section, .review-edits, .entry-details, .guide-topic, .source-reference) > h3 {
+  margin: 4px 0 10px;
+  font-size: 1rem;
+}
+.source-caption { color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+.source-reference img { max-height: 9rem; object-fit: contain; }
+.next-panel .section-head { margin-bottom: 4px; }
 .guide-steps {
   list-style: none;
   margin: 0 0 12px;
@@ -1020,15 +1020,6 @@ body:has(dialog[open]) {
   display: grid;
   gap: 13px;
 }
-.entry-details > summary,
-.calendar-legend > summary {
-  min-height: 48px;
-  padding-block: 13px;
-  border-top: 1px solid var(--line);
-  color: var(--accent-ink);
-  font-weight: 650;
-  cursor: pointer;
-}
 .sheet-body :is([data-form="description"], [data-form="email-message"]) textarea {
   min-height: 7rem;
   line-height: 1.5;
@@ -1072,7 +1063,6 @@ body:has(dialog[open]) {
 .email-choice > input { margin-top: 5px; width: 18px; height: 18px; flex: none; }
 .email-choice > span { display: grid; gap: 2px; }
 .email-choice small, .email-choice [data-email-meta] { color: var(--muted); }
-.email-item summary { padding-block: 13px; min-height: 48px; color: var(--accent-ink); cursor: pointer; }
 .email-fields { display: grid; gap: 12px; }
 .email-item blockquote { margin: 0 0 8px; padding-inline-start: 10px; border-inline-start: 2px solid var(--line); color: var(--muted); white-space: pre-line; }
 .email-check { color: var(--ink); }
@@ -1132,9 +1122,6 @@ body:has(dialog[open]) {
 }
 .series-summary .icon, .series-when .icon {
   flex: none;
-}
-.series-recap:has(+ details[open]) {
-  display: none;
 }
 .field {
   display: grid;
@@ -1221,12 +1208,13 @@ body:has(dialog[open]) {
 }
 .form-footer {
   position: sticky;
-  bottom: -24px;
+  bottom: 0;
+  z-index: 1;
   background: var(--surface);
   border-top: 1px solid var(--line);
   padding: 12px 0 0;
 }
-form[data-form="import"] .form-footer {
+form:is([data-form="import"], [data-form="reader-settings"]) .form-footer {
   display: grid;
   gap: 8px;
 }
@@ -1374,16 +1362,10 @@ form[data-form="import"] [hidden] {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
-.sheet-body :is(.section, details) > .button,
+.sheet-body :is(.section, .form-section) > .button,
 .sheet-body > .button {
   margin-block: 4px;
   margin-inline-end: 8px;
-}
-.sheet-body > details > summary {
-  display: list-item;
-  padding-block: 12px;
-  min-height: 48px;
-  cursor: pointer;
 }
 @media (max-width: 540px) {
   .welcome .intro-buttons,
@@ -1393,7 +1375,7 @@ form[data-form="import"] [hidden] {
     gap: 8px;
     align-items: stretch;
   }
-  .sheet-body :is(.section, details) > .button,
+  .sheet-body :is(.section, .form-section) > .button,
   .sheet-body > .button {
     display: flex;
     width: 100%;
@@ -1653,7 +1635,6 @@ form[data-form="import"] [hidden] {
     padding: 8px 12px 8px 18px;
   }
   .form-footer {
-    bottom: calc(-20px - env(safe-area-inset-bottom));
     padding-bottom: env(safe-area-inset-bottom);
   }
   dialog {
@@ -1776,12 +1757,6 @@ form[data-form="import"] [hidden] {
   border-top: 1px solid var(--line);
   margin-top: 12px;
   padding-top: 8px;
-}
-.review-edits summary {
-  padding: 7px 0;
-  color: var(--accent-ink);
-  font-weight: 650;
-  cursor: pointer;
 }
 .review-warning {
   display: flex;
@@ -2753,8 +2728,7 @@ form[data-form="import"] [hidden] {
   gap: 0 12px;
 }
 .day-overview { margin-bottom: 8px; }
-.day-overview h2, .earlier-list h2 { font-size: 1.06rem; letter-spacing: -.025em; }
-.upcoming-heading h3 { font-size: .94rem; }
+.day-overview h2, .upcoming-heading h3 { font-size: .94rem; }
 .open-calendar-day { min-height: 48px; }
 .upcoming-day + .upcoming-day { border-top: 1px solid var(--line); }
 .upcoming-heading { padding-top: 4px; }
@@ -2762,14 +2736,6 @@ form[data-form="import"] [hidden] {
 .event-row .row-change { color: var(--accent-ink); }
 .main-col > .upcoming-panel { margin-top: 16px; }
 .attention-empty { margin: 14px 0; color: var(--muted); font-size: .91rem; }
-.earlier-list summary {
-  cursor: pointer;
-  padding: 14px 0;
-  min-height: 48px;
-  color: var(--muted);
-}
-.earlier-list h2 { display: inline; }
-.earlier-list[open] summary { border-bottom: 1px solid var(--line); }
 @media (max-width: 665px) {
   .today-dashboard .day-overview { order: -1; width: 100%; margin: -7px 0 -12px; }
   .today-dashboard .upcoming-panel { order: 3; }

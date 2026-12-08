@@ -5,6 +5,20 @@ import { emailItemId } from '../shared/mail-import.js';
 import { H, btn, canEdit, displayDateTime, field, options, selectField, submit } from './ui.js';
 
 let session;
+const personalModels = {
+  anthropic: [[aiModels.anthropic, 'Claude Haiku 4.5'], ['claude-sonnet-4-6', 'Claude Sonnet 4.6']],
+  openai: [[aiModels.openai, 'GPT-4.1 mini'], ['gpt-4.1', 'GPT-4.1']],
+};
+
+function modelFields(provider, chosen) {
+  const presets = personalModels[provider];
+  const custom = !presets.some(([id]) => id === chosen);
+  return selectField('Model', 'modelChoice', options([...presets, ['custom', 'Enter another model ID']], custom ? 'custom' : chosen)) +
+    '<div data-custom-model' + (custom ? '' : ' hidden') + '>' +
+    field('Model ID', 'customModel', { value: custom ? chosen : '', required: custom,
+      attrs: 'autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="128"' }) +
+    '<small class="hint">Use an ID from your account that supports images and tool use.</small></div>';
+}
 export function clearReader() {
   session = undefined;
 }
@@ -27,10 +41,11 @@ export function imageReaderFor(s) {
     : choice;
 }
 export function readerLabel(s) {
-  const { mode, provider } = readerFor(s);
+  const { mode, provider, model } = readerFor(s);
   return mode === 'rules'
     ? 'On-device rules'
-    : aiNames[provider] + (mode === 'hosted' ? ' · KinDay API' : ' · personal key');
+    : mode === 'hosted' ? aiNames[provider] + ' · KinDay API' :
+      (personalModels[provider].find(([id]) => id === model)?.[1] || model) + ' · personal key';
 }
 export function readerButton(s) {
   return s.deviceOnly && !s.personalAi
@@ -54,11 +69,9 @@ export function readerOptionsView(s, m) {
         (mode === 'personal' ? 'This device sends' : 'The KinDay import service sends') +
         ' the selected text or images, family first names, date and time zone to ' +
         H(aiNames[provider]) +
-        ' (' +
-        H(mode === 'hosted' ? s.settings?.aiModels?.[provider] || aiModels[provider] : aiModels[provider]) +
-        '). ' +
+        (mode === 'hosted' ? ' (' + H(s.settings?.aiModels?.[provider] || aiModels[provider]) + ')' : '') + '. ' +
         (mode === 'personal'
-          ? 'Your API account pays. Your key stays in this open session and clears when you reload or leave the family.'
+          ? 'Your API account pays. KinDay holds the key in memory and sends it directly to your provider to authorize a request. Reloading or leaving the family clears it.'
           : 'KinDay pays for up to 40 imports per household per month.') +
         '</p>';
   return [
@@ -67,24 +80,29 @@ export function readerOptionsView(s, m) {
       selectField('Read emails, descriptions and images with', 'reader', options(choices, choice)) +
       explanation +
       (mode === 'personal'
-        ? field(aiNames[provider] + ' API key', 'apiKey', {
+        ? modelFields(provider, same ? current.model : aiModels[provider]) +
+          field(aiNames[provider] + ' API key', 'apiKey', {
             type: 'password',
             required: !same,
             attrs: 'autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="512"',
           }) +
           (same ? '<small class="hint">Leave blank to keep the key for this session.</small>' : '') +
           (s.gmailAvailable && s.role === 'owner'
-            ? '<label class="check-row"><input type="checkbox" name="automatic"' +
+            ? '<section class="form-section"><h3>Scheduled email checks</h3>' +
+              '<p>In Settings → Email forwarding, connect the receiving Gmail account and turn on checks. KinDay checks every five minutes while open and online.</p>' +
+              '<label class="check-row"><input type="checkbox" name="automatic"' +
               (same && current.automatic ? ' checked' : '') +
-              '>Also send approved Gmail forwards to this reader during automatic checks</label>'
-            : '')
+              '>Also send approved Gmail forwards to this reader during automatic checks</label></section>'
+            : s.deviceOnly ? '<p class="hint">This Android edition imports photos, pasted emails and email files manually. The web edition can connect Gmail for scheduled checks.</p>' : '')
         : '') +
       '<div class="form-footer">' +
       submit('Use this reader') +
+      (mode === 'personal' && s.spark && !s.deviceOnly && s.gmailAvailable && s.role === 'owner'
+        ? '<button class="button" type="submit" name="openEmailChecks">Save and open email checks</button>' : '') +
       '</div></form>',
   ];
 }
-export function selectReader(s, choice, key, automatic) {
+export function selectReader(s, choice, key, automatic, model) {
   if (!canEdit(s) || !s.household) throw Error('Open a family with editing access.');
   const [mode, provider] = choice.split('-');
   if (mode === 'rules') {
@@ -101,12 +119,16 @@ export function selectReader(s, choice, key, automatic) {
   if (mode === 'personal' && !key && readerFor(s).provider === provider) key = readerFor(s).key;
   if (mode === 'personal' && (!key || key.length > 512 || /\s/.test(key)))
     throw Error('Enter your provider API key.');
+  if (mode === 'personal') {
+    model = (model ?? aiModels[provider]).trim();
+    if (!/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/.test(model)) throw Error('Enter a valid model ID from your provider.');
+  }
   session = {
     mode,
     provider,
     household: s.household.id,
     user: s.user?.uid,
-    ...(mode === 'personal' ? { key, automatic: Boolean(automatic) } : {}),
+    ...(mode === 'personal' ? { key, model, automatic: Boolean(automatic) } : {}),
   };
 }
 
@@ -175,6 +197,7 @@ export async function personalRows(s, input, reference, request) {
   const candidates = await extractForPeople({
     provider: reader.provider,
     key: reader.key,
+    model: reader.model,
     personal: true,
     input,
     context,
@@ -344,9 +367,9 @@ export function aiReviewView(s, m) {
             (row.saved
               ? ''
               : row.warnings.map((w) => '<p class="hint">' + H(w) + '</p>').join('') +
-                '<details class="review-edits"><summary>Edit details</summary>' +
+                '<section class="review-edits"><h3>Edit details</h3>' +
                 rowInputs(s, row, i) +
-                '</details>') +
+                '</section>') +
             '</section>'
           );
         })

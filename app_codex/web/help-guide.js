@@ -3,13 +3,12 @@ import { canUseFamilyGmail, firstEmailGuide } from './gmail-forwarding-ui.js';
 
 export const guideTitle = 'How KinDay works';
 
-function topic(id, title, steps, action, openTopic) {
+function topic(id, title, steps, action) {
   const rows = steps.map(([glyph, label, detail]) =>
     '<li><span class="guide-mark">' + icon(glyph) + '</span><div><strong>' + H(label) +
     '</strong><p>' + H(detail) + '</p></div></li>').join('');
-  return '<details class="guide-topic" name="guide-topic" data-topic="' + id + '"' +
-    (id === openTopic ? ' open' : '') + '><summary>' + H(title) + '</summary>' +
-    '<ol class="guide-steps">' + rows + '</ol>' + (action ? '<div class="actions">' + action + '</div>' : '') + '</details>';
+  return '<section class="guide-topic" data-topic="' + id + '"><h3>' + H(title) + '</h3>' +
+    '<ol class="guide-steps">' + rows + '</ol>' + (action ? '<div class="actions">' + action + '</div>' : '') + '</section>';
 }
 
 function whereSaved(s) {
@@ -20,13 +19,12 @@ function whereSaved(s) {
   return 'You’re signed in to a shared household. Members see saved changes when their devices are online.';
 }
 
-function compareEditions(openTopic) {
-  return '<details class="guide-topic" name="guide-topic" data-topic="editions"' +
-    (openTopic === 'editions' ? ' open' : '') + '><summary>Compare the two editions</summary>' +
-    '<div class="guide-editions"><div><strong>KinDay Local for Android</strong><p>Event → encrypted calendar on this phone.</p>' +
+function compareEditions() {
+  return '<section class="guide-topic" data-topic="editions"><h3>Compare the two editions</h3>' +
+    '<div class="guide-editions"><div><strong>KinDay for Android · on-device calendar</strong><p>Event → encrypted calendar on this phone.</p>' +
     '<p>Works in airplane mode, even on first launch. Transfer a backup file to give another phone its own copy.</p></div>' +
     '<div><strong>KinDay on the web</strong><p>Event → browser calendar → optional encrypted sync → family phones.</p>' +
-    '<p>Keep the calendar in one browser or invite others to share updates. The owner can also connect a family Gmail inbox.</p></div></div></details>';
+    '<p>Keep the calendar in one browser or invite others to share updates. The owner can also connect a family Gmail inbox.</p></div></div></section>';
 }
 
 function phoneSteps(s) {
@@ -79,8 +77,7 @@ function emailSteps(s) {
   };
 }
 
-export function helpGuide(s, modal) {
-  const openTopic = modal.topic === undefined ? 'calendar' : modal.topic;
+export function helpGuide(s) {
   const editable = canEdit(s);
   const eventSteps = editable ? [
     ['plus', 'Tap +', 'Choose “Describe an event” or “Enter details.”'],
@@ -95,13 +92,13 @@ export function helpGuide(s, modal) {
   const mail = emailSteps(s);
   return [guideTitle, '<p class="guide-intro">' + H(whereSaved(s)) + '</p>' +
     topic('calendar', editable ? 'Save an event' : 'View an event', eventSteps,
-      editable ? btn('Add to calendar', 'add') : '', openTopic) +
+      editable ? btn('Add to calendar', 'add') : '') +
     (editable ? topic('images', 'Add from a photo or chat screenshot', [
       ['upload', 'Choose the image', 'Tap +, then “Import an image.” Choose a chat, invitation, school notice or timetable.'],
       ['note', 'Pick out what matters', s.deviceOnly && !s.personalAi ? 'Tap “Read on this device” to extract the text without sending the photo anywhere.' :
         'With on-device rules, tap “Read on this device.” If you choose an AI reader, you can add guidance such as “Only add the Friday practice for Alva.”'],
       ['calendar', 'Review the calendar entries', 'Check the people, dates and times before saving.'],
-    ], btn('Import an image', 'import'), openTopic) : '') +
-    topic('phones', 'Use a second phone', phoneSteps(s), access, openTopic) +
-    topic('email', 'Bring in an email', mail.steps, mail.action, openTopic) + compareEditions(openTopic)];
+    ], btn('Import an image', 'import')) : '') +
+    topic('phones', 'Use a second phone', phoneSteps(s), access) +
+    topic('email', 'Bring in an email', mail.steps, mail.action) + compareEditions()];
 }
