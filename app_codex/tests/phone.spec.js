@@ -1062,8 +1062,13 @@ test('a possible all-day school event exports and confirms under the same event 
   await expect(sheet.getByRole('checkbox', { name: /Class museum visit/ })).toHaveCount(0);
   await expect(sheet.getByRole('checkbox', { name: /Northside HF 1/ })).toBeVisible();
 });
-test('a parent can add and edit child and adult profiles in the offline demo', async ({ page }) => {
+test('a parent can add and edit child and adult profiles and their colors @description', async ({ page }) => {
+  await page.setViewportSize({width:320,height:780});
   await page.goto('/');
+  const demo = page.getByRole('button', {name:'Explore the demo'});
+  const settings = page.getByRole('button', {name:'Household settings'});
+  await expect(demo.or(settings)).toBeVisible();
+  if (await demo.isVisible()) await demo.click();
   await page.getByRole('button', { name: 'Household settings' }).click();
   const sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: /Family members/ }).click();
@@ -1071,11 +1076,25 @@ test('a parent can add and edit child and adult profiles in the offline demo', a
   for (const [name, kind] of [['Kit', 'Child'], ['Lee', 'Adult']]) {
     await sheet.getByRole('button', { name: 'Add family member', exact: true }).click();
     await sheet.getByLabel('Name', { exact: true }).fill(name);
+    await expect(sheet.locator('[data-member-name]')).toHaveText(name);
     await sheet.getByLabel('Profile', { exact: true }).selectOption({ label: kind });
+    const swatches = sheet.getByRole('group', {name:'Member color'});
+    expect(await swatches.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    const teal = swatches.getByRole('radio',{name:'Teal',exact:true});
+    if (kind === 'Child') {
+      await teal.check();
+      await expect(swatches.locator('[data-color-name]')).toHaveText('Teal');
+    } else {
+      await expect(teal).not.toBeChecked();
+      await swatches.getByLabel('Custom color').fill('#31684a');
+      await expect(swatches.locator('[data-color-name]')).toHaveText('#31684A');
+      await expect(swatches.locator('input:checked')).toHaveCount(0);
+    }
     await sheet.getByRole('button', { name: 'Add family member', exact: true }).click();
     await expect(sheet.getByRole('button', { name: name + ' ' + kind })).toBeVisible();
   }
   await sheet.getByRole('button', { name: 'Kit Child' }).click();
+  await expect(sheet.getByRole('radio',{name:'Teal'})).toBeChecked();
   await sheet.getByLabel('Name', { exact: true }).fill('Kit Rowan');
   await sheet.getByRole('button', { name: 'Save changes' }).click();
   await expect(sheet.getByRole('button', { name: 'Kit Rowan Child' })).toBeVisible();
@@ -1083,6 +1102,30 @@ test('a parent can add and edit child and adult profiles in the offline demo', a
   await page.reload();
   await expect(page.locator('.filter').filter({ hasText: 'Kit Rowan' })).toBeVisible();
   await expect(page.locator('.filter').filter({ hasText: 'Lee' })).toBeVisible();
+  await expect(page.getByRole('button',{name:'Kit Rowan',exact:true}).locator('.filter-dot')).toHaveCSS('background-color','rgb(8, 127, 130)');
+  await expect(page.getByRole('button',{name:'Lee',exact:true}).locator('.filter-dot')).toHaveCSS('background-color','rgb(49, 104, 74)');
+  await page.setViewportSize({width:1280,height:800});
+  await page.emulateMedia({colorScheme:'dark'});
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await sheet.getByRole('button', {name:/Family members/}).click();
+  const lee = sheet.getByRole('button',{name:'Lee Adult'});
+  const shortcut = sheet.getByRole('button',{name:'Change color for Lee',exact:true});
+  await expect(shortcut.locator('.member-dot')).toHaveCSS('background-color','rgb(49, 104, 74)');
+  await lee.click();
+  await expect(sheet.getByLabel('Custom color')).toHaveValue('#31684a');
+  await sheet.getByRole('radio',{name:'Coral'}).focus();
+  await page.keyboard.press('Space');
+  await expect(sheet.locator('[data-color-name]')).toHaveText('Coral');
+  await sheet.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(shortcut.locator('.member-dot')).toHaveCSS('background-color','rgb(49, 104, 74)');
+  await shortcut.click();
+  await sheet.getByRole('button',{name:'Plum',exact:true}).click();
+  await expect(shortcut.locator('.member-dot')).toHaveCSS('background-color','rgb(121, 81, 162)');
+  await shortcut.click();
+  await expect(sheet.getByRole('button',{name:'Plum',exact:true})).toHaveAttribute('aria-pressed','true');
+  await sheet.getByLabel('Custom color').fill('#aa7814');
+  await sheet.getByRole('button',{name:'Save custom color'}).click();
+  await expect(shortcut.locator('.member-dot')).toHaveCSS('background-color','rgb(170, 120, 20)');
 });
 test('Today opens the filtered calendar on the requested date from phone and desktop layouts', { tag: '@description' }, async ({ page }) => {
   for (const width of [393, 1440]) {

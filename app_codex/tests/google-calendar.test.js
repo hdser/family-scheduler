@@ -99,6 +99,13 @@ test('repair existing KinDay colors in place from tagged board sessions and dist
   assert.ok(api.patches.every(fields => Object.keys(fields).every(k=>['colorId','summary'].includes(k))));
   assert.deepEqual(await syncCalendar(api,data,newSession,now),{added:0,updated:0,removed:0,board:0});
   assert.equal(historicalReads,1);
+  data.people[0].color = '#039be5';
+  data.people[0].useProfileColor = true;
+  assert.deepEqual(await syncCalendar(api,data,newSession,now),{added:0,updated:1,removed:0,board:0});
+  assert.deepEqual(api.patches.at(-1), {colorId:'7'});
+  assert.deepEqual([...api.rows.keys()],ids);
+  assert.equal([...api.rows.values()].find(r => r.summary === 'Charlie · Swim lesson').colorId,'10');
+  assert.equal((await syncCalendar(api,data,newSession,now)).updated,0);
 });
 test('first-time family calendars map a custom profile color and honor the artifact household color',async () => {
   const data = household(), api = fixtureApi();

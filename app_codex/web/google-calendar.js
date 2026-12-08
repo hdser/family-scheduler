@@ -91,9 +91,10 @@ export async function syncCalendar(api, data, {calendarId, type, personId = '', 
   if (type === 'family') {
     const upcoming = boardPalette(board,data);
     const colors = styleCache.colors ||= new Map();
+    const chosen = new Set(data.people.filter(p => p.useProfileColor === true).map(p => p.id));
     const missingColor = rows.some(row => {
       const id = row.personIds.length === 1 ? row.personIds[0] : null;
-      return !upcoming.has(id) && !colors.has(id);
+      return !chosen.has(id) && !upcoming.has(id) && !colors.has(id);
     });
     if (missingColor && !styleCache.checkedHistory) {
       // Older installations did not save the board's colors. Recover them from the

@@ -30,7 +30,7 @@ test('Spark schedule transactions merge independent fields, identify conflicts a
   const read = async () => (await getDocFromServer(ref)).data();
 
   for (const [collection, fields] of Object.entries({
-    people: { name: 'Jo', color: '#67aabb', kind: 'child' },
+    people: { name: 'Jo', color: '#67aabb', kind: 'child', useProfileColor: true },
     todos: { title: 'Send permission form', due: '2026-10-17', done: false },
     clubs: { name: 'Arts club', sport: 'Arts', web: 'https://example.com' },
     routine: { label: 'Weekly choir', day: 2, start: '17:00', end: '18:15', from: '2026-10-01', to: '2026-12-20' },

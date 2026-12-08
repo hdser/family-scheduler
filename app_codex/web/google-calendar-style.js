@@ -48,9 +48,10 @@ export function boardPalette(entries, data) {
 }
 
 export function familyCalendarStyle(people, boardColors) {
-  const profiles = new Map(people.map((p,i) => [p.id,{name:p.name,color:profileColor(p,i)}]));
+  const profiles = new Map(people.map((p,i) => [p.id,{name:p.name,color:profileColor(p,i),chosen:p.useProfileColor === true}]));
   return row => {
     const id = group(row.personIds), person = profiles.get(id);
-    return {summary:(person?.name || 'Family') + ' · ' + row.title, colorId:boardColors.get(id) || person?.color || '8'};
+    const colorId = person?.chosen ? person.color : boardColors.get(id) || person?.color || '8';
+    return {summary:(person?.name || 'Family') + ' · ' + row.title, colorId};
   };
 }
