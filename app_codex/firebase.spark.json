@@ -21,7 +21,7 @@
     ],
     "headers": [
       {
-        "regex": "^/(index\\.html|main\\.js|appearance\\.js|privacy|privacy\\.html|style\\.css|manifest\\.webmanifest|sw\\.js)?$",
+        "regex": "^/(index\\.html|main\\.js|appearance\\.js|(privacy|delete-account)(\\.html)?|style\\.css|manifest\\.webmanifest|sw\\.js)?$",
         "headers": [
           {
             "key": "Cache-Control",

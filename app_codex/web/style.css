@@ -109,7 +109,7 @@ body {
 .privacy-page a { text-underline-offset: .15em; }
 .privacy-page h1 { font-size: clamp(1.9rem, 1.55rem + 1.7vw, 2.8rem); line-height: 1.12; }
 .privacy-page .privacy-lead { color: var(--muted); margin-block: .65rem 1rem; }
-.privacy-home, .privacy-page nav a, .sheet-body .section > a[href="/privacy"] {
+.privacy-page > a, .privacy-page nav a, .privacy-page a.button, .sheet-body .section > a[href="/privacy"] {
   display: inline-flex; align-items: center; min-height: 48px;
 }
 .privacy-page nav { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
