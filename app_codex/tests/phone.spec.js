@@ -1689,8 +1689,8 @@ test('calendar and agenda retain readable event state labels on a 320px phone in
   await expect(grid.locator('.planner-state-key, .planner-key, .calendar-legend')).toHaveCount(0);
   const settings = await openCalendarSettings(page);
   const legend = settings.locator('.calendar-legend');
-  await expect(legend.locator('dl')).toBeHidden();
-  await settings.getByText('Calendar legend', { exact: true }).click();
+  await expect(legend.getByRole('heading', { name: 'Calendar legend' })).toBeVisible();
+  await expect(legend.locator('dl')).toBeVisible();
   await expect(legend.locator('.state-word')).toHaveText([
     'Confirmed', 'Possible', 'Optional', 'Cancelled', 'Skipped', 'Clash', 'Work overlap',
     'Going', 'Maybe', 'Not going', 'Mixed attendance',
