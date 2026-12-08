@@ -42,6 +42,7 @@ function configuration() {
 // A bundled local installation has no identity or network providers. Omit their
 // implementations (and dependent SDKs) even when esbuild sees a dynamic import.
 const localProviders = {
+  './calendar-connection.js': 'export {unavailable as calendarConnection};',
   './cloud.js': 'export {};',
   './private-cloud.js': 'export {unavailable as privateCloud};',
   './gmail-session.js': 'export {unavailable as loadGmailConsent}; export function gmailSession(){return {clear(){},restore(){},settings:null};}',
@@ -86,7 +87,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
         name: 'public-config',
         setup(b) {
           if (config.localOnly) {
-            b.onResolve({ filter:/^\.\/(cloud|private-cloud|gmail-session|demo)\.js$/ }, args =>
+            b.onResolve({ filter:/^\.\/(cloud|private-cloud|gmail-session|calendar-connection|demo)\.js$/ }, args =>
               ({ path:args.path, namespace:'local-installation' }));
             b.onLoad({filter:/.*/, namespace:'local-installation'}, args => ({
               contents:'function unavailable(){throw Error("This feature requires a shared installation.");}' + localProviders[args.path],

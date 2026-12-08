@@ -28,7 +28,12 @@ export function deviceChecks(s) {
   const model = reader.mode === 'personal' && reader.automatic ? reader.model : 'On-device rules';
   const status = !check.enabled ? 'Off' : s.online === false ? 'Waiting for internet' : check.reconnect ? 'Reconnect Gmail to resume'
     : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() : 'On · Waiting for new forwards');
-  return section('Check Gmail while KinDay is open', '<p role="status">' + H(status) + '</p><p>Reader for these checks · ' + H(model) + '</p>' +
+  const b = check.lastBatch;
+  const summary = b ? '<p><strong>Last batch of family forwards</strong><br>' + H(new Date(b.at).toLocaleString()) +
+    ' · ' + H(b.checked) + ' checked · ' + H(b.added) + ' calendar items added · ' + H(b.unchanged) +
+    ' already on the schedule · ' + H(b.review) + ' left for review' +
+    (b.noItems ? ' · ' + H(b.noItems) + ' with no schedule items found' : '') + '</p>' : '';
+  return section('Check Gmail while KinDay is open', '<p role="status">' + H(status) + '</p>' + summary + '<p>Reader for these checks · ' + H(model) + '</p>' +
     '<p>Checks every five minutes and when you come back. Clear events and deadlines from family senders go straight onto the calendar. Unclear notices stay available for review.</p>' +
     '<div class="actions">' + btn(check.enabled ? (check.reconnect ? 'Reconnect Gmail' : 'Check now') : 'Turn on checks',
       'gmail-check-enable',{cls:'button primary',disabled:!s.online || check.running}) +

@@ -123,8 +123,86 @@ test.describe('Privacy notice appearance', { tag: '@description' }, () => {
     });
   }
 });
+test('a change from another tab produces one opted-in device update @description', async ({page,context,baseURL}) => {
+  test.skip(process.env.TS_DESCRIPTION_SOURCE !== '1' && !process.env.TS_TEST_URL, 'Requires a connected web configuration.');
+  await context.route('**/firebase-config.js',route=>route.fulfill({contentType:'text/javascript',
+    body:'export const runtime = {spark:true,firebase:{projectId:"demo-device-only"}};'}));
+  await context.grantPermissions(['notifications'],{origin:baseURL});
+  await page.goto('/');
+  await page.getByRole('button',{name:'Create a private household'}).click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Household name').fill('Updates test family');
+  await sheet.getByRole('button',{name:'Create household'}).click();
+  await expect(sheet).toBeHidden();
+  await waitForOfflineShell(page);
+  const other = await context.newPage(); await other.goto('/');
+  await expect(other.locator('.household-name')).toHaveText('Updates test family');
+  await page.getByRole('button',{name:'Household settings',exact:true}).click();
+  await sheet.getByRole('button',{name:/^Schedule updates/}).click();
+  await sheet.getByRole('button',{name:'Enable update notifications'}).click();
+  await expect(sheet.getByRole('button',{name:'Turn off update notifications'})).toBeVisible();
+  const editor = await openAdd(other);
+  await editor.getByRole('button',{name:'Enter details'}).click();
+  await editor.getByLabel('Event name').fill('Evening at the library');
+  await editor.getByRole('button',{name:'Add event',exact:true}).click();
+  await expect(sheet.getByText('Added event · Evening at the library',{exact:true})).toBeVisible();
+  await expect.poll(()=>page.evaluate(async()=>{
+    const r = await navigator.serviceWorker.ready;
+    return (await r.getNotifications({tag:'kinday-updates'})).map(n=>n.title);
+  })).toEqual(['Added event · Evening at the library']);
+  await sheet.getByRole('button',{name:'Turn off update notifications'}).click();
+  await expect(sheet.getByRole('button',{name:'Enable update notifications'})).toBeVisible();
+});
 test.describe('Private device agenda', { tag: '@description' }, () => {
   test.use({ serviceWorkers: 'block' });
+  test('a parent opts into Google Calendar and sees actual schedule updates', async ({page}) => {
+    test.skip(process.env.TS_DESCRIPTION_SOURCE !== '1' && !process.env.TS_TEST_URL, 'Requires a connected web configuration.');
+    await page.route('**/firebase-config.js', route => route.fulfill({contentType:'text/javascript',
+      body:'export const runtime = {spark:true,firebase:{projectId:"demo-device-only"},gmailClientId:"fictional.apps.googleusercontent.com"};'}));
+    await page.addInitScript(() => {
+      globalThis.google = {accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:config=>({
+        requestAccessToken:()=> config.callback({access_token:'fictional-test-token',expires_in:3600})})}}};
+    });
+    const writes = [], rows = [];
+    await page.route('https://www.googleapis.com/calendar/v3/**',async route=>{
+      const request = route.request(), url = new URL(request.url());
+      if (request.headers().authorization !== 'Bearer fictional-test-token') throw Error('Expected the fictional Google session.');
+      if (url.pathname.endsWith('/calendarList')) return route.fulfill({json:{items:[
+        {id:'test-family@example.invalid',summary:'Test Family',accessRole:'writer'}]}});
+      if (request.method() === 'GET') return route.fulfill({json:{items:url.searchParams.has('q') ? [] : rows}});
+      const body = request.postDataJSON(); writes.push(body); rows.push({...body,etag:'v1'});
+      return route.fulfill({json:rows.at(-1)});
+    });
+    await page.goto('/');
+    await page.getByRole('button',{name:'Create a private household'}).click();
+    const sheet = page.getByRole('dialog');
+    await sheet.getByLabel('Household name').fill('Calendar test family');
+    await sheet.getByLabel('Children’s names').fill('Alex');
+    await sheet.getByRole('button',{name:'Create household'}).click();
+    await expect(sheet).toBeHidden();
+    await openAdd(page);
+    await sheet.getByRole('button',{name:'Enter details'}).click();
+    await sheet.getByLabel('Event name').fill('Library meetup');
+    await sheet.getByRole('button',{name:'Add event',exact:true}).click();
+    await expect(sheet.getByRole('heading',{name:'Library meetup'})).toBeVisible();
+    await closeSheet(page);
+    await page.getByRole('button',{name:'Household settings',exact:true}).click();
+    await sheet.getByRole('button',{name:/^Schedule updates/}).click();
+    await expect(sheet.getByText('Added event · Library meetup',{exact:true})).toBeVisible();
+    await sheet.getByRole('button',{name:'Back',exact:true}).click();
+    await sheet.getByRole('button',{name:/^Google Calendar sync/}).click();
+    await sheet.getByRole('button',{name:'Connect Google Calendar',exact:true}).click();
+    await sheet.getByLabel('Family activities calendar').selectOption({label:'Test Family'});
+    expect(writes).toHaveLength(0);
+    await sheet.getByRole('button',{name:'Start sync',exact:true}).click();
+    await expect(sheet.getByRole('status')).toContainText('1 added');
+    expect(writes[0].summary).toContain('Library meetup');
+    await sheet.getByRole('button',{name:'Save and sync now',exact:true}).click();
+    await expect(sheet.getByRole('status')).toContainText('0 added');
+    await sheet.getByRole('button',{name:'Stop Google Calendar sync',exact:true}).click();
+    await expect(sheet.getByRole('button',{name:'Connect Google Calendar',exact:true})).toBeVisible();
+    expect(writes).toHaveLength(1);
+  });
   test('welcome choices and storage disclosures fit phone, large text and desktop layouts', async ({ page }) => {
     test.skip(process.env.TS_DESCRIPTION_SOURCE !== '1', 'Uses the source Spark configuration.');
     await page.route('**/firebase-config.js', route => route.fulfill({ contentType: 'text/javascript',

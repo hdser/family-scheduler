@@ -388,6 +388,9 @@ function today(s, u) {
       'Open the household inbox.', 'inbox', '', 'inbox') : '') +
     (!visibleTasks.length && !alerts.length ? '<p class="attention-empty">No open to-dos.</p>' : '') + '</section>' +
     (quietDay ? '' : upcoming) +
+    (u.person === 'all' && s.recentUpdates?.length ? sectionHead('Schedule updates') +
+      rowButton(s.recentUpdates[0].lines[0].title, s.recentUpdates[0].count > 1 ?
+        s.recentUpdates[0].count + ' changes · View summary' : s.recentUpdates[0].lines[0].detail, 'schedule-updates', '', 'bell') : '') +
     (invite ? rowButton('Invite an adult', 'Send someone a link to this household.', 'invite-adult', '', 'mail') : '') +
     '</aside></div>'
   );
