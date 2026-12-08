@@ -1,49 +1,20 @@
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Privacy · KinDay</title>
-    <link rel="stylesheet" href="/style.css" />
-  </head>
-  <body>
-    <main class="account-page">
-      <h1>KinDay privacy</h1>
-      <p>
-        Adults create accounts and decide which people, events and schedules to share with their household.
-        Other members can see the shared agenda, attendance, tasks and reviewed changes according to their
-        access.
-      </p>
-      <h2>Accounts and schedules</h2>
-      <p>
-        Google Firebase provides sign-in, storage of household records, hosting, and delivery of optional
-        notifications. The app stores your account identifier, membership, household profiles and the
-        schedule information that members add. Adding a child’s profile does not create an account for the
-        child.
-      </p>
-      <h2>Email and screenshot imports</h2>
-      <p>
-        You choose which email to forward and which text, images and optional image description to share. Cloudflare routes forwarded
-        mail. The backend sends the submitted content and relevant household context to the configured OpenAI or Anthropic provider for
-        extraction. The app temporarily stores the input for processing and retry; it deletes that input
-        after processing. Extracted proposals, decisions, import status and scheduling changes stay with the
-        household. Forwarding confirmation details are private to the adult completing setup.
-      </p>
-      <h2>Phones and connected calendars</h2>
-      <p>
-        A trusted device can keep its household agenda and pending edits locally. Offline share drafts are
-        available for 24 hours. Notifications and the Android widget can show event details on your device.
-        Each private calendar link grants read access to that feed until revoked. Your calendar provider may
-        retain downloaded events.
-      </p>
-      <h2>Your controls</h2>
-      <p>
-        In Household settings, you can turn off notifications, unlink widgets, rotate your forwarding
-        address and revoke calendar links. Owners can export household data and manage members. Sign out to
-        clear local household data. You can also <a href="/delete-account">delete your account</a>.
-      </p>
-      <p id="privacy-contact">__PRIVACY_CONTACT__</p>
-      <p><a href="/">Open KinDay</a></p>
-    <h2>Personal AI keys</h2><p>Choosing a personal key sends your selected input and limited profile context directly to the chosen provider. The key stays in the open session. On-device rules process text locally.</p></main>
-  </body>
-</html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your privacy · KinDay</title><link rel="stylesheet" href="/style.css"></head>
+<body><main class="account-page privacy-page">
+  <a class="privacy-home" href="/">← KinDay</a><h1>Your family’s privacy</h1>
+  <p class="privacy-lead">In this account-based edition, members share a calendar through KinDay. The reader you use determines who sees the original notice.</p>
+  <section><h2>Who can see your calendar?</h2><p>Firebase handles sign-in and stores the account identifier, sign-in email, membership, profiles, events, attendance and to-dos. Members with access and the Firebase project administrator can read the stored household information. A child’s profile does not create an account. Demo edits stay in this browser.</p></section>
+  <section id="ai"><h2>Reading a message or image</h2>
+    <p><strong>On-device rules.</strong> The device reads text and scans screenshots locally. Saving an event shares the calendar entry with your household.</p>
+    <p><strong>Personal Claude or OpenAI key.</strong> Your device sends the selected text or image and your optional instructions directly to the provider you choose. To match people and dates it also sends each profile’s first name and type, the reference date and the household time zone. Personal details visible in the original are visible to the provider.</p>
+    <p>Your key authorizes requests directly with that provider. KinDay holds it in session memory until you reload or leave the family. Your API account pays. Provider retention terms apply. <a href="https://privacy.anthropic.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data">Anthropic API retention</a></p>
+    <p><strong>KinDay-paid reader, when available.</strong> The selected input goes through KinDay’s import service to the configured provider, with the same profile and date context. For a photo, KinDay offers the configured hosted reader by default. You can explicitly select on-device rules in <strong>Settings → Import reader</strong>.</p>
+  </section>
+  <section><h2>Forwarded email and hosted imports</h2>
+    <p>Cloudflare routes mail sent to the household forwarding address. KinDay’s service temporarily stores submitted input for processing and retries, then deletes it when processing finishes. Extracted proposals, decisions, import status and scheduling changes stay with the household. Forwarding confirmation details are private to the adult completing setup.</p>
+  </section>
+  <section><h2>Devices, feeds and deletion</h2><p>A trusted device can cache the household agenda and pending edits. Offline share drafts are available for 24 hours. Notifications and the Android widget can show details on your device. Each private calendar link grants read access until revoked. A calendar provider may keep events it already downloaded.</p>
+    <p>In Settings you can turn off notifications, unlink widgets, rotate your forwarding address or revoke calendar links. Owners can manage members and export data. Anyone with an exported file can read it. Signing out clears local household data. <a href="/delete-account">Delete your account</a></p>
+    <p id="privacy-contact">__PRIVACY_CONTACT__</p>
+  </section>
+</main></body></html>

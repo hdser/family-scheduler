@@ -100,6 +100,24 @@ body {
   color: var(--ink-2);
   margin: 0.8em 0;
 }
+.privacy-page {
+  width: min(calc(100% - 24px), 44rem);
+  margin-block: clamp(12px, 4vh, 40px);
+  padding: clamp(16px, 4vw, 36px);
+  line-height: 1.55;
+}
+.privacy-page a { text-underline-offset: .15em; }
+.privacy-page h1 { font-size: clamp(1.9rem, 1.55rem + 1.7vw, 2.8rem); line-height: 1.12; }
+.privacy-page .privacy-lead { color: var(--muted); margin-block: .65rem 1rem; }
+.privacy-home, .privacy-page nav a, .sheet-body .section > a[href="/privacy"] {
+  display: inline-flex; align-items: center; min-height: 48px;
+}
+.privacy-page nav { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
+.privacy-page nav a { font-size: .94rem; }
+.privacy-page section { border-top: 1px solid var(--line); padding-block: 1.25rem; scroll-margin-top: 1rem; }
+.privacy-page section h2 { margin: 0; }
+.privacy-page section :last-child { margin-bottom: 0; }
+.privacy-page #privacy-contact:empty { display: none; }
 .setup-guide {
   line-height: 1.55;
 }
@@ -991,9 +1009,7 @@ body:has(dialog[open]) {
 }
 .guide-steps p { margin: 2px 0 0; color: var(--muted); }
 .guide-topic .actions { margin: 0 0 12px; }
-.guide-editions { display: grid; gap: 12px; padding: 2px 0 14px; }
-.guide-editions p { margin: 3px 0 0; }
-.guide-editions p + p { color: var(--muted); }
+.guide-topic > a[href="/privacy"] { display: inline-flex; align-items: center; min-height: 48px; }
 .forwarding-steps {
   margin: 12px 0 18px;
   padding-inline-start: 1.5rem;
@@ -1314,12 +1330,11 @@ form[data-form="import"] [hidden] {
   box-shadow: 0 4px 25px #0002;
   font-size: 0.9rem;
 }
-.welcome-brand {
-  margin-bottom: 25px;
-}
+.welcome { max-width: 62rem; margin: clamp(24px, 6vh, 60px) auto; }
+.welcome-brand { margin-bottom: 18px; }
 .welcome-card {
   display: grid;
-  grid-template-columns: 1fr 1.3fr;
+  grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
   border: 1px solid var(--line);
   border-radius: 17px;
   overflow: hidden;
@@ -1338,12 +1353,34 @@ form[data-form="import"] [hidden] {
   top: 30%;
 }
 .welcome-card > div:last-child {
-  padding: clamp(24px, 4vw, 48px);
+  min-width: 0;
+  padding: clamp(20px, 3.2vw, 38px);
   overflow-wrap: anywhere;
 }
 .welcome h1 {
-  font-size: clamp(2.5rem, 5vw, 4.2rem);
+  font-size: clamp(2rem, 1.25rem + 2.6vw, 3.65rem);
+  line-height: 1.05;
 }
+.private-welcome .welcome-art { padding: clamp(20px, 3.2vw, 38px); padding-bottom: 10rem; }
+.welcome-intro { position: relative; z-index: 1; }
+.welcome-intro p { margin-top: .75rem; max-width: 30ch; color: var(--ink-2); }
+.private-welcome .pitch-art { top: auto; right: -24px; bottom: -34px; }
+.welcome-group h2 { font-size: 1.18rem; line-height: 1.25; }
+.welcome-group p { margin-top: .25rem; font-size: .94rem; }
+.welcome-actions { display: grid; gap: 8px; }
+.welcome-group .welcome-actions { margin-top: .875rem; }
+.welcome-group + .welcome-group {
+  margin-top: 1.25rem;
+  border-top: 1px solid var(--line);
+  padding-top: 1.25rem;
+}
+.welcome-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-top: 4px; }
+.welcome-footer :is(a, button), .setup-privacy a {
+  display: inline-flex; align-items: center; min-height: 48px; padding: 4px 0; font-size: .875rem;
+}
+.welcome-footer a { color: var(--muted); text-underline-offset: .15em; }
+.storage-choice { min-height: 48px; font-weight: 650; }
+.storage-note { margin: -.25rem 0 .5rem; padding-inline-start: 2rem; color: var(--muted); font-size: .9rem; }
 .welcome form {
   display: grid;
   gap: 14px;
@@ -1646,19 +1683,19 @@ form[data-form="import"] [hidden] {
     border-bottom: 0;
   }
   .welcome {
-    margin: 3vh auto;
-    padding: 18px;
+    margin: 0 auto;
+    padding: max(20px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
   }
   .welcome-card {
     grid-template-columns: 1fr;
   }
   .welcome-art {
-    min-height: 115px;
+    min-height: 54px;
   }
-  .welcome-art .pitch-art {
-    top: 0;
-    right: 8%;
-  }
+  .private-welcome .welcome-art { padding: 20px; }
+  .private-welcome .pitch-art { display: none; }
+  .welcome-brand { margin-bottom: 14px; }
+  .welcome-intro p { max-width: 38ch; margin-top: .5rem; }
 }
 @media (max-width: 355px) {
   .form-grid {
@@ -1791,10 +1828,6 @@ form[data-form="import"] [hidden] {
 .zone-note .icon {
   width: 15px;
   height: 15px;
-}
-.privacy-link {
-  font-size: 0.85rem;
-  margin-top: 18px;
 }
 .sheet-body .conflict-fields {
   display: block;
@@ -2740,7 +2773,7 @@ form[data-form="import"] [hidden] {
 }
 .attention-empty { margin: 14px 0; color: var(--muted); font-size: .91rem; }
 @media (max-width: 665px) {
-  .today-dashboard .day-overview { order: -1; width: 100%; margin: -7px 0 -12px; }
+  .today-dashboard .day-overview { order: -1; width: 100%; margin: 0; }
   .today-dashboard .upcoming-panel { order: 3; }
   .today-dashboard .right-col > .link-row { order: 4; }
 }

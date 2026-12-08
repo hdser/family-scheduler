@@ -1,4 +1,4 @@
-import { aiReviewView, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview, selectReader } from './import-reader.js';
+import { aiReviewView, imageReaderFor, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview, selectReader } from './import-reader.js';
 import { eventStates, stateChips } from './event-states.js';
 import { privateAccess, privatePanel } from './private-ui.js';
 import { reviewedEdit } from './edits.js';
@@ -1228,8 +1228,14 @@ function settings(s) {
       )) +
       (s.spark && s.mode === 'firebase' && isOwner(s) ? rowButton('Copy to a private household', 'Save a copy of your schedule on this device.', 'private-migrate') : ''),
   );
-  return ['Settings', rowButton(guideTitle, 'Events, a second phone and email.', 'help-guide', '', 'note') +
-    body + '<p class="privacy-link">' + privacyLink + '</p>'];
+  const storage = s.mode === 'demo' ? 'Fictional calendar on this device' :
+    s.localFamily ? 'Encrypted on this device' : s.privateFamily ? 'Encrypted sync across family devices' : 'Account-based shared calendar';
+  const photoReader = imageReaderFor(s);
+  return ['Settings', section('Your privacy',
+    attrs([['Calendar storage', storage], ['Import reader', readerLabel(s)],
+      ['Photo reader', photoReader.mode === 'hosted' && readerFor(s).mode === 'rules' ?
+        (photoReader.provider === 'anthropic' ? 'Claude' : 'OpenAI') + ' · paid by KinDay' : '']]) +
+    privacyLink) + rowButton(guideTitle, 'Events, a second phone and email.', 'help-guide', '', 'note') + body];
 }
 function members(s) {
   const owner = isOwner(s);

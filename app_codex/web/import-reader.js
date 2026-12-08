@@ -64,14 +64,15 @@ export function readerOptionsView(s, m) {
   const same = mode === current.mode && provider === current.provider;
   const explanation =
     mode === 'rules'
-      ? '<p>KinDay reads English and Swedish text from messages and images on this device. You can review each item before saving.</p>'
+      ? '<p>This device reads English and Swedish messages and scans text in images. The input stays here. Saved events follow your household’s calendar settings.</p>'
       : '<p>' +
         (mode === 'personal' ? 'This device sends' : 'The KinDay import service sends') +
-        ' the selected text or images, family first names, date and time zone to ' +
-        H(aiNames[provider]) +
+        ' the selected message or image, your optional instructions, each profile’s first name and type, the reference date and your time zone to ' +
+        (provider === 'anthropic' ? 'Anthropic (Claude)' : H(aiNames[provider])) +
         (mode === 'hosted' ? ' (' + H(s.settings?.aiModels?.[provider] || aiModels[provider]) + ')' : '') + '. ' +
+        'The provider can read personal details visible in the original. ' +
         (mode === 'personal'
-          ? 'Your API account pays. KinDay holds the key in memory and sends it directly to your provider to authorize a request. Reloading or leaving the family clears it.'
+          ? 'Only the provider receives your key to authorize the request. Your API account pays. KinDay keeps the key in memory until you reload or leave the family.'
           : 'KinDay pays for up to 40 imports per household per month.') +
         '</p>';
   return [
