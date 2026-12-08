@@ -20,7 +20,7 @@ export function memberColorPicker(people, person, quick = false) {
   const current = storedColor(person) || proposed;
   const selected = colors.find(([, hex]) => hex === current);
   const swatches = colors.map(([name, hex]) => {
-    const dot = '<span aria-hidden="true" style="--swatch:' + hex + '"></span>';
+    const dot = '<span aria-hidden="true" style="--swatch:' + hex + '"></span><small>' + name + '</small>';
     if (quick) return '<button class="member-swatch" type="submit" name="preset" value="' + hex +
       '" title="' + name + '" aria-label="' + name + '" aria-pressed="' + (hex === current) + '">' + dot + '</button>';
     return '<label class="member-swatch" title="' + name + '"><input type="radio" name="memberSwatch" aria-label="' +

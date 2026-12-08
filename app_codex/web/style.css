@@ -1164,12 +1164,14 @@ body:has(dialog[open]) {
   min-height: 76px;
 }
 .member-colors {
+  container-type: inline-size;
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
 .member-colors legend { padding: 0; font-size: .85rem; font-weight: 650; }
+[data-form="member-color"] legend { position: absolute; clip-path: inset(50%); }
 .member-color-preview {
   display: flex;
   gap: .55rem;
@@ -1192,9 +1194,13 @@ body:has(dialog[open]) {
 .member-row .link-row { min-width: 0; border: 0; }
 .member-colors .member-swatch { padding: 0; border: 0; background: transparent; }
 [data-form="member-color"] [hidden] { display: none; }
-.member-swatches { display: flex; flex-wrap: wrap; }
+.member-swatches { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .3rem; }
+@container (min-width: 33rem) {
+  .member-swatches { grid-template-columns: repeat(8, minmax(0,1fr)); }
+}
 .member-swatch, .member-custom { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
-.member-swatch { width: 48px; height: 48px; justify-content: center; }
+.member-swatch { min-height: 64px; flex-direction: column; justify-content: center; gap: .35rem; }
+.member-swatch small { font-size: .78rem; line-height: 1.15; color: var(--ink-2); }
 .member-swatch input, .member-custom input {
   position: absolute;
   inset: 0;
