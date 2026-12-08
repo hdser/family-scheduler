@@ -1,6 +1,6 @@
 import { compactState, eventStateLegend, stateChips } from './event-states.js';
 import { gridBadges } from './club-symbols.js';
-import { H, dateLabel, shortDate, displayTime, atLocal, hm, ids, itemKey, personName, who } from './ui.js';
+import { H, dateLabel, shortDate, displayTime, atLocal, hm, ids, itemKey, personName, who, selectField, options } from './ui.js';
 
 const minutesPerDay = 1440;
 const familyLane = '@family';
@@ -63,40 +63,51 @@ export function normalizeCalendarPreferences(saved) {
     showCancelled: saved?.showCancelled !== false,
   };
 }
-// Work from visible occurrences so holidays and person filters apply before grouping.
-export function schoolDaySlots(rows, timetable, person = 'all') {
-  const datedIds = new Set(timetable.filter(row => row.date).map(row => row.id));
-  const byStudentDay = new Map(), visible = new Set();
+export function schoolScheduleChoice(mode) {
+  return selectField('School schedule', 'schoolSchedule',
+    options([['slot', 'School-day slot'], ['lessons', 'Individual lessons']], mode));
+}
+const schoolTransport = /^(?:(?:morning|afternoon)\s+)?(?:bus|buss|school bus|skolbuss|transport)(?:$|[\s:–-])/iu;
+function schoolLesson(row) {
+  return row.kind === 'school' && row.personIds.length && row.eligible && !row.allDay &&
+    row.practical === row.start && !row.optional && !row.rsvpBy && !row.rsvpUrl && !row.attend &&
+    !Object.keys(row.attendBy || {}).length &&
+    row.start.slice(0, 10) === row.end.slice(0, 10) && !schoolTransport.test(row.title.trim());
+}
+// Group visible occurrences after date, holiday and person filters. A lesson can
+// come from the weekly timetable, a dated timetable change or a school event.
+export function schoolDaySlots(rows, person = 'all') {
+  const byStudentDay = new Map(), visible = [];
   for (const row of rows) {
-    if (row.collection !== 'timetable' || row.kind !== 'school' || !row.personIds.length ||
-        row.start.slice(0, 10) !== row.end.slice(0, 10) ||
-        /^(?:bus|buss|school bus|skolbuss|transport)(?:$|[\s:–-])/iu.test(row.title.trim())) {
-      visible.add(row);
+    if (!schoolLesson(row)) {
+      visible.push(row);
       continue;
     }
     for (const student of row.personIds) {
       if (person !== 'all' && person !== student) continue;
       const id = 'school-day:' + student + ':' + row.date;
-      if (!byStudentDay.has(id)) byStudentDay.set(id, { student, weekly: [], dated: [] });
-      const { weekly, dated } = byStudentDay.get(id);
-      (datedIds.has(row.id) ? dated : weekly).push(row);
+      if (!byStudentDay.has(id)) byStudentDay.set(id, { student, lessons: [] });
+      byStudentDay.get(id).lessons.push(row);
     }
   }
-  for (const [id, { student, weekly, dated }] of byStudentDay) {
-    // Keep dated notices alongside the usual school day. A timetable supplied
-    // entirely for one date can still collapse into a single slot.
-    if (weekly.length || dated.length === 1) dated.forEach(row => visible.add(row));
-    const lessons = weekly.length ? weekly : dated;
-    if (lessons === dated && dated.length === 1) continue;
+  for (const [id, { student, lessons }] of byStudentDay) {
+    lessons.sort((a,b) => a.start.localeCompare(b.start));
     const first = lessons[0];
-    visible.add({
-      id, occurrenceId: lessons.length === 1 ? itemKey(first) : id, date: first.date,
+    visible.push({
+      id, occurrenceId: id, date: first.date,
       personIds: [student], collection: 'timetable', kind: 'school', title: 'School',
       start: first.start, practical: first.start, end: lessons.reduce((end, row) => end > row.end ? end : row.end, first.end),
       allDay: false, eligible: true, status: 'confirmed', schoolLessons: lessons,
     });
   }
-  return [...visible].sort((a, b) => a.date.localeCompare(b.date) || a.practical.localeCompare(b.practical));
+  return visible.sort((a, b) => a.date.localeCompare(b.date) || a.practical.localeCompare(b.practical));
+}
+export function schoolScheduleView(rows, preferences, person) {
+  const {schoolSchedule} = normalizeCalendarPreferences(preferences);
+  return {
+    rows: schoolSchedule === 'slot' ? schoolDaySlots(rows, person) : rows,
+    choice: rows.some(schoolLesson) ? '<div class="school-view-choice">' + schoolScheduleChoice(schoolSchedule) + '</div>' : '',
+  };
 }
 export function normalizeCalendarScopes(scopes) {
   const categories = Object.keys(calendarCategories);

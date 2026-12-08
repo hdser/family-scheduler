@@ -1,7 +1,7 @@
 import { eventStates, stateChips } from './event-states.js';
 import { privateWelcome } from './private-ui.js';
 import { activityBadge, opponents } from './club-symbols.js';
-import { timePlanner, calendarCategories, calendarCategory, normalizeCalendarPreferences, personColor, schoolDaySlots } from './calendar.js';
+import { timePlanner, calendarCategories, calendarCategory, normalizeCalendarPreferences, personColor, schoolScheduleView } from './calendar.js';
 import { agenda, dayKey, addDays, wallKey, nextUpcomingCommitment, possibleEvent } from '../shared/schedule.js';
 import {
   H,
@@ -329,8 +329,7 @@ function today(s, u) {
     t = dateOf(local),
     expanded = entries(s, t, addDays(t, 14), u.person),
     tasks = tasksSorted(s, u).filter((x) => !x.done);
-  const all = normalizeCalendarPreferences(u.calendarPreferences).schoolSchedule === 'slot'
-    ? schoolDaySlots(expanded, s.timetable || [], u.person) : expanded;
+  const {rows: all, choice} = schoolScheduleView(expanded, u.calendarPreferences, u.person);
   const dayRows = all.filter((r) => r.date === t);
   const current = dayRows.filter(r => r.eligible && !r.allDay && r.practical <= local && local < r.end)
     .sort((a, b) => a.end.localeCompare(b.end));
@@ -378,7 +377,7 @@ function today(s, u) {
     header('Today', date, canEdit(s) ? 'add' : '') +
     filters(s, u) +
     '<div class="dashboard today-dashboard"><div class="main-col">' +
-    '<div class="day-overview"><h2>' + H(overview) + '</h2>' + openCalendarDay(t, 'Open day') + '</div>' +
+    '<div class="day-overview"><h2>' + H(overview) + '</h2>' + openCalendarDay(t, 'Open day') + choice + '</div>' +
     (featured ? hero(s, featured, u.person, local) : '') + sections + (quietDay ? upcoming : '') +
     '</div><aside class="right-col"><section class="panel attention-panel">' +
     sectionHead(urgent.length || alerts.length ? 'Needs attention' : 'To-dos',
@@ -435,7 +434,7 @@ function selectDay(d, u, t, rows) {
   );
 }
 export function planner(s, u, preview = false) {
-  const { weekStartsOn, showPossible, showCancelled, schoolSchedule } = normalizeCalendarPreferences(u.calendarPreferences);
+  const { weekStartsOn, showPossible, showCancelled } = normalizeCalendarPreferences(u.calendarPreferences);
   const t = todayOf(s),
     d = u.date || t,
     ws = weekStart(d, weekStartsOn),
@@ -448,7 +447,7 @@ export function planner(s, u, preview = false) {
     (showCancelled || (r.status !== 'cancelled' && r.status !== 'skipped'));
   const visible = entries(s, from, to, u.person).filter((r) =>
     statusVisible(r) && (!scopes.length || scopes.includes(calendarCategory(r, clubs))));
-  const all = schoolSchedule === 'slot' ? schoolDaySlots(visible, s.timetable || [], u.person) : visible;
+  const {rows: all, choice} = schoolScheduleView(visible, u.calendarPreferences, u.person);
   const rows = (x) => all.filter((r) => r.date === x);
   const rangeLabel =
     u.period === 'month'
@@ -500,6 +499,7 @@ export function planner(s, u, preview = false) {
       u.period === 'day'
         ? 'Day agenda'
         : dayHeading(date, t) + ' · ' + dateLabel(date, { day: 'numeric', month: 'short' }),
+      preview ? '' : choice,
     ) +
     (rd.length
       ? rd.map((r) => eventRow(s, r, u.person)).join('')

@@ -17,20 +17,22 @@ const schedule = {
   ],
   events: [], breaks: [],
 };
-const visible = (s, day, person) => schoolDaySlots(entries(s, day, day, person), s.timetable, person);
+const visible = (s, day, person) => schoolDaySlots(entries(s, day, day, person), person);
 
-test('school slots respect each child’s times, keep transport, one-day exceptions and work visible, and open the original lessons', () => {
+test('one slot per student combines weekly and dated lessons and keeps transport and work separate', () => {
   const rows = visible(schedule, monday);
-  assert.deepEqual(rows.map(row => row.title), ['Bus to school', 'Shift', 'School', 'School', 'Class visit']);
+  assert.deepEqual(rows.map(row => row.title), ['Bus to school', 'Shift', 'School', 'School']);
   const slot = rows.find(row => row.id === 'school-day:alva:' + monday);
   assert.equal(slot.start, monday + 'T08:15');
-  assert.equal(slot.end, monday + 'T12:00');
-  assert.deepEqual(slot.schoolLessons.map(row => row.id), ['studio', 'reading']);
+  assert.equal(slot.end, monday + 'T14:00');
+  assert.deepEqual(slot.schoolLessons.map(row => row.id), ['studio', 'reading', 'project']);
   assert.deepEqual(itemFor(schedule, slot.occurrenceId), slot);
   assert.equal(itemFor(schedule, slot.schoolLessons[1].occurrenceId).id, 'reading');
-  assert.deepEqual(visible(schedule, monday, 'theo').map(row => row.occurrenceId), ['s:theo-school:' + monday]);
+  assert.deepEqual(visible(schedule, monday, 'theo').map(row => row.occurrenceId), ['school-day:theo:' + monday]);
   const holiday = { ...schedule, breaks: [{ id: 'break', label: 'Holiday', from: monday, to: monday, who: ['alva'] }] };
-  assert.deepEqual(visible(holiday, monday, 'alva').map(row => row.title), ['Holiday', 'Class visit']);
+  const [dayOff, exception] = visible(holiday, monday, 'alva');
+  assert.equal(dayOff.title, 'Holiday');
+  assert.deepEqual(exception.schoolLessons.map(row => row.title), ['Class visit']);
   assert.equal(visible(holiday, monday, 'theo').length, 1);
 });
 
@@ -42,4 +44,25 @@ test('a timetable supplied for one date collapses for that day and can be reopen
   assert.deepEqual(slot.schoolLessons.map(row => row.title), ['Business studies', 'Library']);
   assert.deepEqual(itemFor(data, slot.id), slot);
   assert.deepEqual(visible(data, '2026-10-26'), []);
+});
+
+test('shared classes group once per child while notices that need attention and return buses stay on the agenda', () => {
+  const lesson = {id:'lab', title:'Lab', kind:'school', personIds:['alva','theo'],
+    start:monday+'T10:00', end:monday+'T11:00'};
+  const data = {...schedule, events:[lesson,
+    {...lesson,id:'reply',title:'Permission needed',rsvpBy:monday},
+    {...lesson,id:'cancel',title:'Cancelled lesson',status:'cancelled'},
+    {...lesson,id:'notice',title:'School notice',start:monday,end:monday},
+  ], timetable:[...schedule.timetable, {...school,id:'home',label:'Afternoon bus',start:'14:30',end:'15:00'}]};
+  for (const person of ['all','alva','theo']) {
+    const rows = visible(data,monday,person);
+    const groups = rows.filter(r => r.schoolLessons);
+    assert.equal(groups.length,person === 'all' ? 2 : 1);
+    for (const group of groups) {
+      assert.equal(group.schoolLessons.filter(r => r.id === 'lab').length,1);
+      assert.deepEqual(itemFor(data,group.occurrenceId).schoolLessons.map(r => r.id),group.schoolLessons.map(r => r.id));
+    }
+    assert.deepEqual(rows.filter(r => r.collection === 'events').map(r => r.id).sort(), ['cancel','notice','reply']);
+    assert.equal(rows.some(r => r.id === 'home'), person !== 'theo');
+  }
 });

@@ -49,7 +49,7 @@ import {
   itemKey,
 } from './ui.js';
 import { todayOf, entries, changeLabel, invitationControls, verificationControls } from './screens.js';
-import { calendarCategories, calendarCategory, calendarLegend, normalizeCalendarPreferences, normalizeCalendarScopes, personColor, schoolDaySlots } from './calendar.js';
+import { calendarCategories, calendarCategory, calendarLegend, normalizeCalendarPreferences, normalizeCalendarScopes, personColor, schoolDaySlots, schoolScheduleChoice } from './calendar.js';
 import { validDate } from '../shared/records.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription, parseSchoolHoliday } from '../shared/event-description.js';
@@ -153,7 +153,7 @@ export function itemFor(s, id, date) {
   const schoolDay = id.match(/^school-day:([A-Za-z0-9_-]+):(\d{4}-\d{2}-\d{2})$/);
   if (schoolDay && validDate(schoolDay[2])) {
     const [, person, day] = schoolDay;
-    return schoolDaySlots(entries(s, day, day, person), s.timetable || [], person).find(row => row.id === id);
+    return schoolDaySlots(entries(s, day, day, person), person).find(row => row.id === id);
   }
   const dated = id.match(/^[rsb]:.+:(\d{4}-\d{2}-\d{2})$/);
   const ev = s.events.find((e) => e.id === id);
@@ -1725,8 +1725,7 @@ export function modalContent(s, u, m) {
         options([['monday', 'Monday'], ['sunday', 'Sunday']], prefs.weekStartsOn)) +
         selectField('Timeline hours', 'timelineHours',
           options([['fit', 'Fit schedule'], ['full', 'Full day']], prefs.timelineHours)) +
-        selectField('School schedule', 'schoolSchedule',
-          options([['slot', 'School-day slot'], ['lessons', 'Individual lessons']], prefs.schoolSchedule));
+        schoolScheduleChoice(prefs.schoolSchedule);
       const visibility = [
         ['showPossible', 'Show possible events'], ['showCancelled', 'Show cancelled or skipped events'],
       ].map(([key, label]) => '<label class="calendar-check">' + label +

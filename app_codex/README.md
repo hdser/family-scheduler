@@ -133,7 +133,7 @@ Copying a household on the same device also preserves its imported icon library.
 
 On this Mac, double-click **Open KinDay.command** in Finder. It opens Today in your browser and starts the preview if needed. If it starts a server, keep its Terminal window open while you use the app. Double-click the launcher again after a restart.
 
-Tap the sliders beside **Calendar** to open **Calendar settings**. Under **School schedule**, choose **School-day slot** for one block per child or **Individual lessons** for the full timetable. Tap a school-day block to see its lessons. The **Calendar legend** in settings explains the status symbols.
+Choose **School-day slot** or **Individual lessons** under **School schedule** on Today, above the day agenda, or in Calendar settings. One choice applies to all three on this device. The slot runs from each child's first lesson to their last, including gaps and dated lessons. Tap it to open the breakdown. Bus rides have their own times in both views. The **Calendar legend** in settings explains the status symbols.
 
 Calendar settings also controls the first weekday, timeline hours and visibility of possible, cancelled or skipped events. These choices are saved for this household on this device. **Sports** includes weekly practices. Select **Work** alongside it to see shifts on the same calendar, or choose **All** to show every category. Your selection carries across Day, Week and Month. Use the **+** button in the lower-right corner to add an event. To delete an event, open its details, choose **Remove** and confirm. [Day preview](http://127.0.0.1:4173/?calendar=day) · [Week preview](http://127.0.0.1:4173/?calendar=week)
 
