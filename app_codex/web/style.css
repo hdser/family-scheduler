@@ -2735,6 +2735,9 @@ form[data-form="import"] [hidden] {
 .upcoming-day .event-row { padding-block: 9px; }
 .event-row .row-change { color: var(--accent-ink); }
 .main-col > .upcoming-panel { margin-top: 16px; }
+@media (min-width: 666px) {
+  .today-dashboard .next-panel { margin-top: 12px; }
+}
 .attention-empty { margin: 14px 0; color: var(--muted); font-size: .91rem; }
 @media (max-width: 665px) {
   .today-dashboard .day-overview { order: -1; width: 100%; margin: -7px 0 -12px; }
