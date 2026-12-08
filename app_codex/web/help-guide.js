@@ -1,4 +1,4 @@
-import { btn, canEdit, H, icon, isOwner } from './ui.js';
+import { btn, canEdit, H, icon, isOwner, privacyLink } from './ui.js';
 import { canUseFamilyGmail, firstEmailGuide } from './gmail-forwarding-ui.js';
 
 export const guideTitle = 'How KinDay works';
@@ -19,12 +19,10 @@ function whereSaved(s) {
   return 'You’re signed in to a shared household. Members see saved changes when their devices are online.';
 }
 
-function compareEditions() {
-  return '<section class="guide-topic" data-topic="editions"><h3>Compare the two editions</h3>' +
-    '<div class="guide-editions"><div><strong>KinDay for Android · on-device calendar</strong><p>Event → encrypted calendar on this phone.</p>' +
-    '<p>Works in airplane mode, even on first launch. Transfer a backup file to give another phone its own copy.</p></div>' +
-    '<div><strong>KinDay on the web</strong><p>Event → browser calendar → optional encrypted sync → family phones.</p>' +
-    '<p>Keep the calendar in one browser or invite others to share updates. The owner can also connect a family Gmail inbox.</p></div></div></section>';
+function privacyGuide(s) {
+  const reader = s.deviceOnly && !s.personalAi ? 'The offline reader processes messages and screenshots on this phone.' :
+    'On-device rules read a notice here. Choosing Claude sends the selected notice and limited profile information to Anthropic. Your storage choice still determines where the saved event goes.';
+  return '<section class="guide-topic"><h3>Your calendar and your reader</h3><p>' + reader + '</p>' + privacyLink + '</section>';
 }
 
 function phoneSteps(s) {
@@ -100,5 +98,5 @@ export function helpGuide(s) {
       ['calendar', 'Review the calendar entries', 'Check the people, dates and times before saving.'],
     ], btn('Import an image', 'import')) : '') +
     topic('phones', 'Use a second phone', phoneSteps(s), access) +
-    topic('email', 'Bring in an email', mail.steps, mail.action) + compareEditions()];
+    topic('email', 'Bring in an email', mail.steps, mail.action) + privacyGuide(s)];
 }

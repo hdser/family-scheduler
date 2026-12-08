@@ -85,6 +85,37 @@ test('the Settings guide opens offline, shows the guide sections and returns to 
 });
 test.describe('Private device agenda', { tag: '@description' }, () => {
   test.use({ serviceWorkers: 'block' });
+  test('welcome choices and storage disclosures fit phone, large text and desktop layouts', async ({ page }) => {
+    test.skip(process.env.TS_DESCRIPTION_SOURCE !== '1', 'Uses the source Spark configuration.');
+    await page.route('**/firebase-config.js', route => route.fulfill({ contentType: 'text/javascript',
+      body: 'export const runtime = { spark: true, firebase: {projectId: "demo-device-only"} };' }));
+    await page.goto('/');
+    const create = page.getByRole('button', { name: 'Create a private household' });
+    await expect(create).toBeVisible();
+    for (const [width, height, size] of [[360, 740, 100], [1280, 800, 100], [320, 640, 200]]) {
+      await page.setViewportSize({ width, height });
+      await page.evaluate(size => { document.documentElement.style.fontSize = size + '%'; }, size);
+      const { overflow, targets, heading, primary } = await page.locator('.welcome').evaluate(el => ({
+        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+        targets: [...el.querySelectorAll('button, a')].map(b => b.getBoundingClientRect().height),
+        heading: el.querySelector('h1').getBoundingClientRect().top + scrollY,
+        primary: el.querySelector('[data-action="private-create"]').getBoundingClientRect().bottom + scrollY,
+      }));
+      expect(overflow).toBe(false);
+      expect(targets.length).toBe(6);
+      expect(Math.min(...targets)).toBeGreaterThanOrEqual(48);
+      if (size === 100) {
+        expect(heading).toBeLessThan(220);
+        expect(primary).toBeLessThan(height / 2);
+      }
+      await expect(page.getByRole('link', { name: 'Privacy notice' })).toHaveAttribute('href', '/privacy');
+    }
+    await create.click();
+    const sheet = page.getByRole('dialog');
+    await expect(sheet.getByRole('radio', { name: 'On this device' })).toHaveAccessibleDescription(/backup/);
+    await expect(sheet.getByRole('radio', { name: 'Sync privately across phones' })).toHaveAccessibleDescription(/family link/);
+    await expect(sheet.getByRole('link', { name: 'Privacy notice' })).toBeVisible();
+  });
   test('a family can create, reopen and delete a real local schedule without contacting a cloud service', async ({ page }) => {
     test.skip(process.env.TS_DESCRIPTION_SOURCE !== '1', 'Uses the source Spark configuration.');
     const external = [];

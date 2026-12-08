@@ -1,16 +1,13 @@
-import { btn, field, googleSignInButton, isOwner, rowButton, section, submit } from './ui.js';
+import { btn, field, googleSignInButton, isOwner, privacyLink, rowButton, section, submit } from './ui.js';
 
 export function privateWelcome(s) {
-  if (s.deviceOnly) return '<h1>Your family calendar.</h1><p>Your calendar is saved on this phone. You can import a schedule or create one here.</p>' +
-    '<div class="intro-buttons">' + (s.deviceFamilyAvailable ? btn('Open family on this device', 'private-device-open', { cls: 'button primary' }) :
-      btn('Create a private household', 'private-create', { cls: 'button primary' })) + '</div>';
-  return '<h1>Your family calendar.</h1><p>Keep a calendar on this device or share it privately with your family.</p>' +
-    '<div class="intro-buttons">' + (s.deviceFamilyAvailable ? btn('Open family on this device', 'private-device-open', { cls: 'button primary' }) : '') +
-    btn('Create a private household', 'private-create', { cls: s.deviceFamilyAvailable ? 'button' : 'button primary' }) +
-    btn('Open a private household', 'private-open') + '</div>' +
-    '<h2>Existing account</h2><p>Sign in to your original Firebase household to use it or copy its schedule.</p>' +
-    '<div class="intro-buttons">' + googleSignInButton + btn('Continue with email', 'auth') +
-    btn('Explore the demo', 'demo', { cls: 'text-button' }) + '</div>';
+  const openDevice = s.deviceFamilyAvailable ? btn('Open family on this device', 'private-device-open', { cls: 'button primary' }) : '';
+  const create = btn('Create a private household', 'private-create', { cls: openDevice ? 'button' : 'button primary' });
+  if (s.deviceOnly) return '<div class="welcome-actions">' + (openDevice || create) + '</div>';
+  return '<section class="welcome-group"><h2>Private household</h2><p>Create a calendar or open a family link.</p>' +
+    '<div class="welcome-actions">' + openDevice + create + btn('Open a private household', 'private-open') + '</div></section>' +
+    '<section class="welcome-group"><h2>Existing account</h2><p>Sign in to open or copy your original calendar.</p>' +
+    '<div class="welcome-actions">' + googleSignInButton + btn('Continue with email', 'auth') + '</div></section>';
 }
 
 export function privateAccess(s) {
@@ -49,9 +46,11 @@ export function privatePanel(s, m, copyBox) {
         field('Adults’ names', 'adults', { attrs: 'placeholder="Names, separated by commas"' }) +
         (s.deviceOnly ? '<p class="hint">Your household and calendar stay on this phone. Export a backup from Settings.</p>' :
         '<fieldset><legend>Where to keep your schedule</legend>' +
-        '<label class="check-row"><input type="radio" name="storage" value="local" checked>On this device</label>' +
-        '<label class="check-row"><input type="radio" name="storage" value="shared">Sync privately across phones</label></fieldset>' +
-        '<p class="hint">On this device keeps the schedule in this browser. Private sync encrypts the schedule before uploading it.</p>') +
+        '<label class="check-row storage-choice"><input type="radio" name="storage" value="local" checked aria-describedby="local-storage-note"><span>On this device</span></label>' +
+        '<p class="storage-note" id="local-storage-note">Only this browser keeps the calendar. Export a backup before clearing its data.</p>' +
+        '<label class="check-row storage-choice"><input type="radio" name="storage" value="shared" aria-describedby="sync-storage-note"><span>Sync privately across phones</span></label>' +
+        '<p class="storage-note" id="sync-storage-note">Your device encrypts the calendar. Anyone with a family link can open it with the access you grant.</p></fieldset>') +
+        '<div class="setup-privacy">' + privacyLink + '</div>' +
         submit('Create household') + '</form>'];
     case 'private-open':
       return ['Open a private household', '<form data-form="private-open"><label class="field">Private link or access code' +

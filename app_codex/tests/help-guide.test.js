@@ -20,13 +20,21 @@ test('Settings offers the same guide entry for every family setup, including vie
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } });
   t.after(() => descriptor ? Object.defineProperty(globalThis, 'localStorage', descriptor) : delete globalThis.localStorage);
 
-  for (const state of [android, local, shared, { ...shared, role: 'viewer' }, original, demo]) {
+  for (const [state, storage] of [
+    [android, 'Encrypted on this device'], [local, 'Encrypted on this device'], [shared, 'Encrypted sync across family devices'],
+    [{ ...shared, role: 'viewer' }, 'Encrypted sync across family devices'],
+    [original, 'Account-based shared calendar'], [demo, 'Fictional calendar on this device'],
+  ]) {
     const settings = modalContent(state, {}, { name: 'settings' })[1];
     assert.match(settings, /data-action="help-guide"/);
+    assert.ok(settings.includes(storage));
+    assert.match(settings, /Your privacy[\s\S]+On-device rules[\s\S]+href="\/privacy"/);
     const body = guide(state);
-    for (const label of [state.role === 'viewer' ? 'View an event' : 'Save an event', 'Use a second phone', 'Bring in an email', 'Compare the two editions'])
+    for (const label of [state.role === 'viewer' ? 'View an event' : 'Save an event', 'Use a second phone', 'Bring in an email', 'Your calendar and your reader'])
       assert.ok(body.includes(label), label);
   }
+  const hosted = { ...original, spark: false, settings: { aiProviders: ['anthropic'] } };
+  assert.match(modalContent(hosted, {}, { name: 'settings' })[1], /Photo reader[\s\S]+Claude · paid by KinDay/);
 });
 
 test('the offline Android guide teaches file transfers and manual email import', () => {

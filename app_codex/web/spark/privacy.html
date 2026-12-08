@@ -1,21 +1,43 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shared agenda privacy · KinDay</title><link rel="stylesheet" href="/style.css"></head>
-<body><main class="account-page"><h1>Shared agenda privacy</h1>
-      <h2>On this device</h2>
-      <p>A new private household starts on this device. Its people and schedule stay in this browser’s storage. Clearing that storage can remove your household. Export a copy if you need a backup.</p>
-      <h2>Sync privately across phones</h2>
-      <p>If you enable private sync, your device encrypts household names, profiles and schedule records before sending them to Cloud Firestore in Belgium. Family links carry the decryption key. Anyone who receives a link can read the schedule and has the access that link grants. Store the owner recovery link privately.</p>
-      <p>Project administrators can see pseudonymous device IDs, access roles, timestamps and encrypted record sizes. Firebase processes connection information such as IP addresses. The database holds encrypted family content. Protecting that content also depends on the software running on each family device and who can open its links. <a href="https://firebase.google.com/support/privacy/">Firebase privacy information</a></p>
-      <h2>Existing Google and email accounts</h2>
-      <p>For an original shared household, Firebase Authentication holds the sign-in email, and administrators can read its Firestore schedule and profiles. Creating a private copy leaves the original data and account in place until you delete them. Child profiles need no sign-in.</p>
-      <h2>Email and imports</h2>
-      <p>In a private family, the owner can save a forwarding email with a person’s encrypted profile. The on-device checker uses it to recognize incoming family notices. Clearing the field removes that address from the profile. Portable schedule exports exclude these addresses. In earlier account-based families, the checker uses existing owner and editor account emails.</p>
-      <p>On-device rules read text locally. If you choose a personal OpenAI or Anthropic API key, this device sends the selected text or images, any image description you provide, family first names, profile types, the date and time zone directly to that provider. Automatic Gmail checks use AI only with a separate opt-in. The provider processes this content under its API terms and bills the key owner. The key stays in memory for the open session. The app shares the calendar fields you save with your household.</p>
-      <p>With “Check Gmail while KinDay is open,” this browser reads approved forwards directly from Gmail. It saves the selected sync setting and a search checkpoint on this device. The access token stays in memory. An on-device household keeps the resulting calendar items on this device. A household that already shares its calendar saves new items using its existing sharing settings.</p>
-      <p>Optional checks while all devices are closed run under the receiving Google account using a KinDay-published Google Apps Script. Its Google permission covers the mailbox. The worker checks the exact family recipient and sender approval before opening a message. The Firebase project stores encrypted event fields. The family calendar key stays on family devices. During setup, a temporary encrypted record holds the tagged address, time zone, profile names and a limited write credential. Its random key travels to Google in the approval link fragment. The record expires for retrieval in ten minutes and successful setup consumes it. Google stores each enrolled family’s configuration and checkpoint in per-user script properties. Turning sync off in KinDay revokes its write access immediately. The next successful background check removes its configuration. You can also revoke Google authorization in your Google Account.</p>
-      <p>The household owner can connect a Gmail inbox for forwarded mail. Google grants read-only access to the messages and settings of the entire selected mailbox. KinDay searches for messages addressed to the family’s tagged address and opens the message you select on your device. Gmail keeps the originals. The access token stays in browser memory. A privately synced household shares its forwarding address inside its encrypted settings. Members can see the address and calendar items you choose to save. A trusted device can remember the selected address. Hiding a message lasts for the current session. You can disconnect in Email forwarding settings or revoke access in your <a href="https://myaccount.google.com/connections">Google Account</a>.</p>
-      <p>Android shares may temporarily save the original email on this device. After extraction, the saved review draft contains the proposed calendar fields. Saving or discarding it removes the draft. The app clears expired drafts when opened again.</p>
-      <p>Trust a phone in Settings to save its schedule and pending edits locally. Sign out to clear local household data. Calendar files that you export stay with the recipient.</p>
-      <p><a href="/delete-account">Delete your account</a></p>
-      <p><a href="/">Open KinDay</a></p></main></body></html>
+<html lang="en"><head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Your privacy · KinDay</title><link rel="stylesheet" href="/style.css">
+</head><body><main class="account-page privacy-page">
+  <a class="privacy-home" href="/">← KinDay</a>
+  <h1>Your family’s privacy</h1>
+  <p class="privacy-lead">Choose where your calendar lives and, separately, how KinDay reads a notice. A new private household starts on one device with the on-device reader.</p>
+  <nav aria-label="Privacy topics"><a href="#local">On this device</a><a href="#sync">Private sync</a><a href="#ai">Claude and other readers</a><a href="#gmail">Gmail</a><a href="#accounts">Existing accounts</a></nav>
+
+  <section id="local"><h2>On this device</h2>
+    <p>Your people, events and to-dos are encrypted in this browser. The key stays here too. Someone who can open your local household on this device can read it. KinDay’s administrator receives no copy of this calendar.</p>
+    <p>Closing the family lets you reopen it on the same device. Clearing browser data can erase it. Use <strong>Settings → Export schedule and logos</strong> for a backup. Anyone with the exported file can read it.</p>
+    <p>Loading the web app connects to Firebase Hosting, which processes connection information such as your IP address. <a href="https://firebase.google.com/support/privacy/">Firebase privacy information</a></p>
+  </section>
+  <section id="sync"><h2>Private sync across phones</h2>
+    <p>Your device encrypts names and calendar changes before uploading them to Firebase in Belgium. Family devices use the key in a private link to read the schedule. A viewer can read it. An editor can also change it. Anyone who receives the link gets that access.</p>
+    <p><strong>What the administrator sees.</strong> The database shows encrypted records, device identifiers, roles, sync activity and record sizes. Reading the family’s names or events requires its key. Private sync uses a device sign-in without asking for an email address. Firebase also processes connection information.</p>
+    <p>A family device opens the records in readable form, so this protection also depends on who can use that device and the app software it runs. The owner can revoke a shared link in <strong>Settings → Private household access</strong>. Keep the owner recovery link private. Revoking access cannot erase copies someone has already exported.</p>
+  </section>
+  <section id="ai"><h2>Claude and other import readers</h2>
+    <p><strong>On-device rules.</strong> KinDay reads English and Swedish text and scans text in a screenshot on your device. You can use this reader with either calendar storage choice.</p>
+    <p><strong>Claude with your own key.</strong> When you run an AI import, this device sends the selected text or image and your optional instructions directly to Anthropic. It includes each family profile’s first name and type (such as child or adult), the reference date and your household time zone. OpenAI receives the same information if you choose its reader.</p>
+    <p>A screenshot goes as an image. Names, faces, addresses and links visible in it are visible to the provider. For example, you can crop a team notice to the game details before selecting it. KinDay does not attach the rest of your calendar.</p>
+    <p>Your API key authorizes the request with the provider. KinDay holds it in memory for the open session. Reloading or leaving the family clears it. Your provider bills your API account and handles requests under its own retention terms. <a href="https://privacy.anthropic.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data">Anthropic API retention</a></p>
+    <p>Review suggestions before adding them manually. Saved events go into whichever calendar you chose. To stop sending imports, choose <strong>Settings → Import reader → On-device rules</strong>.</p>
+  </section>
+  <section id="gmail"><h2>Connecting Gmail is optional</h2>
+    <p>The owner can connect an existing Gmail inbox. Google’s read-only permission covers the whole mailbox. KinDay searches for mail sent to the family’s tagged address. It reads messages you select and approved forwards during automatic checks. The originals stay in Gmail.</p>
+    <p><strong>While KinDay is open.</strong> The device keeps the access token in memory and saves the check setting and search checkpoint locally. Checks use on-device rules unless you separately enable AI for approved forwards. With AI enabled, the chosen provider receives the notice and profile context described above. Clear approved notices can be added automatically.</p>
+    <p><strong>While every phone is closed, where available.</strong> If you enable this option, a Google Apps Script under the receiving account checks approved forwards using rules. Google stores the tagged address, profile names, time zone, a limited write credential and the checkpoint. The family calendar key stays on family devices. During setup, the encrypted configuration can be claimed once within ten minutes.</p>
+    <p>Members can see a shared forwarding address and saved events. In a private family, any forwarding email added to a person’s profile is encrypted and excluded from portable schedule exports. In an account-based family, the checker uses existing owner and editor account emails.</p>
+    <p>Use <strong>Settings → Email forwarding</strong> to disconnect. Turning off background sync revokes its write access. The next successful background check clears its configuration. You can also remove the mailbox permission in your <a href="https://myaccount.google.com/connections">Google Account connections</a>.</p>
+  </section>
+  <section id="accounts"><h2>Existing Google or email accounts</h2>
+    <p>If you sign in to an original account-based household, Firebase stores the sign-in email. Family members with access and the Firebase project administrator can read its profiles and schedule. Creating a private copy leaves the original account and data in place until you delete them.</p>
+    <p>A trusted device can cache that household and pending edits. Signing out clears its local household data. A child’s schedule profile needs no sign-in.</p>
+  </section>
+  <section><h2>Files, drafts and deletion</h2>
+    <p>Sharing an email from Android can temporarily keep the original on this device. After extraction, the review draft holds proposed calendar fields. Saving or discarding removes that draft. KinDay clears expired drafts when reopened.</p>
+    <p>To erase a private schedule, the owner can choose <strong>Delete from this device</strong> or <strong>Delete private household</strong> under Private household access. Remove exported files and any copies held by recipients separately. <a href="/delete-account">Deletion instructions for each household type</a></p>
+  </section>
+</main></body></html>

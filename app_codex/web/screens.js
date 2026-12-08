@@ -672,6 +672,7 @@ export function shell(s, u) {
 }
 export function onboarding(s, link) {
   let card = '';
+  let privateIntro = '';
   if (link?.switchingAccount) {
     card = link.invite ? '<h1>Join a household.</h1><p role="status">Switching accounts…</p>' :
       '<h1 role="status">Signing out…</h1>';
@@ -682,6 +683,9 @@ export function onboarding(s, link) {
       '<button class="button primary" type="submit">Connect Google</button>' +
       btn('Cancel', 'cancel-google-link', { cls: 'text-button' }) + '</form>';
   } else if (!s.user && (s.deviceOnly || (s.spark && !link?.invite))) {
+    privateIntro = '<div class="welcome-intro"><h1>Your family calendar.</h1><p>' + (s.deviceOnly
+      ? 'Create a schedule on this phone or import one from a file.'
+      : 'Keep your schedule on this device or share it privately across family phones.') + '</p></div>';
     card = privateWelcome(s);
   } else if (!s.user) {
     card =
@@ -712,13 +716,13 @@ export function onboarding(s, link) {
   return (
     '<main id="content" class="welcome"><div class="welcome-brand">' +
     mark() +
-    'KinDay</div><div class="welcome-card"><div class="welcome-art" aria-hidden="true">' +
-    calendarArt() +
-    '</div><div>' +
+    'KinDay</div><div class="welcome-card' + (privateIntro ? ' private-welcome' : '') + '"><div class="welcome-art">' +
+    privateIntro + calendarArt() +
+    '</div><div class="welcome-body">' +
     card +
-    '<p class="privacy-link">' +
-    privacyLink +
-    '</p></div></div></main>'
+    '</div></div><footer class="welcome-footer">' +
+    (privateIntro && !s.deviceOnly ? btn('Explore the demo', 'demo', { cls: 'text-button' }) : '') +
+    privacyLink + '</footer></main>'
   );
 }
 

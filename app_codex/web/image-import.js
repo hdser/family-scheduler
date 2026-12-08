@@ -82,7 +82,8 @@ export function imageImportView(s, u, m) {
           aiNames[reader.provider] + '. You choose what goes on the calendar.</p>' +
           btn('Photo reader · ' + aiNames[reader.provider], 'import-reader', { cls: 'text-button' })
         : readerButton(s) + '<p class="hint">' + (readerFor(s).mode === 'personal'
-          ? 'Your chosen provider reads the images and description when you tap Read and review.'
+          ? (reader.provider === 'anthropic' ? 'Anthropic (Claude)' : aiNames[reader.provider]) +
+            ' receives the selected content, your instructions, profile first names and types, date and time zone when you tap Read and review.'
           : 'Read the text in a screenshot or photo on this device and check the suggested calendar entries.') + '</p>') +
       '<p class="hint" role="status" data-scan-status></p>' +
       '<div class="form-footer">' + submit(importSubmitLabel(s, m, text.trim())) +
