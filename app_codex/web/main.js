@@ -42,16 +42,6 @@ let s = store.state,
   sheetVersion = '',
   pendingLink = false;
 const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion'];
-function theme(value) {
-  if (value === 'auto') delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = value;
-  const background = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-  for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = background;
-}
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => theme(document.documentElement.dataset.theme || 'auto'));
-try {
-  theme(localStorage.getItem('team-sheet-theme') || 'auto');
-} catch {}
 function notify(msg, undo = null) {
   undoAction = undo;
   notice.textContent = msg;
@@ -1385,10 +1375,6 @@ document.addEventListener('change', async (e) => {
     return;
   }
   if (el.name === 'symbolSport') currentSymbolSearch(el);
-  if (el.name === 'theme') {
-    theme(el.value);
-    localStorage.setItem('team-sheet-theme', el.value);
-  }
   if (el.name === 'frequency') {
     const f = el.form;
     f.querySelector('[data-week-field]').hidden = el.value !== 'weekly';

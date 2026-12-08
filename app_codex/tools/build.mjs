@@ -99,7 +99,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
       },
     ],
   });
-  for (const file of ['index.html', 'style.css', 'manifest.webmanifest', 'icons']) {
+  for (const file of ['index.html', 'style.css', 'appearance.js', 'manifest.webmanifest', 'icons']) {
     await cp(join(root, 'web', file), join(publicDir, file), { recursive: true });
   }
   const ocrDir = join(publicDir, 'ocr');
