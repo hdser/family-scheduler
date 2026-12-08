@@ -1,5 +1,6 @@
 import { addDays, agenda, calendarFeedRows, dayKey, instant } from '../shared/schedule.js';
 import { loadGmailConsent } from './gmail-session.js';
+import { boardPalette, familyCalendarStyle } from './google-calendar-style.js';
 
 const api = 'https://www.googleapis.com/calendar/v3/';
 const scopes = ['calendar.calendarlist.readonly', 'calendar.events'].map(name => 'https://www.googleapis.com/auth/' + name);
@@ -62,49 +63,67 @@ export async function writableCalendars(api) {
 function sameWhen(a, b) {
   return a.date ? a.date === b?.date : Date.parse(a.dateTime) === Date.parse(b?.dateTime);
 }
-function payload(row, people, zone, stream, item) {
-  const names = row.personIds.map(id => people.get(id)).filter(Boolean);
+function payload(row, style, zone, stream, item) {
   const when = value => row.allDay ? {date:value} : {dateTime:instant(value,zone).toISOString(), timeZone:zone};
   const description = !row.allDay && row.practical < row.start ? 'Meet ' + row.practical.slice(11,16) + ' · Starts ' + row.start.slice(11,16) : '';
-  return {summary:[names.join(' & '),row.title].filter(Boolean).join(' · '), location:row.place || '', description,
+  return {...style(row), location:row.place || '', description,
     start:when(row.practical), end:when(row.end), extendedProperties:{private:{kindayStream:stream,kindayItem:item}}};
 }
-function matches(remote, body) {
-  return remote.summary === body.summary && (remote.location || '') === body.location &&
-    (remote.description || '') === body.description && sameWhen(body.start,remote.start) && sameWhen(body.end,remote.end);
-}
-
-export async function syncCalendar(api, data, {calendarId, type, personId = ''}, now = new Date()) {
+export async function syncCalendar(api, data, {calendarId, type, personId = '', styleCache = {}}, now = new Date()) {
   const zone = data.household.timezone;
   const from = dayKey(now,zone), to = addDays(from,29);
   const stream = await opaqueCalendarId(JSON.stringify(['KinDay calendar v1',data.household.id,type,personId]));
   const path = 'calendars/' + encodeURIComponent(calendarId) + '/events';
   const window = {timeMin:now.toISOString(),timeMax:instant(addDays(to,1),zone).toISOString()};
-  const fields = 'id,etag,status,summary,location,description,start,end,extendedProperties/private';
+  const fields = 'id,etag,status,summary,colorId,location,description,start,end,extendedProperties/private';
+  const boardFields = 'nextPageToken,items(description,colorId)';
   const [ours, board] = await Promise.all([
     api.list(path,{...window, privateExtendedProperty:'kindayStream=' + stream, fields:'nextPageToken,items(' + fields + ')'}),
-    api.list(path,{...window, q:'team-sheet', fields:'nextPageToken,items(description)'}),
+    api.list(path,{...window, q:'team-sheet', fields:boardFields}),
   ]);
   const legacyKeys = new Set(board.flatMap(row => Array.from((row.description || '').matchAll(/\[team-sheet:([^\]\r\n]+)\]/g), m => m[1])));
   const own = (row, key) => /^[0-9a-f]{64}$/.test(key) && row.extendedProperties?.private?.kindayStream === stream &&
     row.extendedProperties.private.kindayItem === key && new RegExp('^kd' + key + '(?:g[0-9]+)?$').test(row.id) && Boolean(row.etag);
   const existing = new Map(ours.filter(row => own(row,row.extendedProperties?.private?.kindayItem)).map(row => [row.extendedProperties.private.kindayItem,row]));
-  const people = new Map(data.people.map(p => [p.id,p.name]));
+  const rows = calendarFeedRows(agenda(data,addDays(from,-1),to),{type,personId})
+    .filter(row => instant(row.end,zone) > now);
+  let style = row => ({summary:row.place ? 'Work · ' + row.place : 'Work'});
+  if (type === 'family') {
+    const upcoming = boardPalette(board,data);
+    const colors = styleCache.colors ||= new Map();
+    const missingColor = rows.some(row => {
+      const id = row.personIds.length === 1 ? row.personIds[0] : null;
+      return !upcoming.has(id) && !colors.has(id);
+    });
+    if (missingColor && !styleCache.checkedHistory) {
+      // Older installations did not save the board's colors. Recover them from the
+      // selected calendar once per connection, including last season's practices.
+      const recent = await api.list(path,{q:'team-sheet',timeMin:instant(addDays(from,-365),zone).toISOString(),
+        timeMax:now.toISOString(),fields:boardFields,maxResults:'2500'});
+      for (const [id,color] of boardPalette(recent,data)) if (!colors.has(id)) colors.set(id,color);
+      styleCache.checkedHistory = true;
+    }
+    for (const [id,color] of upcoming) colors.set(id,color);
+    style = familyCalendarStyle(data.people,colors);
+  }
   const stats = {added:0,updated:0,removed:0,board:0};
   async function update(row, body) {
-    if (matches(row,body)) return;
-    // Leave guests, colors and the Google calendar's own notification settings alone.
+    // Send only changed fields. A color repair should be a color-only patch.
     const {extendedProperties, ...changes} = body;
+    for (const key of Object.keys(changes)) {
+      const equal = key === 'start' || key === 'end' ? sameWhen(changes[key],row[key]) : changes[key] === (row[key] ?? '');
+      if (equal) delete changes[key];
+    }
+    if (!Object.keys(changes).length) return;
     await api.send(path + '/' + row.id, {method:'PATCH',query:{sendUpdates:'none'},body:changes,etag:row.etag});
     stats.updated++;
   }
   // Yesterday's overnight shift can still be in progress when today's sync runs.
-  for (const row of calendarFeedRows(agenda(data,addDays(from,-1),to),{type,personId})) {
-    if (instant(row.end,zone) <= now) continue;
+  for (const row of rows) {
     const key = row.collection === 'events' ? 'ev:' + row.id : row.occurrenceId;
     if (legacyKeys.has(key)) { stats.board++; continue; }
     const item = await opaqueCalendarId(JSON.stringify([stream,key]));
-    const body = payload(row,people,zone,stream,item);
+    const body = payload(row,style,zone,stream,item);
     const prior = existing.get(item);
     if (prior) {
       await update(prior,body);

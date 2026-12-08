@@ -1809,7 +1809,9 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
   if (type === 'google-calendar') {
-    await store.startGoogleCalendar({family:v('family'),work:v('work'),person:v('work') ? v('person') : ''});
+    const includeWork = f.has('includeWork');
+    if (includeWork && !v('work')) throw Error('Choose a Google calendar for the work shifts.');
+    await store.startGoogleCalendar({family:v('family'),work:includeWork ? v('work') : '',person:includeWork ? v('person') : ''});
     return;
   }
   if (type === 'gmail-filter') {

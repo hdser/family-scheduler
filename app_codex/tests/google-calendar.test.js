@@ -3,6 +3,7 @@ import test from 'node:test';
 import { googleCalendarApi, syncCalendar, writableCalendars } from '../web/google-calendar.js';
 import { changeLines, updateTracker } from '../web/schedule-updates.js';
 import { planForward } from '../web/forwarded-updates.js';
+import { calendarConnectionView } from '../web/calendar-connections-ui.js';
 
 const now = new Date('2026-12-08T07:00:00Z'), zone = 'Europe/Stockholm';
 const calendar = {calendarId:'fictional-family',type:'family'};
@@ -13,8 +14,8 @@ function household() {
     events:[{...event}],routine:[],timetable:[],todos:[]};
 }
 function fixtureApi() {
-  const rows = new Map(), writes = [];
-  return {rows,writes,
+  const rows = new Map(), writes = [], patches = [];
+  return {rows,writes,patches,
     async list(path,query) {
       if (query.q) return [...rows.values()].filter(r=>r.description?.includes('[team-sheet:'));
       return [...rows.values()].filter(r=>r.extendedProperties?.private.kindayStream === query.privateExtendedProperty.split('=')[1] && r.status !== 'cancelled');
@@ -25,6 +26,7 @@ function fixtureApi() {
       if (method === 'POST' && old) throw Object.assign(Error(),{status:409});
       if (method !== 'POST') assert.equal(etag, old.etag);
       writes.push(method);
+      if (method === 'PATCH') patches.push(body);
       rows.set(id,method === 'DELETE' ? {id,status:'cancelled'} : {...old,...structuredClone(body),etag:'v'+writes.length});
     }};
 }
@@ -52,7 +54,7 @@ test('the existing board, attendance, all-day dates, and separate work destinati
   api.rows.set('board',{id:'board',description:'Original board <small>[team-sheet:ev:cup]</small>'});
   data.events.push({id:'opt',title:'Extra practice',optional:true,start:'2026-12-14',personIds:['kid']});
   data.timetable = [{id:'shift',kind:'work',person:'parent',date:'2026-12-15',start:'08:00',end:'13:00',label:'Shift'},
-    {id:'mtg',kind:'work',person:'parent',date:'2026-12-15',start:'13:00',end:'14:30',label:'Meeting'},
+    {id:'mtg',kind:'work',person:'parent',date:'2026-12-15',start:'13:00',end:'14:30',label:'Meeting',place:'Central Library'},
     {id:'other',kind:'work',person:'other',date:'2026-12-15',start:'07:00',end:'15:00',label:'Other shift'}];
   assert.deepEqual(await syncCalendar(api,data,calendar,now),{added:0,updated:0,removed:0,board:1});
   data.events[1].attendBy = {kid:'going'};
@@ -62,7 +64,64 @@ test('the existing board, attendance, all-day dates, and separate work destinati
   const work = fixtureApi();
   assert.equal((await syncCalendar(work,data,{type:'work',calendarId:'shifts',personId:'parent'},now)).added,1);
   const [shift] = work.rows.values();
-  assert.match(shift.summary,/Sam/); assert.equal(shift.end.dateTime,'2026-12-15T13:30:00.000Z');
+  assert.equal(shift.summary,'Work · Central Library'); assert.equal(shift.colorId,undefined);
+  assert.equal(shift.end.dateTime,'2026-12-15T13:30:00.000Z');
+});
+test('repair existing KinDay colors in place from tagged board sessions and distinguish family-wide activities',async () => {
+  const data = household(), api = fixtureApi(), styleCache = {};
+  data.people.push({id:'sibling',name:'Charlie',color:'#d50000'});
+  data.events.push({...event,id:'practice',title:'Swim lesson',personIds:['sibling']},
+    {...event,id:'together',title:'Family walk',personIds:['kid','sibling']},
+    {...event,id:'house',title:'Dinner',personIds:[]});
+  data.routine = ['kid','sibling'].map(kid=>({id:'weekly-'+kid,kid,label:'Weekly practice',day:2,
+    start:'13:00',end:'14:00',to:'2026-12-01'}));
+  const sync = () => syncCalendar(api,data,{...calendar,styleCache},now);
+  await sync();
+  for (const [id,row] of api.rows) {
+    delete row.colorId;
+    if (row.summary.endsWith('Dinner')) row.summary = 'Dinner';
+    row.reminders = {useDefault:true}; row.etag = 'old-'+id;
+  }
+  const ids = [...api.rows.keys()];
+  const past = ['kid','sibling'].map((kid,i)=>({description:'[team-sheet:r:weekly-'+kid+':2026-12-01]',colorId:['11','10'][i]}));
+  const originalList = api.list; let historicalReads = 0;
+  api.list = async (path,q) => {
+    if (q.q && q.timeMax === now.toISOString()) { historicalReads++; return past; }
+    if (q.q) return [{description:'[team-sheet:ev:foreign]',colorId:'5'}];
+    assert.match(q.fields,/colorId/);
+    return originalList(path,q);
+  };
+  const newSession = {...calendar,styleCache:{}};
+  assert.equal((await syncCalendar(api,data,newSession,now)).updated,4);
+  assert.deepEqual([...api.rows.keys()],ids);
+  const colors = Object.fromEntries([...api.rows.values()].map(row=>[row.summary,row.colorId]));
+  assert.deepEqual(colors,{'Alex · Winter Cup':'11','Charlie · Swim lesson':'10','Family · Family walk':'8','Family · Dinner':'8'});
+  assert.ok(api.patches.every(fields => Object.keys(fields).every(k=>['colorId','summary'].includes(k))));
+  assert.deepEqual(await syncCalendar(api,data,newSession,now),{added:0,updated:0,removed:0,board:0});
+  assert.equal(historicalReads,1);
+});
+test('first-time family calendars map a custom profile color and honor the artifact household color',async () => {
+  const data = household(), api = fixtureApi();
+  data.people[0].colour = '#0b8043';
+  data.events.push({...event,id:'joint',personIds:[]},{...event,id:'other',title:'Club picnic',personIds:[]});
+  api.rows.set('board',{id:'board',description:'[team-sheet:ev:joint]',colorId:'3'});
+  await syncCalendar(api,data,calendar,now);
+  assert.equal([...api.rows.values()].find(r=>r.summary==='Alex · Winter Cup').colorId,'10');
+  assert.equal([...api.rows.values()].find(r=>r.summary==='Family · Club picnic').colorId,'3');
+  assert.deepEqual(api.rows.get('board'),{id:'board',description:'[team-sheet:ev:joint]',colorId:'3'});
+});
+test('work sync lists only people with shifts and restores the chosen worker without silently reassigning a removed profile',() => {
+  const s = {...household(), mode:'firebase',role:'owner',googleCalendarAvailable:true,
+    googleCalendar:{connected:true,calendars:[{value:'dest',name:'Staff calendar'}],saved:{work:'dest',person:'second'}}};
+  s.people.push({id:'second',name:'Robin'});
+  s.timetable = [{kind:'work',person:'second'},{kind:'work',person:'parent'},{kind:'school',person:'kid'}];
+  const form = () => calendarConnectionView(s)[1].split('id="work-destination"')[1].split('</fieldset>')[0];
+  assert.match(form(),/value="second" selected>Robin/);
+  assert.match(form(),/value="parent">Sam/);
+  assert.doesNotMatch(form(),/Alex/);
+  s.people = s.people.filter(p => p.id !== 'second');
+  assert.match(form(),/Choose a person/);
+  assert.doesNotMatch(form(),/value="parent" selected/);
 });
 test('chooser paginates writable calendars and never stores a raw ID in a choice value',async () => {
   const queries = [];

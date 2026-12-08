@@ -318,6 +318,7 @@ export function calendarFeedRows(items, { type = 'family', personId }) {
       const previous = blocks.at(-1);
       if (previous && previous.date === row.date && row.start <= previous.end) {
         if (row.end > previous.end) previous.end = row.end;
+        if (!previous.place && row.place) previous.place = row.place;
         previous.notes = [previous.notes, row.title].filter(Boolean).join('\n');
       } else
         blocks.push({

@@ -1876,6 +1876,19 @@ form[data-form="import"] [hidden] {
   flex: none;
   accent-color: var(--accent);
 }
+.work-destination {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.work-destination legend {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
 .calendar-scopes {
   display: flex;
   flex-wrap: wrap;

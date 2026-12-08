@@ -1314,6 +1314,11 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-calendar-jump]') && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) { ui.date = e.target.value; draw(); return; }
   const el = e.target;
+  if (el.name === 'includeWork' && el.form?.dataset.form === 'google-calendar') {
+    const fields = el.form.querySelector('#work-destination');
+    fields.hidden = fields.disabled = !el.checked;
+    return;
+  }
   if (el.name === 'modelChoice' && el.form?.dataset.form === 'reader-settings') {
     const custom = el.value === 'custom';
     el.form.querySelector('[data-custom-model]').hidden = !custom;

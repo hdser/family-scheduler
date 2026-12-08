@@ -1,4 +1,5 @@
 import { H, btn, options, rowButton, section, selectField, submit } from './ui.js';
+import { persons } from '../shared/schedule.js';
 
 export function googleCalendarLink(s) {
   if (!s.googleCalendarAvailable || s.mode !== 'firebase' || s.role !== 'owner') return '';
@@ -15,21 +16,35 @@ export function calendarSyncStatus(status = {}) {
     ' updated, ' + H(r.removed) + ' removed' + (r.board ? ', ' + H(r.board) + ' already on the board' : '')).join('');
 }
 
+function workChoices(s, calendars, saved) {
+  const workers = new Set((s.timetable || []).filter(r => r.kind === 'work').flatMap(persons));
+  if (saved.work) workers.add(saved.person);
+  const people = s.people.filter(p => workers.has(p.id));
+  if (!people.length && !saved.work) return '';
+  const only = people.length === 1 && (!saved.work || people[0].id === saved.person) ? people[0] : null;
+  const label = only ? 'Include work shifts for ' + only.name : 'Include work shifts';
+  return '<label class="calendar-check">' + H(label) +
+    '<input type="checkbox" name="includeWork" aria-controls="work-destination"' + (saved.work ? ' checked' : '') + '></label>' +
+    '<fieldset class="work-destination" id="work-destination"' + (saved.work ? '' : ' hidden disabled') + '><legend>Work shifts</legend>' +
+    (only ? '<input type="hidden" name="person" value="' + H(only.id) + '">' :
+      selectField('Person with booked shifts','person',options([['','Choose a person'], ...people.map(p=>[p.id,p.name])],saved.person || ''))) +
+    selectField('Send work shifts to','work',options([['','Choose a calendar'], ...calendars],saved.work || '')) + '</fieldset>';
+}
+
 export function calendarConnectionView(s) {
   const title = 'Google Calendar sync';
   if (!googleCalendarLink(s)) return [title, '<p>Open the connected edition as the household owner to set up Google Calendar.</p>'];
   const status = s.googleCalendar || {}, saved = status.saved || {};
-  const calendars = [['','Off'], ...(status.calendars || []).map(c => [c.value,c.name])];
+  const calendars = (status.calendars || []).map(c => [c.value,c.name]);
   const reconnect = Boolean(status.saved && !status.connected);
-  let body = '<p>Send the next 30 days of confirmed family activities, weekly practices or one person’s booked shifts to Google. KinDay checks every five minutes while it is open, online and connected. Edit the schedule in KinDay.</p>';
+  let body = '<p>Choose where your schedule appears in Google Calendar. KinDay syncs the next 30 days every five minutes while it is open, online and connected.</p>';
   if (!status.connected) {
     body += '<p>Google asks to list your calendars and edit events. Choose an account with editing access. You will pick the destinations before KinDay writes anything.</p>' +
       btn(reconnect ? 'Reconnect Google Calendar' : 'Connect Google Calendar','google-calendar-connect',{cls:'button primary',disabled:!s.online});
   } else {
     body += (status.calendars.length ? '' : '<p>This Google account has no writable calendars. Open Google Calendar and check which account can edit the family calendar.</p>') + '<form data-form="google-calendar">' +
-      selectField('Family activities calendar','family',options(calendars,saved.family || '')) +
-      selectField('Work calendar','work',options(calendars,saved.work || '')) +
-      selectField('Whose work shifts?','person',options([['','Choose a person'], ...s.people.map(p=>[p.id,p.name])],saved.person || '')) +
+      selectField('Family activities calendar','family',options([['','Off'],...calendars],saved.family || '')) +
+      workChoices(s,calendars,saved) +
       submit(status.enabled ? 'Save and sync now' : 'Start sync') + '</form>';
   }
   body += '<p role="status" data-calendar-sync-status>' + calendarSyncStatus(status) + '</p>' +

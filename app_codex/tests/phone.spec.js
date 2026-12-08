@@ -168,8 +168,10 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
       const request = route.request(), url = new URL(request.url());
       if (request.headers().authorization !== 'Bearer fictional-test-token') throw Error('Expected the fictional Google session.');
       if (url.pathname.endsWith('/calendarList')) return route.fulfill({json:{items:[
-        {id:'test-family@example.invalid',summary:'Test Family',accessRole:'writer'}]}});
-      if (request.method() === 'GET') return route.fulfill({json:{items:url.searchParams.has('q') ? [] : rows}});
+        {id:'test-family@example.invalid',summary:'Test Family',accessRole:'writer'},
+        {id:'test-work@example.invalid',summary:'Test Work',accessRole:'writer'}]}});
+      if (request.method() === 'GET') return route.fulfill({json:{items:url.searchParams.has('q') ? [] :
+        rows.filter(row=>row.extendedProperties.private.kindayStream === url.searchParams.get('privateExtendedProperty').split('=')[1])}});
       const body = request.postDataJSON(); writes.push(body); rows.push({...body,etag:'v1'});
       return route.fulfill({json:rows.at(-1)});
     });
@@ -178,6 +180,7 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
     const sheet = page.getByRole('dialog');
     await sheet.getByLabel('Household name').fill('Calendar test family');
     await sheet.getByLabel('Children’s names').fill('Alex');
+    await sheet.getByLabel('Adults’ names').fill('Sam');
     await sheet.getByRole('button',{name:'Create household'}).click();
     await expect(sheet).toBeHidden();
     await openAdd(page);
@@ -193,15 +196,49 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
     await sheet.getByRole('button',{name:/^Google Calendar sync/}).click();
     await sheet.getByRole('button',{name:'Connect Google Calendar',exact:true}).click();
     await sheet.getByLabel('Family activities calendar').selectOption({label:'Test Family'});
+    await expect(sheet.getByRole('checkbox',{name:/work shifts/})).toHaveCount(0);
     expect(writes).toHaveLength(0);
     await sheet.getByRole('button',{name:'Start sync',exact:true}).click();
     await expect(sheet.getByRole('status')).toContainText('1 added');
-    expect(writes[0].summary).toContain('Library meetup');
+    expect(writes[0]).toMatchObject({summary:'Family · Library meetup',colorId:'8'});
     await sheet.getByRole('button',{name:'Save and sync now',exact:true}).click();
     await expect(sheet.getByRole('status')).toContainText('0 added');
     await sheet.getByRole('button',{name:'Stop Google Calendar sync',exact:true}).click();
     await expect(sheet.getByRole('button',{name:'Connect Google Calendar',exact:true})).toBeVisible();
     expect(writes).toHaveLength(1);
+    await closeSheet(page);
+    await openAdd(page);
+    await sheet.getByRole('button',{name:'Enter details'}).click();
+    await sheet.getByLabel('Entry type').selectOption('timetable');
+    await sheet.getByLabel('Type',{exact:true}).selectOption('work');
+    await sheet.getByLabel('Person',{exact:true}).selectOption({label:'Sam'});
+    await sheet.getByLabel('Slot name').fill('Library shift');
+    await sheet.locator('[name=date]').fill(new Date(Date.now()+86400000).toISOString().slice(0,10));
+    await sheet.getByLabel('Start',{exact:true}).fill('09:00');
+    await sheet.getByLabel('End',{exact:true}).fill('15:00');
+    await sheet.getByLabel('Place',{exact:true}).fill('Central Library');
+    await sheet.locator('button[type=submit]').click();
+    await expect(sheet).toBeHidden();
+    await page.getByRole('button',{name:'Household settings',exact:true}).click();
+    await sheet.getByRole('button',{name:/^Google Calendar sync/}).click();
+    await sheet.getByRole('button',{name:'Connect Google Calendar',exact:true}).click();
+    const shifts = sheet.getByRole('checkbox',{name:'Include work shifts for Sam'});
+    await expect(shifts).not.toBeChecked();
+    await expect(sheet.getByLabel('Send work shifts to')).toBeHidden();
+    await shifts.check();
+    await expect(sheet.getByLabel('Person with booked shifts')).toHaveCount(0);
+    await sheet.getByLabel('Send work shifts to').selectOption({label:'Test Work'});
+    await sheet.getByRole('button',{name:'Start sync',exact:true}).click();
+    await expect(sheet.getByRole('status')).toContainText('Work · 1 added');
+    expect(writes.at(-1)).toMatchObject({summary:'Work · Central Library'});
+    expect(writes.at(-1)).not.toHaveProperty('colorId');
+    await expect(shifts).toBeChecked();
+    await shifts.uncheck();
+    await sheet.getByLabel('Family activities calendar').selectOption({label:'Test Family'});
+    await sheet.getByRole('button',{name:'Save and sync now',exact:true}).click();
+    await expect(sheet.getByRole('status')).toContainText('Family · 0 added');
+    await expect(sheet.getByRole('status')).not.toContainText('Work ·');
+    expect(writes).toHaveLength(2);
   });
   test('welcome choices and storage disclosures fit phone, large text and desktop layouts', async ({ page }) => {
     test.skip(process.env.TS_DESCRIPTION_SOURCE !== '1', 'Uses the source Spark configuration.');
