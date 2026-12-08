@@ -1067,8 +1067,11 @@ test('a parent can add and edit child and adult profiles and their colors @descr
   await page.goto('/');
   const demo = page.getByRole('button', {name:'Explore the demo'});
   const settings = page.getByRole('button', {name:'Household settings'});
-  await expect(demo.or(settings)).toBeVisible();
-  if (await demo.isVisible()) await demo.click();
+  async function enterDemo() {
+    await expect(demo.or(settings)).toBeVisible();
+    if (await demo.isVisible()) await demo.click();
+  }
+  await enterDemo();
   await page.getByRole('button', { name: 'Household settings' }).click();
   const sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: /Family members/ }).click();
@@ -1100,6 +1103,7 @@ test('a parent can add and edit child and adult profiles and their colors @descr
   await expect(sheet.getByRole('button', { name: 'Kit Rowan Child' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await page.reload();
+  await enterDemo();
   await expect(page.locator('.filter').filter({ hasText: 'Kit Rowan' })).toBeVisible();
   await expect(page.locator('.filter').filter({ hasText: 'Lee' })).toBeVisible();
   await expect(page.getByRole('button',{name:'Kit Rowan',exact:true}).locator('.filter-dot')).toHaveCSS('background-color','rgb(8, 127, 130)');
