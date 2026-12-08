@@ -102,9 +102,11 @@ export async function buildApp({ server = true, output, preview = false, emulato
   for (const file of ['index.html', 'style.css', 'manifest.webmanifest', 'icons']) {
     await cp(join(root, 'web', file), join(publicDir, file), { recursive: true });
   }
-  await mkdir(join(publicDir, 'ocr'), { recursive: true });
+  const ocrDir = join(publicDir, 'ocr');
+  await rm(ocrDir, { recursive: true, force: true });
+  await mkdir(ocrDir, { recursive: true });
   await Promise.all(Object.entries(ocrAssets).map(([name, path]) =>
-    cp(join(root, 'node_modules', path), join(publicDir, 'ocr', name))));
+    cp(join(root, 'node_modules', path), join(ocrDir, name))));
   if (config.spark) {
     await cp(join(root, 'web/spark/test-email.html'), join(publicDir, 'test-email.html'));
     const dir = join(buildRoot, 'google-sync');

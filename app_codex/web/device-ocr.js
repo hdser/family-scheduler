@@ -16,7 +16,7 @@ export async function readImageText(files, progress) {
       workerPath: folder + 'worker.min.js',
       corePath: folder + 'tesseract-core-lstm.wasm.js',
       langPath: location.origin + folder.slice(0, -1),
-      workerBlobURL: false, cacheMethod: 'none',
+      workerBlobURL: false, cacheMethod: 'none', gzip: false,
       errorHandler: rejectJob,
     }).then(started => {
       if (finished) return started.terminate();
