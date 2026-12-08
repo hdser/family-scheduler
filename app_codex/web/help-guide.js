@@ -98,8 +98,8 @@ export function helpGuide(s, modal) {
       editable ? btn('Add to calendar', 'add') : '', openTopic) +
     (editable ? topic('images', 'Add from a photo or chat screenshot', [
       ['upload', 'Choose the image', 'Tap +, then “Import an image.” Choose a chat, invitation, school notice or timetable.'],
-      ['note', 'Pick out what matters', s.deviceOnly && !s.personalAi ? 'Read the image alongside the form and enter the details.' :
-        'You can leave the description empty, or say something like “Only add the Friday practice for Alva.” Choose a reader to send the image for review, or enter details yourself.'],
+      ['note', 'Pick out what matters', s.deviceOnly && !s.personalAi ? 'Tap “Read on this device” to extract the text without sending the photo anywhere.' :
+        'With on-device rules, tap “Read on this device.” If you choose an AI reader, you can add guidance such as “Only add the Friday practice for Alva.”'],
       ['calendar', 'Review the calendar entries', 'Check the people, dates and times before saving.'],
     ], btn('Import an image', 'import'), openTopic) : '') +
     topic('phones', 'Use a second phone', phoneSteps(s), access, openTopic) +

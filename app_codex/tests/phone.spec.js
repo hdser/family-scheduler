@@ -1348,7 +1348,7 @@ test('a calendar screenshot saves without typing and the original photo reopens 
     { name: 'Monday-agenda.png', mimeType: 'image/png', buffer: screenshot },
     { name: 'IMG_1234.png', mimeType: 'image/png', buffer: secondImage },
   ]);
-  await sheet.getByRole('button', { name: 'Enter details', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Enter details myself', exact: true }).click();
   await expect(sheet.getByLabel('Event name')).toHaveValue('Monday agenda');
   const preview = sheet.getByRole('img', { name: 'Monday-agenda.png', exact: true });
   await expect(preview).toBeVisible();
@@ -2019,7 +2019,7 @@ test('a chat screenshot carries optional guidance into AI review and a conflicti
   const description = 'Only Alva’s Friday practice. I thought it started at 17:00.';
   const hint = sheet.getByLabel('Description for the AI (optional)');
   await hint.fill(description);
-  await sheet.getByRole('button',{name:'Choose an AI reader'}).click();
+  await sheet.getByRole('button',{name:'Reader · On-device rules'}).click();
   await sheet.getByLabel('Read emails, descriptions and images with').selectOption('personal-openai');
   await sheet.getByLabel('OpenAI API key').fill('fixture-key');
   await sheet.getByRole('button',{name:'Use this reader'}).click();
@@ -2036,4 +2036,51 @@ test('a chat screenshot carries optional guidance into AI review and a conflicti
   await sheet.getByText('Edit details',{exact:true}).click();
   await expect(sheet.getByLabel('Notes',{exact:true})).toHaveValue('');
   await expect(sheet.getByLabel('Start time',{exact:true})).toHaveValue('16:30');
+});
+
+test('on-device OCR reads a dark Swedish invitation offline, saves its real slot and keeps the club reply separate', { tag:'@description' }, async ({page,context}) => {
+  test.setTimeout(60000);
+  const fixture = await context.newPage();
+  await fixture.setViewportSize({width:540,height:420});
+  await fixture.setContent('<meta name="viewport" content="width=device-width, initial-scale=1"><article style="box-sizing:border-box;width:510px;padding:22px;background:#191720;color:#fff;font:20px Arial">' +
+    '<p>Team mail · 5:08 PM</p><p>Alva Lind är kallad till:</p><b>Träning, tis 15 dec kl. 17:00</b> (Samling: 16:45)<br>Plats: Norra Hallen C' +
+    '<p>Kan du närvara? Svara på:<br>www.example.org/reply/team</p></article>');
+  const photo = await fixture.locator('article').screenshot({scale:'css'});
+  await fixture.close();
+  await page.goto('/');
+  await waitForOfflineShell(page);
+  await context.setOffline(true);
+  const sheet = await openAdd(page);
+  await sheet.getByRole('button',{name:'Import an image',exact:true}).click();
+  await sheet.getByLabel('Photos or screenshots').setInputFiles({name:'Screenshot.png',mimeType:'image/png',buffer:photo});
+  await sheet.getByRole('button',{name:'Read on this device',exact:true}).click();
+  await expect(sheet.getByRole('heading',{name:'Review image'})).toBeVisible({timeout:30000});
+  await sheet.getByText('Edit details',{exact:true}).click();
+  await expect(sheet.getByLabel('Title',{exact:true})).toHaveValue('Träning');
+  await expect(sheet.getByLabel('Date',{exact:true})).toHaveValue('2026-12-15');
+  await expect(sheet.getByLabel('Start time',{exact:true})).toHaveValue('17:00');
+  await expect(sheet.getByLabel('Meeting time')).toHaveValue('16:45');
+  await expect(sheet.getByLabel('Place',{exact:true})).toHaveValue('Norra Hallen C');
+  await expect(sheet.getByLabel('Alva',{exact:true})).toBeChecked();
+  await expect(sheet.getByLabel('Club reply link')).toHaveValue('https://www.example.org/reply/team');
+  await sheet.getByRole('button',{name:'Add selected'}).click();
+  await expect(sheet.getByRole('heading',{name:'Träning',exact:true})).toBeVisible();
+  await expect(sheet.getByRole('link',{name:'Answer the club'})).toHaveAttribute('href','https://www.example.org/reply/team');
+});
+
+test('a blank image keeps the parent in the picker with an explicit manual route', {tag:'@description'}, async ({page}) => {
+  await page.goto('/');
+  const blank = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 200;
+    const ctx = canvas.getContext('2d'); ctx.fillStyle = 'white'; ctx.fillRect(0,0,200,200);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  const sheet = await openAdd(page);
+  await sheet.getByRole('button',{name:'Import an image',exact:true}).click();
+  await sheet.getByLabel('Photos or screenshots').setInputFiles({name:'Screenshot.png',mimeType:'image/png',buffer:Buffer.from(blank,'base64')});
+  await sheet.getByRole('button',{name:'Read on this device',exact:true}).click();
+  await expect(sheet.getByRole('alert')).toContainText('No calendar item found',{timeout:20000});
+  await sheet.getByRole('button',{name:'Enter details myself',exact:true}).click();
+  await expect(sheet.getByLabel('Event name')).toHaveValue('');
 });

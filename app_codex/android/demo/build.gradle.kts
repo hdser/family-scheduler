@@ -7,6 +7,7 @@ val bundleDemoSite by tasks.registering(Exec::class) {
     inputs.dir(appRoot.dir("shared"))
     inputs.file(appRoot.file("tests/fixtures/autumn-cup.json"))
     inputs.file(appRoot.file("tools/build.mjs"))
+    inputs.file(appRoot.file("tools/ocr-assets.mjs"))
     inputs.file(appRoot.file("package-lock.json"))
     inputs.file(project.file("bundle.mjs"))
     inputs.file(project.file("packaged-sw.js"))

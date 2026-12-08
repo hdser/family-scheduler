@@ -1,3 +1,4 @@
+import { openImageReview } from './email-review.js';
 import { aiNames, imageDescriptionFor, imageDescriptionLimit } from '../shared/ai-extract.js';
 import { imageReaderFor, readWithAi, readerButton, readerFor } from './import-reader.js';
 import { btn, field, submit, textarea } from './ui.js';
@@ -33,16 +34,12 @@ export function canFillImport(state, modal, text) {
   return dates.length <= 1 && timed.length <= 1;
 }
 
-function needsPhotoReader(state, reader) {
-  return reader.mode === 'rules' && !reader.household && (!state.deviceOnly || state.personalAi) && state.online !== false;
-}
-
 function importSubmitLabel(state, modal, text) {
   const files = importImages(modal);
   const reader = files.length ? imageReaderFor(state) : readerFor(state);
   if (files.length && reader.mode === 'hosted' && state.online !== false)
     return 'Send to ' + aiNames[reader.provider] + ' and review';
-  if (files.length && needsPhotoReader(state, reader)) return 'Choose an AI reader';
+  if (files.length && reader.mode === 'rules') return 'Read on this device';
   if (reader.mode !== 'rules') return state.online === false ? 'Save draft on this device' : 'Read and review';
   if ((state.mode === 'firebase' && files.length) || (state.mode === 'demo' && files.length) || (state.spark && (files.length || !text))) return 'Enter details';
   if (canFillImport(state, modal, text)) return 'Fill in details';
@@ -58,7 +55,7 @@ export function updateImportSubmit(form, modal, state) {
   if (guidance) guidance.hidden = !files.length;
   const manual = form.querySelector('[name="manualImage"]');
   const reader = imageReaderFor(state);
-  if (manual) manual.hidden = !files.length || (reader.mode === 'rules' && !needsPhotoReader(state, reader));
+  if (manual) manual.hidden = !files.length;
   form.dataset.photoProvider = reader.provider || '';
 }
 
@@ -80,10 +77,10 @@ export function imageImportView(s, u, m) {
           btn('Photo reader · ' + aiNames[reader.provider], 'import-reader', { cls: 'text-button' })
         : readerButton(s) + '<p class="hint">' + (readerFor(s).mode === 'personal'
           ? 'Your chosen provider reads the images and description when you tap Read and review.'
-          : s.deviceOnly && !s.personalAi ? 'Enter the details alongside your image.'
-          : 'Choose an AI reader to read a chat, invitation, timetable or other notice. You can also enter the details yourself.') + '</p>') +
+          : 'Read the text in a screenshot or photo on this device and check the suggested calendar entries.') + '</p>') +
       '<details class="review-edits"' + (text ? ' open' : '') + '><summary>Paste a message</summary>' +
       textarea('Message', 'text', text, s.mode === 'demo' ? 'Try “Autumn Cup meet 08:15”.' : '') + '</details>' +
+      '<p class="hint" role="status" data-scan-status></p>' +
       '<div class="form-footer">' + submit(importSubmitLabel(s, m, text.trim())) +
       '<button class="button" type="submit" name="manualImage" hidden>Enter details myself</button></div></form>',
   ];
@@ -148,7 +145,7 @@ function photoTitle(files) {
     const name = stem.replace(/[._\s-]+/g, ' ').trim();
     if (name) return name.slice(0, 80).trim();
   }
-  return 'Calendar photo';
+  return '';
 }
 
 function fileData(file) {
@@ -167,12 +164,28 @@ export async function submitImageImport({ store, s, u, m, open, notify }, form, 
   validateImages(files);
   const reader = files.length ? imageReaderFor(s) : readerFor(s);
   const ai = reader.mode !== 'rules';
-  if (files.length && submitter?.name !== 'manualImage' && needsPhotoReader(s, reader)) {
-    open({ name: 'import-reader', choice: 'personal-openai' });
+  if (files.length && submitter?.name === 'manualImage') {
+    openImageEntry(m, u, form, open);
     return;
   }
-  if (files.length && (!ai || submitter?.name === 'manualImage')) {
-    openImageEntry(m, u, form, open);
+  if (files.length && !ai) {
+    const status = form.querySelector('[data-scan-status]');
+    const household = s.household?.id, user = s.user?.uid;
+    const active = () => form.isConnected && files === importImages(m) &&
+      household === s.household?.id && user === s.user?.uid;
+    status.textContent = 'Opening the on-device reader…';
+    let texts;
+    try {
+      const { readImageText } = await import('./device-ocr.js');
+      texts = await readImageText(files, index => {
+        if (!active()) throw Error();
+        status.textContent = 'Reading image ' + (index + 1) + ' of ' + files.length + '…';
+      });
+    } catch {
+      if (active()) throw Error('Couldn’t read this image on the device. Try a clearer crop or enter the details yourself.');
+      return;
+    } finally { status.textContent = ''; }
+    if (active()) await openImageReview(s, m, texts, files, next => { if (active()) open(next); });
     return;
   }
   const description = imageDescriptionFor({ images: files,

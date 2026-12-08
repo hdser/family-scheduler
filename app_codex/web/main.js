@@ -276,7 +276,10 @@ function drawSheet(force = false) {
       btn('Copy draft link', 'copy', { value: url.href }) +
       '</div>';
   } else [title, body] = modalContent(s, ui, m);
-  if (m.sourceImages?.length) body = '<div class="source-images" data-source-images></div>' + body;
+  if (m.sourceImages?.length) {
+    const images = '<div class="source-images" data-source-images></div>';
+    body = (m.imageReview ? '<details><summary>View original image</summary>' + images + '</details>' : images) + body;
+  }
   const markup =
     '<header class="sheet-head"><div class="title-line">' +
     (stack.length > 1 ? btn('', 'back', { cls: 'icon-button', glyph: 'left', title: 'Back' }) : '') +
