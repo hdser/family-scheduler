@@ -49,7 +49,7 @@ export function readerOptionsView(s, m) {
   const same = mode === current.mode && provider === current.provider;
   const explanation =
     mode === 'rules'
-      ? '<p>English and Swedish rules read text on this device. For a photo, enter the details alongside the image.</p>'
+      ? '<p>KinDay reads English and Swedish text from messages and images on this device. You can review each item before saving.</p>'
       : '<p>' +
         (mode === 'personal' ? 'This device sends' : 'The KinDay import service sends') +
         ' the selected text or images, family first names, date and time zone to ' +

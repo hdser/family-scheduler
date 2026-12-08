@@ -10,6 +10,7 @@ val bundleLocalSite by tasks.registering(Exec::class) {
     inputs.dir(appRoot.dir("web"))
     inputs.dir(appRoot.dir("shared"))
     inputs.file(appRoot.file("tools/build.mjs"))
+    inputs.file(appRoot.file("tools/ocr-assets.mjs"))
     inputs.file(appRoot.file("package-lock.json"))
     inputs.file(shell.file("bundle.mjs"))
     inputs.file(shell.file("packaged-sw.js"))
@@ -24,8 +25,8 @@ android {
         applicationId = if (personalAi) "app.family.teamsheet.localai" else "app.family.teamsheet.localonly"
         minSdk = 26
         targetSdk = 36
-        versionCode = if (personalAi) 9 else 8
-        versionName = if (personalAi) "0.1.8-local-ai" else "0.1.7-local"
+        versionCode = if (personalAi) 10 else 9
+        versionName = if (personalAi) "0.1.9-local-ai" else "0.1.8-local"
     }
     sourceSets.getByName("main") {
         manifest.srcFile(shell.file("src/main/AndroidManifest.xml"))

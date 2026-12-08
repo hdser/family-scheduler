@@ -1,3 +1,4 @@
+import { ocrAssets } from '../tools/ocr-assets.mjs';
 // Serve the original browser modules so descriptions can be tested before packaging the app.
 import { createServer } from 'node:http';
 import { readFile, readdir } from 'node:fs/promises';
@@ -11,6 +12,8 @@ for (const [directory, prefix] of [['web/', '/'], ['web/icons/', '/icons/'], ['s
     if (file.isFile()) assets.set(prefix + file.name, new URL(directory + file.name, root));
   }
 }
+for (const [name, path] of Object.entries(ocrAssets))
+  assets.set('/ocr/' + name, new URL('node_modules/' + path, root));
 const fixture = '/tests/fixtures/autumn-cup.json';
 assets.set(fixture, new URL(fixture.slice(1), root));
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
@@ -33,7 +36,7 @@ createServer(async (req, res) => {
     if (path === '/sw.js')
       bytes = bytes.toString().replace('__BUILD_ID__', 'source-test')
         .replace('__PRECACHE_ASSETS__', JSON.stringify(cachePaths)).replaceAll('__PREVIEW__', 'true');
-    res.writeHead(200, { 'Content-Type': types[extname(path)], 'Cache-Control': 'no-store' }).end(bytes);
+    res.writeHead(200, { 'Content-Type': types[extname(path)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(bytes);
   } catch (error) {
     console.error(error);
     res.writeHead(500).end();

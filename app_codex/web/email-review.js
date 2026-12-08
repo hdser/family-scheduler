@@ -1,3 +1,4 @@
+import { parseImageNotice } from '../shared/image-notice.js';
 import { emailItemId } from '../shared/mail-import.js';
 import { parseEmailEvents } from '../shared/email-events.js';
 import { canUseFamilyGmail } from './gmail-forwarding-ui.js';
@@ -27,6 +28,47 @@ function itemDate(row) {
   return row.collection === 'todos' ? row.fields.due : row.fields.start;
 }
 
+async function reviewRows(candidates) {
+  const rows = await Promise.all(candidates.map(async candidate => ({
+    ...candidate, id: await emailItemId(candidate),
+    selected: !candidate.needsReview.length && Boolean(itemDate(candidate)) &&
+      !candidate.fields.optional && candidate.fields.status !== 'tentative',
+  })));
+  for (const row of rows.filter(candidate => candidate.relatedTitle)) {
+    const related = rows.filter(event => {
+      if (event.collection !== 'events') return false;
+      const title = event.fields.title, year = event.fields.start?.slice(0, 4);
+      return [title, title + ' ' + year].some(name =>
+        name.localeCompare(row.relatedTitle, undefined, { sensitivity: 'base' }) === 0);
+    });
+    if (related.length === 1) row.relatedEventId = related[0].id;
+  }
+  return [...new Map(rows.map(row => [row.id, row])).values()];
+}
+
+function markSaved(s, rows) {
+  for (const row of rows) {
+    if (s[row.collection]?.some(record => record.id === row.id)) {
+      row.saved = true;
+      row.selected = false;
+    }
+  }
+}
+
+export async function openImageReview(s, entry, texts, files, open) {
+  const household = s.household.id, user = s.user?.uid;
+  const timezone = s.household.timezone;
+  const places = [...new Set([...(s.events || []), ...(s.routine || [])].map(record => record.place).filter(Boolean))];
+  const context = { today: dayKey(s.now || new Date(), timezone), people: s.people, places, timezone };
+  const perImage = texts.map(text => parseImageNotice(text, context));
+  const rows = await reviewRows(perImage.flat());
+  markSaved(s, rows);
+  if (!rows.length) throw Error('No calendar item found. Try a closer crop of the notice, or tap Enter details myself.');
+  if (s.household?.id === household && s.user?.uid === user && canEdit(s))
+    open({ name: 'email-review', imageReview: true, sourceImages: files, shareId: entry.shareId,
+      household, user, rows, unreadImages: perImage.filter(items => !items.length).length });
+}
+
 export async function openEmailReview(s, entry, text, open) {
   if (entry.forwardedId && !canReadForwardedMail(s)) throw Error('Open Email forwarding as the connected household owner.');
   if (!canEdit(s)) throw Error('A household editor can add events from email.');
@@ -38,30 +80,12 @@ export async function openEmailReview(s, entry, text, open) {
   if (entry.emailReview?.text !== original) {
     const timezone = s.household.timezone;
     const candidates = parseEmailEvents(original, { today: dayKey(entry.receivedAt || s.now || new Date(), timezone), people: s.people, timezone });
-    const rows = await Promise.all(candidates.map(async candidate => ({
-      ...candidate, id: await emailItemId(candidate),
-      selected: !candidate.needsReview.length && Boolean(itemDate(candidate)) &&
-        !candidate.fields.optional && candidate.fields.status !== 'tentative',
-    })));
-    for (const row of rows.filter(candidate => candidate.relatedTitle)) {
-      const related = rows.filter(event => {
-        if (event.collection !== 'events') return false;
-        const title = event.fields.title, year = event.fields.start?.slice(0, 4);
-        return [title, title + ' ' + year].some(name =>
-          name.localeCompare(row.relatedTitle, undefined, { sensitivity: 'base' }) === 0);
-      });
-      if (related.length === 1) row.relatedEventId = related[0].id;
-    }
+    const rows = await reviewRows(candidates);
     if (s.household?.id !== household || s.user?.uid !== user) return;
-    entry.emailReview = { name: 'email-review', household, user, rows: [...new Map(rows.map(row => [row.id, row])).values()],
+    entry.emailReview = { name: 'email-review', household, user, rows,
       ...(entry.forwardedId ? { forwardedId: entry.forwardedId } : { text: original, shareId: entry.shareId }) };
   }
-  for (const row of entry.emailReview.rows) {
-    if (s[row.collection]?.some(record => record.id === row.id)) {
-      row.saved = true;
-      row.selected = false;
-    }
-  }
+  markSaved(s, entry.emailReview.rows);
   open(entry.emailReview);
 }
 
@@ -102,7 +126,9 @@ function reviewRow(row, i, s) {
         '<div class="form-grid">' + input('Date', 'date', 'date', start.slice(0, 10)) +
         input('Last date', 'through', 'date', end.slice(0, 10) !== start.slice(0, 10) ? end.slice(0, 10) : '') + '</div>' +
         '<div class="form-grid">' + input('Start time', 'start', 'time', row.startTime || hm(start)) + input('End time', 'end', 'time', row.endTime || hm(end)) + '</div>' +
-        input('Place', 'place', 'text', fields.place || '')) +
+        input('Place', 'place', 'text', fields.place || '') +
+        (fields.meet ? input('Meeting time', 'meet', 'time', fields.meet) : '') +
+        (fields.rsvpUrl ? input('Club reply link', 'rsvp', 'url', fields.rsvpUrl) : '')) +
       people + (row.source ? '<blockquote>' + H(row.source) + '</blockquote>' : '') + '</div></details>') + '</section>';
 }
 
@@ -112,7 +138,8 @@ export function emailReviewView(s, m) {
   const hide = m.forwardedId ? btn('Hide for this session', 'hide-forwarded-mail', { cls: 'text-button' }) : '';
   if (!m.rows.length) return ['Review email', '<h3>No schedule items found</h3>' +
     '<p>KinDay couldn’t identify an event or deadline in this message.</p>' + btn('Back to email', 'back') + hide];
-  return ['Review email', '<form data-form="email-selection"><p>Choose what to add to your household schedule.</p>' +
+  return [m.imageReview ? 'Review image' : 'Review email', '<form data-form="email-selection"><p>Choose what to add to your household schedule.</p>' +
+    (m.unreadImages ? '<p class="hint">Images with no recognized calendar items: ' + m.unreadImages + '.</p>' : '') +
     m.rows.map((row, i) => reviewRow(row, i, s)).join('') +
     '<div class="form-footer"><button class="button primary" type="submit"' +
     (m.rows.some(row => row.selected && !row.saved) ? '' : ' disabled') + '>Add selected</button></div></form>' + hide];
@@ -133,13 +160,16 @@ function readRow(item, row) {
   else {
     row.fields.start = start;
     row.fields.place = val('place');
+    if (row.fields.meet !== undefined) row.fields.meet = val('meet');
+    if (row.fields.rsvpUrl !== undefined) row.fields.rsvpUrl = val('rsvp');
     const last = val('through'), endTime = val('end');
     row.fields.end = date && (last || endTime) ? (last || date) + (endTime ? 'T' + endTime : '') : null;
   }
 }
 
 function itemMeta(s, { fields }) {
-  return [fields.personIds?.length ? who(s, fields) : '', fields.place, fields.optional && 'Optional',
+  return [fields.personIds?.length ? who(s, fields) : '', fields.place,
+    fields.meet && 'Meet ' + displayTime(fields.meet), fields.optional && 'Optional',
     fields.status === 'tentative' && 'Possible'].filter(Boolean).join(' · ');
 }
 
