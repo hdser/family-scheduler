@@ -215,6 +215,23 @@ select {
   height: 34px;
   flex: none;
 }
+.launch-screen {
+  min-height: 100svh;
+  margin: 0 auto;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  text-align: center;
+}
+.launch-screen .brand-mark { width: 72px; height: 72px; }
+.launch-screen h1 { margin: 14px 0 0; font-size: 2rem; }
+.launch-screen p { margin: 4px 0 0; color: var(--muted); }
+@property --kinday-sun-y {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+.brand-sun { transform: translateY(var(--kinday-sun-y, 0px)); }
 .app-shell {
   min-height: 100vh;
   display: grid;
@@ -307,6 +324,37 @@ select {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+.header-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.connection-status {
+  display: inline-flex;
+  align-items: center;
+  gap: .38em;
+  color: var(--muted);
+  font: 600 .76rem/1.2 var(--sans);
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.connection-status::before {
+  content: '';
+  width: .62em;
+  height: .62em;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+}
+.connection-status[data-state='online']::before {
+  background: #368662;
+  border-color: #368662;
+}
+.connection-status[data-state='reconnecting']::before {
+  border-color: currentColor;
+  background: linear-gradient(to right, currentColor 50%, transparent 50%);
+}
+.welcome-brand .connection-status { margin-inline-start: auto; }
 .top-tools {
   margin-left: auto;
   gap: 8px;
@@ -1432,7 +1480,7 @@ form[data-form="import"] [hidden] {
   font-size: 0.9rem;
 }
 .welcome { max-width: 62rem; margin: clamp(24px, 6vh, 60px) auto; }
-.welcome-brand { margin-bottom: 18px; }
+.welcome-brand { margin-bottom: 18px; flex-wrap: wrap; }
 .welcome-card {
   display: grid;
   grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
@@ -1550,14 +1598,22 @@ form[data-form="import"] [hidden] {
   .sidebar {
     display: none;
   }
-  .mobile-brand,
   .settings-mobile {
     display: inline-flex !important;
   }
-  .mobile-brand {
+  .header-identity {
+    display: grid;
+    grid-template-columns: auto auto;
+    column-gap: 9px;
+    row-gap: 1px;
+  }
+  .header-identity .mobile-brand {
+    display: contents !important;
     font-size: 1.22rem;
     line-height: 1.15;
   }
+  .mobile-brand .brand-mark { grid-row: 1 / span 2; }
+  .header-identity .connection-status { grid-column: 2; }
   .brand-mark {
     width: 29px;
     height: 29px;
@@ -1807,6 +1863,13 @@ form[data-form="import"] [hidden] {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  /* The root survives the handoff from the opening screen to the agenda. */
+  #app { animation: kinday-sunrise 640ms ease-in-out; }
+  @keyframes kinday-sunrise {
+    0%, 100% { --kinday-sun-y: 0px; }
+    42% { --kinday-sun-y: -16px; }
+    78% { --kinday-sun-y: 2px; }
+  }
   .hero,
   .panel,
   .schedule-list {

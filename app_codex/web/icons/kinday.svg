@@ -1,6 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
   <title>KinDay</title>
-  <rect width="128" height="128" rx="28" fill="#254DE2"/>
-  <path d="M43 39V89 M43 70L66 47 M56 57L84 88" fill="none" stroke="#FFFDF6" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="80" cy="38" r="8" fill="#FFD47A"/>
+  <g id="monogram">
+    <rect width="128" height="128" rx="28" fill="#254DE2"/>
+    <path d="M43 39V89 M43 70L66 47 M56 57L84 88" fill="none" stroke="#FFFDF6" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <circle id="sun" cx="80" cy="38" r="8" fill="#FFD47A"/>
 </svg>

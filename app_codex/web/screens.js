@@ -622,6 +622,8 @@ function nav(s, u, mobile = false) {
     '</nav>'
   );
 }
+// Fill this live region in place so a connectivity change also preserves onboarding inputs.
+const connectionStatus = '<span class="connection-status" aria-live="polite" aria-atomic="true"></span>';
 export function shell(s, u) {
   const contents =
     u.view === 'calendar'
@@ -631,9 +633,7 @@ export function shell(s, u) {
         : today(s, u);
   const pending = s.pending?.length || 0;
   const waiting = pending + (pending === 1 ? ' change' : ' changes') + ' waiting to sync';
-  const sync = s.online === false
-    ? 'Offline' + (pending ? ' · ' + waiting : s.settings?.trustedDevice ? ' · saved schedule' : '')
-    : pending ? waiting : s.showingSavedCalendar ? 'Showing your saved calendar · Waiting to sync' : '';
+  const sync = pending ? waiting : s.online && s.showingSavedCalendar ? 'Showing your saved calendar · Waiting to sync' : '';
   const c = (s.conflicts || []).length;
   const zone = otherZone(s.household.timezone);
   return (
@@ -643,13 +643,13 @@ export function shell(s, u) {
     nav(s, u) +
     '<div class="sidebar-bottom">' +
     btn('Settings', 'settings', { cls: 'utility', glyph: 'settings' }) +
-    '</div></aside><div class="workspace"><header class="topbar"><div class="mobile-brand">' +
+    '</div></aside><div class="workspace"><header class="topbar"><div class="header-identity"><div class="mobile-brand">' +
     mark() +
-    'KinDay</div><button class="household-name" data-action="settings">' +
+    '<span>KinDay</span></div><button class="household-name" data-action="settings">' +
     icon('users') +
     '<span>' +
     H(s.household.name || 'Household') +
-    '</span></button><div class="top-tools">' +
+    '</span></button>' + connectionStatus + '</div><div class="top-tools">' +
     (s.mode === 'demo'
       ? s.canConnect
         ? btn('Leave demo', 'leave-demo', { cls: 'button small' })
@@ -729,7 +729,7 @@ export function onboarding(s, link) {
   return (
     '<main id="content" class="welcome"><div class="welcome-brand">' +
     mark() +
-    'KinDay</div><div class="welcome-card' + (privateIntro ? ' private-welcome' : '') + '"><div class="welcome-art">' +
+    'KinDay' + connectionStatus + '</div><div class="welcome-card' + (privateIntro ? ' private-welcome' : '') + '"><div class="welcome-art">' +
     privateIntro + calendarArt() +
     '</div><div class="welcome-body">' +
     card +

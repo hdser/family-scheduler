@@ -17,11 +17,12 @@ import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
 import { exportHouseholdSchedule } from './household-import.js';
 import { clearImagePreviews, selectImportImages, showImportImages, updateImportSubmit } from './image-import.js';
-import { H, icon, mark, btn, canEdit, personName, shortDate } from './ui.js';
+import { H, icon, btn, canEdit, personName, shortDate } from './ui.js';
 
 const app = document.querySelector('#app'),
   sheet = document.querySelector('#sheet'),
   notice = document.querySelector('#notice');
+const openingScreen = app.innerHTML;
 const ui = {
   view: 'today', person: 'all', date: null, period: 'day', todoView: 'open',
   calendarScopes: [], calendarPreferences: normalizeCalendarPreferences(),
@@ -40,7 +41,7 @@ let s = store.state,
   focusReturn = null,
   timer,
   openedLink = '',
-  lastMarkup = '',
+  lastMarkup = openingScreen,
   sheetVersion = '',
   pendingLink = false;
 const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion'];
@@ -539,9 +540,7 @@ function draw() {
   let m = s.household
     ? shell(s, ui)
     : s.loading
-      ? '<main class="boot" id="content">' +
-        mark() +
-        '<h1>KinDay</h1><p>Opening your schedule…</p></main>'
+      ? openingScreen
       : onboarding(s, { invite: params.get('invite'), switchingAccount: signingOut });
   if (s.error) m = '<div class="sync-banner" role="alert">' + H(s.error) + '</div>' + m;
   // Refreshes from another caregiver should keep the active input, focus and scroll.
@@ -567,6 +566,14 @@ function draw() {
         (x) => x.dataset.action === key && x.dataset.id === id,
       );
       match?.focus({ preventScroll: true });
+    }
+  }
+  const connection = app.querySelector('.connection-status');
+  if (connection) {
+    const label = !s.online ? 'Offline' : s.showingSavedCalendar ? 'Reconnecting' : 'Online';
+    if (connection.textContent !== label) {
+      connection.dataset.state = label.toLowerCase();
+      connection.textContent = label;
     }
   }
   document.title =
