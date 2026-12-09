@@ -1,0 +1,83 @@
+/* The privacy and terms pages: plain reading pages in the app's colours. */
+:root {
+  --bg: #f7f8fa;
+  --card: #ffffff;
+  --ink: #161a21;
+  --muted: #5b6370;
+  --line: #e3e6eb;
+  --accent: #1f5fbf;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1117;
+    --card: #161b23;
+    --ink: #e8ebf0;
+    --muted: #a0a8b5;
+    --line: #2a313c;
+    --accent: #7fb0ff;
+    color-scheme: dark;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.6 "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 32px 16px 64px;
+}
+header {
+  margin-bottom: 24px;
+}
+header a {
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+h1 {
+  margin: 8px 0 4px;
+  font-size: 1.9rem;
+  line-height: 1.2;
+}
+.updated {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+h2 {
+  margin: 32px 0 8px;
+  font-size: 1.15rem;
+}
+p,
+li {
+  max-width: 68ch;
+}
+ul {
+  padding-left: 22px;
+}
+li {
+  margin: 4px 0;
+}
+a {
+  color: var(--accent);
+}
+.box {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+}
+footer {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9rem;
+}

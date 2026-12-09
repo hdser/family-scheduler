@@ -3,7 +3,8 @@
 //   createInvite  {role: "adult"|"viewer", personId?}  -> {code, url, expiresAt}
 //   acceptInvite  {code}                                -> {fid, role}
 // A code works once and for 7 days. "adult" can change the board; "viewer" can only see it.
-// An adult who joins gets a person on the board (theirs, or the one the invite names).
+// An adult who joins gets a person on the board: the one the invite names, an adult with their
+// first name that no account has yet (an imported board's other parent), or a new one.
 
 import { randomInt } from "node:crypto";
 import { FieldValue, getFirestore, Timestamp } from "firebase-admin/firestore";
@@ -64,6 +65,15 @@ export async function redeemInvite(rawCode, user) {
     }
     let personId = invite.get("personId");
     if (!personId && role === "adult") {
+      const [people, members] = await Promise.all([tx.get(db.collection(`families/${fid}/people`)), tx.get(db.collection(`families/${fid}/members`))]);
+      // An adult already on the board with their first name and nobody's account (an imported
+      // board's other parent) is them.
+      const first = (s) => String(s || "").trim().split(/\s+/)[0].toLowerCase();
+      const claimed = new Set(members.docs.map((d) => d.get("personId")).filter(Boolean));
+      personId =
+        people.docs.find((d) => d.get("kind") === "adult" && !claimed.has(d.id) && first(d.get("name")) && first(d.get("name")) === first(user.name))?.id || null;
+    }
+    if (!personId && role === "adult") {
       // A person for the new parent, so their work and school times can go on the board.
       const people = await tx.get(db.collection(`families/${fid}/people`));
       personId = personIdFor(user.name || user.email || "parent", people.docs.map((d) => d.id));
@@ -72,6 +82,7 @@ export async function redeemInvite(rawCode, user) {
       tx.set(db.doc(`families/${fid}/people/${personId}`), { kind: "adult", name, initial: name[0].toUpperCase(), order });
     }
     tx.set(memberRef, {
+      uid: user.uid,
       role,
       personId: personId || null,
       name: user.name,

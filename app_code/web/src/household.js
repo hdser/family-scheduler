@@ -57,6 +57,7 @@ function startHousehold(db, user, famRef, family, personId) {
   const batch = writeBatch(db);
   batch.set(famRef, family);
   batch.set(doc(famRef, "members", user.uid), {
+    uid: user.uid,
     role: "owner",
     personId,
     name: user.displayName || "",

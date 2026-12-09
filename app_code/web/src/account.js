@@ -1,5 +1,6 @@
 // The account button and its sheet: the household (name, time zone, people), who can see
-// it and invitations, notifications, the widget, installing the app, and signing out.
+// it and invitations, notifications, the widget, installing the app, your data (download,
+// delete), and signing out.
 
 import { firebaseConfig, installed } from "./config.js";
 
@@ -74,9 +75,12 @@ async function open(board, ctx) {
     parts.push(section("Install", '<p><button type="button" class="btn" data-fts="install">Add Team Sheet to the home screen</button></p>'));
   }
   if (ctx.mode !== "demo") {
+    parts.push(section("Your data", dataHtml(ctx)));
     parts.push(
       section("Sign out", '<p class="note">Removes this household\'s data from this phone.</p><p><button type="button" class="btn" data-fts="sign-out">Sign out</button></p>'),
     );
+  } else {
+    parts.push(section("About", LEGAL));
   }
   board.showDrawer("Settings", `<div class="fts-sheet">${parts.join("")}</div>`);
   wire(board, ctx);
@@ -87,6 +91,41 @@ async function open(board, ctx) {
       loadGmailConfirm(board, ctx);
     }
   }
+}
+
+const LEGAL = '<p class="note"><a href="/privacy.html" target="_blank" rel="noopener">Privacy</a> · <a href="/terms.html" target="_blank" rel="noopener">Terms</a></p>';
+
+function dataHtml(ctx) {
+  const owner = ctx.household?.role === "owner";
+  return (
+    (canEdit(ctx)
+      ? "<p>Download everything kept about this household: the board, its people, who can see it, and what came in by email.</p>" +
+        '<p><button type="button" class="btn" data-fts="export">Download everything</button></p>'
+      : "") +
+    '<div class="fts-actions">' +
+    (owner ? '<button type="button" class="btn danger" data-fts="delete-household">Delete the household</button>' : "") +
+    '<button type="button" class="btn danger" data-fts="delete-account">Delete my account</button></div>' +
+    '<div data-danger hidden></div>' +
+    LEGAL
+  );
+}
+
+/** The confirmation under "Your data", with its own buttons. */
+function showDanger(root, html, board, ctx) {
+  const box = root.querySelector("[data-danger]");
+  box.innerHTML = html;
+  box.hidden = false;
+  box.querySelectorAll("[data-fts]").forEach((b) => b.addEventListener("click", () => act(b, board, ctx)));
+  box.querySelector("input, button")?.focus();
+}
+
+function downloadJson(filename, value) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }));
+  const a = Object.assign(document.createElement("a"), { href: url, download: filename });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
 
 function emailHtml(board, ctx) {
@@ -273,6 +312,50 @@ async function act(button, board, ctx) {
       board.closeDrawer();
     } else if (what === "sign-out") {
       await ctx.signOut();
+    } else if (what === "export") {
+      const { data } = await ctx.fb.call("exportHousehold")({});
+      const slug = String(ctx.household.house.name || "household").toLowerCase().normalize("NFD").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "household";
+      downloadJson(`team-sheet-${slug}-${data.exportedAt.slice(0, 10)}.json`, data);
+      board.toast("Downloaded");
+    } else if (what === "delete-household") {
+      const name = ctx.household.house.name || "";
+      showDanger(
+        root,
+        `<div class="alert"><div><b>This deletes ${board.esc(name)} for everyone</b>: the board, its people, the email address and calendar links. It can't be undone. Download everything first if you might want it.</div></div>` +
+          `<label class="fts-field">Type the household's name to confirm<input data-confirm-name autocomplete="off" placeholder="${board.esc(name)}"></label>` +
+          '<div class="fts-actions"><button type="button" class="btn danger" data-fts="delete-household-now">Delete for everyone</button><button type="button" class="btn" data-fts="cancel-danger">Cancel</button></div>',
+        board,
+        ctx,
+      );
+    } else if (what === "delete-household-now") {
+      const confirm = root.querySelector("[data-confirm-name]").value;
+      await ctx.fb.call("deleteHousehold")({ confirm });
+      board.toast("The household is deleted");
+      setTimeout(() => ctx.forget(), 800);
+    } else if (what === "delete-account") {
+      const { data } = await ctx.fb.call("deleteAccount")({});
+      const says = {
+        leave: (h) => `You leave ${board.esc(h.name)}; its board stays for the others.`,
+        "hand-over": (h) => `${board.esc(h.name)} passes to ${board.esc(h.toName)}, who becomes its owner.`,
+        delete: (h) => `${board.esc(h.name)} is deleted with everything on it, as no other parent can take it over.`,
+      };
+      showDanger(
+        root,
+        `<div class="alert"><div><b>Delete your account?</b> Your sign-in, phones and notification settings are removed. It can't be undone.` +
+          (data.households.length ? `<ul>${data.households.map((h) => `<li>${(says[h.action] || (() => ""))(h)}</li>`).join("")}</ul>` : "") +
+          "</div></div>" +
+          '<div class="fts-actions"><button type="button" class="btn danger" data-fts="delete-account-now">Delete my account</button><button type="button" class="btn" data-fts="cancel-danger">Cancel</button></div>',
+        board,
+        ctx,
+      );
+    } else if (what === "delete-account-now") {
+      await ctx.fb.call("deleteAccount")({ confirm: true });
+      board.toast("Your account is deleted");
+      setTimeout(() => ctx.signOut(), 800);
+    } else if (what === "cancel-danger") {
+      const box = root.querySelector("[data-danger]");
+      box.hidden = true;
+      box.innerHTML = "";
     } else if (what === "reset-demo") {
       ctx.resetDemo();
     } else if (what === "rotate-inbox") {
