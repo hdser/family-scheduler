@@ -62,9 +62,10 @@ export function foregroundMail({ gmail, online, visible, receive, changed }) {
       let checkpoint;
       try {
         const batch = {checked:0,added:0,unchanged:0,review:0,noItems:0,...latest.batch};
-        const pageToken = await gmail.poll(window, async message => {
-          if (!active()) return;
-          const result = await receive(message,active);
+        const pageToken = await gmail.poll(window, async (message, authorized = () => true) => {
+          const canApply = () => active() && authorized();
+          if (!canApply()) return;
+          const result = await receive(message,canApply);
           if (!result) return;
           batch.checked++;
           for (const field of ['added','unchanged','review','noItems']) batch[field] += result[field] || 0;

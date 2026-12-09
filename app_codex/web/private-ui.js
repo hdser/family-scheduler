@@ -42,6 +42,7 @@ export function privatePanel(s, m, copyBox) {
       return ['Create a private household', '<form data-form="private-create">' +
         field('Household name', 'name', { required: true, attrs: 'maxlength="70" autocomplete="off"' }) +
         field('Time zone', 'timezone', { value: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', required: true }) +
+        '<p class="hint">Importing a board export? You can leave the names blank and bring in your family profiles after setup.</p>' +
         field('Children’s names', 'children', { attrs: 'placeholder="Names, separated by commas"' }) +
         field('Adults’ names', 'adults', { attrs: 'placeholder="Names, separated by commas"' }) +
         (s.deviceOnly ? '<p class="hint">Your household and calendar stay on this phone. Export a backup from Settings.</p>' :

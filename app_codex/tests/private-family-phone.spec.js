@@ -345,6 +345,38 @@ test('a forward from an unlisted sender can be reviewed and saved to the family 
   expect(await storedRecords(page)).not.toMatch(/Fictional confidential footer|fictional-token/);
 });
 
+test('independent encrypted households import the same source ID and compare only against their own calendar', async ({page,browser}) => {
+  const second = await browser.newContext({...devices['Pixel 7'],baseURL:origin});
+  try {
+    const other = await second.newPage();
+    const board = title => ({name:'schedule.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({
+      format:'family-team-sheet',version:1,records:{events:{first:{title,start:'2031-02-04T13:45'}}}
+    }))});
+    for (const [tab,family,title] of [[page,'Birch fixture','Choir recital'],[other,'Willow fixture','Practice cup']]) {
+      await newFamily(tab,family,true);
+      const sheet = dialog(tab);
+      await expect(sheet.getByRole('heading',{name:'Save your recovery link'})).toBeVisible();
+      await button(sheet,'Close').click();
+      await tab.getByRole('button',{name:/^Import your schedule/}).click();
+      await sheet.locator('input[type=file]').setInputFiles(board(title));
+      await button(sheet,'Preview import').click();
+      await button(sheet,'Import').click();
+      await button(sheet,'Done').click();
+      await openSettings(tab);
+      await sheet.getByRole('button',{name:/^Compare schedules/}).click();
+      await sheet.locator('input[type=file]').setInputFiles(board('Choir recital'));
+      await button(sheet,'Compare schedules').click();
+      await expect(sheet).toContainText(family);
+      if (tab === page) await expect(sheet).toContainText('1 identical');
+      else {
+        await expect(sheet).toContainText('Export · Choir recital');
+        await expect(sheet).toContainText('KinDay · Practice cup');
+      }
+    }
+    await expect(dialog(page)).not.toContainText('Practice cup');
+  } finally { await second.close(); }
+});
+
 test('fresh setup from an empty browser to the first shared event on a second phone', async ({page,browser}) => {
   const started = performance.now(), elapsed = () => Math.round(performance.now()-started);
   await newFamily(page,'Sample Morning Household',true);
@@ -400,18 +432,21 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
     if(path.endsWith('/messages')) {
       searches++;
       if(serverError) return route.fulfill({status:503,body:''});
-      return route.fulfill({json:{messages:['one','member','guest','unclear','private'].map(id => ({id}))}});
+      const ids = ['one','member','guest','unclear','private'];
+      if (url.searchParams.get('q').includes('from:office@school.example')) ids.push('direct');
+      return route.fulfill({json:{messages:ids.map(id => ({id}))}});
     }
     const id=path.split('/').pop();
     if(url.searchParams.get('format')==='full') full.push(id);
     const self = id === 'one' || id === 'private';
-    const name = self ? subject : 'School concert';
-    const message = self ? forwardedBody : id === 'unclear' ? 'School concert on 14 or 15 December 2026 at 15:00.' :
+    const direct = id === 'direct';
+    const name = self ? subject : direct ? 'Piano lesson' : 'School concert';
+    const message = self ? forwardedBody : direct ? 'Piano lesson for Mira on 16 December 2026 from 15:00 to 16:00 at School Hall.' : id === 'unclear' ? 'School concert on 14 or 15 December 2026 at 15:00.' :
       'School concert for Mira on 15 December 2026 from 15:00 to 16:00 at Maple Hall.';
-    const sender = self ? inbox : id === 'guest' ? 'visitor@example.org' : 'robin@example.org';
+    const sender = self ? inbox : direct ? 'office@school.example' : id === 'guest' ? 'visitor@example.org' : 'robin@example.org';
     return route.fulfill({json:{id,internalDate:String(delivered),labelIds:[self ? 'SENT' : 'INBOX'],payload:{mimeType:'text/plain',
-      headers:[{name:'To',value:id==='private'?inbox:address},{name:'From',value:sender},{name:'Subject',value:'Fwd: ' + name},
-        {name:'Authentication-Results',value:'mx.google.com; dmarc=pass (p=NONE) header.from=example.org'}],
+      headers:[{name:'To',value:id==='private'||direct?inbox:address},{name:'From',value:sender},{name:'Subject',value:direct ? name : 'Fwd: ' + name},
+        {name:'Authentication-Results',value:'mx.google.com; dmarc=pass (p=NONE) header.from=' + sender.split('@')[1]}],
       body:{data:Buffer.from(message).toString('base64url')}}}});
   });
   const base = Date.now();
@@ -431,8 +466,13 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   forwardedBody = ['---------- Forwarded message ---------', 'From: Swim School <swim@example.org>',
     'Date: Sat, 5 Dec 2026 at 08:00', 'Subject: ' + subject, 'To: ' + inbox, '', sample].join('\n');
   await guide.close();
+  await sheet.getByLabel('Existing Gmail tag (optional)').fill('+board');
   await button(sheet,'Connect family Gmail').click();
   address=await sheet.getByLabel('Household forwarding address').inputValue();
+  expect(address).toBe('device.fixture+board@gmail.com');
+  await sheet.getByLabel('Club or school email address').fill('office@school.example');
+  await button(sheet,'Add sender').click();
+  await expect(button(sheet,'Remove office@school.example')).toBeVisible();
   await button(sheet,'Turn on checks').click();
   await expect(button(sheet,'Turn off checks')).toBeVisible();
   await expect(button(sheet,'Check now')).toBeEnabled();
@@ -448,11 +488,12 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await expect(button(sheet,'Check now')).toBeEnabled();
   expect(searches).toBe(baseline);
   await visibility(false);
-  await expect.poll(()=>full).toEqual(['one','member','unclear']);
+  await expect.poll(()=>full).toEqual(['one','member','unclear','direct']);
   await expect(sheet.getByText(/^Last checked/)).toBeVisible();
   expect(cloud).toEqual([]);
   const raw = await storedRecords(page);
   expect(raw).not.toContain('foreground-fixture'); expect(raw).not.toContain('swim@example.org');
+  expect(raw).not.toContain('office@school.example');
   const beforeTimer=searches;
   await page.clock.fastForward(300001);
   await expect.poll(()=>searches).toBeGreaterThan(beforeTimer);
@@ -467,6 +508,8 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await button(page,'Reconnect Gmail').click(); await expect(page.getByText(/Gmail checks are paused/)).toHaveCount(0);
   await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await expect(button(dialog(page),'Turn off checks')).toBeVisible(); expect(selections).toBe(2);
+  await button(sheet,'Remove office@school.example').click();
+  await expect(button(sheet,'Remove office@school.example')).toHaveCount(0);
   await button(dialog(page),'Turn off checks').click();
   await expect(button(dialog(page),'Turn on checks')).toBeVisible();
   const stopped=searches;
@@ -483,6 +526,8 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await page.getByLabel('Go to date').fill('2026-12-15');
   const concert = page.locator('.planner-agenda').getByRole('button',{name:/School concert.*Mira.*Maple Hall/});
   await expect(concert).toHaveCount(1);
+  await page.getByLabel('Go to date').fill('2026-12-16');
+  await expect(page.locator('.planner-agenda').getByRole('button',{name:/Piano lesson.*Mira.*School Hall/})).toHaveCount(1);
   await page.getByLabel('Go to date').fill('2026-12-14');
   await expect(page.locator('.planner-agenda').getByRole('button',{name:/School concert/})).toHaveCount(0);
   expect(searches).toBe(stopped); expect(cloud).toEqual([]);

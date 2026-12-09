@@ -1,3 +1,18 @@
+// Gmail's From field also supports search expressions. Accept a single literal mailbox.
+export function plainMailbox(value) {
+  if (typeof value !== 'string' || value.length > 254 || value !== value.trim()) return false;
+  const parts = value.split('@');
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  return local.length <= 64 && /^[a-z0-9][a-z0-9_%&'+-]*(?:\.[a-z0-9_%&'+-]+)*$/i.test(local) &&
+    domain.includes('.') && domain.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+}
+
+// Restrict the tag to characters that are literal in a Gmail search query.
+export function isFamilyGmailAddress(value) {
+  return typeof value === 'string' && /^[a-z0-9]+(?:\.[a-z0-9]+)*\+[a-z0-9][a-z0-9._-]{0,47}@gmail\.com$/u.test(value);
+}
+
 function singleAddress(header) {
   const raw = String(header || '')
     .trim()
@@ -48,4 +63,9 @@ export function approvedForward(mail, address, trustedLabel, isMember = () => fa
     (labels.includes('SENT') && headers.some(h => /^from$/i.test(h.name) && isMailboxOwner(h.value,address))) ||
     memberForward(headers, isMember)
   );
+}
+
+export function approvedDirectNotice(mail, sources = []) {
+  return sources.length > 0 && !(mail.labelIds || []).some(label => ['SPAM','TRASH','DRAFT','SENT'].includes(label)) &&
+    memberForward(mail.payload?.headers || [], sender => sources.includes(sender));
 }

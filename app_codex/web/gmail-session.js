@@ -1,4 +1,5 @@
-import { readAutomaticPage, isFamilyGmailAddress, gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from './gmail-mailbox.js';
+import { readAutomaticPage, existingGmailAddress, gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from './gmail-mailbox.js';
+import { isFamilyGmailAddress } from '../shared/gmail-approval.js';
 
 const gmailScope = 'https://www.googleapis.com/auth/gmail.readonly';
 let loading;
@@ -35,16 +36,16 @@ function requestToken(clientId, mailbox) {
 
 // The token and message IDs live only within the active signed-in household session.
 export function gmailSession(clientId, isMember) {
-  let token, address = '', mailbox = '', generation = 0;
+  let token, address = '', mailbox = '', generation = 0, sources = [];
   const hidden = new Set(), reviewed = new Set();
   function clear() {
     generation++;
-    token = null; address = ''; mailbox = ''; hidden.clear(); reviewed.clear();
+    token = null; address = ''; mailbox = ''; sources = []; hidden.clear(); reviewed.clear();
   }
   function ensure(current) {
     if (generation !== current) throw Error('The active mailbox changed. Open Email forwarding again.');
   }
-  async function authorize(householdId, current) {
+  async function authorize(householdId, current, existingTag) {
     await loadGmailConsent();
     ensure(current);
     const fresh = await requestToken(clientId, mailbox);
@@ -52,10 +53,16 @@ export function gmailSession(clientId, isMember) {
     const account = await gmailMailboxProfile(fresh.value);
     ensure(current);
     if (mailbox && account.split('@')[0].replaceAll('.', '') !== mailbox.split('@')[0].replaceAll('.', '')) throw Error('Choose the Gmail account connected to this family address.');
-    const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(['Team Sheet family mail v1', householdId, account].join('\n')));
-    ensure(current);
-    const tag = Array.from(new Uint8Array(bytes).slice(0, 12), n => n.toString(16).padStart(2, '0')).join('');
-    if (!address) address = newGmailAddress(account, tag);
+    if (existingTag) {
+      const requested = existingGmailAddress(account, existingTag);
+      if (address && requested !== address) throw Error('Disconnect the existing family address before choosing another tag.');
+      address = requested;
+    } else if (!address) {
+      const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(['Team Sheet family mail v1', householdId, account].join('\n')));
+      ensure(current);
+      const tag = Array.from(new Uint8Array(bytes).slice(0, 12), n => n.toString(16).padStart(2, '0')).join('');
+      address = newGmailAddress(account, tag);
+    }
     mailbox = account;
     token = fresh;
   }
@@ -74,6 +81,12 @@ export function gmailSession(clientId, isMember) {
   }
   return {
     clear,
+    setSources(selected) {
+      if (sources.length === selected.length && sources.every((s,i) => s === selected[i])) return;
+      generation++;
+      sources = [...selected];
+      reviewed.clear();
+    },
     restore(saved) {
       if (address === saved?.address || !isFamilyGmailAddress(saved?.address)) return;
       clear();
@@ -81,9 +94,9 @@ export function gmailSession(clientId, isMember) {
       mailbox = address.split('+')[0] + '@gmail.com';
     },
     get settings() { return address ? { status: 'connected', address } : null; },
-    async connect(householdId) {
+    async connect(householdId, existingTag = '') {
       const current = ++generation;
-      await authorize(householdId, current);
+      await authorize(householdId, current, existingTag);
       ensure(current);
     },
     get authorized() { return Boolean(token && Date.now() < token.until); },
@@ -93,20 +106,20 @@ export function gmailSession(clientId, isMember) {
       const next = await gmailRequest(() => readAutomaticPage(token.value,address,window,async message => {
         ensure(current);
         signal.throwIfAborted();
-        await onMessage(message);
-      },signal,isMember),current);
+        await onMessage(message, () => generation === current);
+      },signal,isMember,sources),current);
       ensure(current);
       return next;
     },
     async list(householdId, pageToken = '') {
       const current = generation, value = await access(householdId, current);
-      const page = await gmailRequest(() => listGmailMessages(value, address, { pageToken }), current);
+      const page = await gmailRequest(() => listGmailMessages(value, address, { pageToken, sources }), current);
       ensure(current);
       return { ...page, messages: page.messages.filter(row => !hidden.has(row.id)) };
     },
     async read(householdId, id) {
       const current = generation, value = await access(householdId, current);
-      const row = await gmailRequest(() => readGmailMessage(value, address, id), current);
+      const row = await gmailRequest(() => readGmailMessage(value, address, id, sources), current);
       ensure(current);
       reviewed.add(row.id);
       return 'Subject: ' + row.subject + '\nDate: ' + row.receivedAt + '\n\n' + row.text;

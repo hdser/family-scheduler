@@ -29,7 +29,7 @@ export function deviceChecks(s) {
   const status = !check.enabled ? 'Off' : s.online === false ? 'Waiting for internet' : check.reconnect ? 'Reconnect Gmail to resume'
     : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() : 'On · Waiting for new forwards');
   const b = check.lastBatch;
-  const summary = b ? '<p><strong>Last batch of family forwards</strong><br>' + H(new Date(b.at).toLocaleString()) +
+  const summary = b ? '<p><strong>Last email check with activity</strong><br>' + H(new Date(b.at).toLocaleString()) +
     ' · ' + H(b.checked) + ' checked · ' + H(b.added) + ' calendar items added · ' + H(b.unchanged) +
     ' already on the schedule · ' + H(b.review) + ' left for review' +
     (b.noItems ? ' · ' + H(b.noItems) + ' with no schedule items found' : '') + '</p>' : '';
@@ -52,7 +52,11 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
       '<ol class="forwarding-steps"><li><b>Connect an inbox.</b> Google asks for read-only access to the messages and settings of the entire Gmail account you choose.</li>' +
       '<li><b>Copy your family address.</b> The address includes the Gmail username you choose and a family tag. Everyone can forward a whole message to it from their own email app.</li>' +
       '<li><b>Turn on checks.</b> From the connected inbox, forward a notice with a clear date and time to the family address. Tap <b>Check now</b> to see it on your calendar. Use <b>Review forwarded mail</b> for older messages and notices that need a decision.</li></ol>' +
-      '<div class="actions">' + connect + firstEmailGuide + '</div>' + (s.online === false ? '<p class="hint">Connect to the internet to choose an inbox.</p>' : '') + localNotice +
+      '<form data-form="connect-family-mail">' +
+      field('Existing Gmail tag (optional)', 'gmailTag', { attrs:'placeholder="e.g. board" maxlength="49" autocomplete="off" autocapitalize="none" spellcheck="false"' }) +
+      '<p class="hint">If you already forward to parent+board@gmail.com, enter board to receive the same notices here. Leave blank for a new family address.</p>' +
+      '<div class="actions"><button type="submit" class="button primary"' + (s.online === false ? ' disabled' : '') + '>Connect family Gmail</button>' + firstEmailGuide + '</div></form>' +
+      (s.online === false ? '<p class="hint">Connect to the internet to choose an inbox.</p>' : '') + localNotice +
       '<section class="form-section"><h3>Why does Google show a warning?</h3><p>Google labels apps that have yet to complete verification for this mailbox permission. KinDay searches for mail addressed to your family and reads the selected message on this device. The permission itself covers the whole mailbox.</p>' +
       external('Google’s explanation of Gmail permissions', 'https://developers.google.com/workspace/gmail/api/auth/scopes') + '</section>' +
       rowButton('Add from email', 'Paste a message or open an .eml file on this device without connecting Gmail.', 'describe', '', 'mail', 'email')];
@@ -63,13 +67,19 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
       ? rowButton('Review forwarded mail', 'Choose what to add to your calendar.', 'forwarded-mail', '', 'inbox')
       : '<p>To review mail on this device, connect the Gmail account for this address.</p>' + connect) : '') +
     (owner && s.gmailAvailable && connectedAddress(s) === address ? '<div data-device-checks>' + deviceChecks(s) + '</div>' + firstEmailGuide : '') +
+    (owner && s.privateFamily && s.gmailAvailable && connectedAddress(s) === address ? section('Club and school senders',
+      '<p>Add an exact sender to include their original emails in this inbox. KinDay checks the sender with Gmail before reading. Approved emails use the reader selected for these checks while KinDay is open.</p>' +
+      (s.settings?.gmailSources || []).map(sender => '<div class="actions"><span>' + H(sender) + '</span>' +
+        btn('Remove', 'gmail-source-remove', { value:sender, title:'Remove ' + sender }) + '</div>').join('') +
+      '<form data-form="gmail-source" data-sources="' + H(JSON.stringify(s.settings?.gmailSources || [])) + '"><label class="field">Club or school email address<input name="sender" type="email" placeholder="coach@example.com" required></label>' +
+      submit('Add sender') + '</form>') : '') +
     (owner && s.privateFamily && !s.localFamily && connectedAddress(s) === address &&
       (s.gmailSyncAvailable || modal.lastGoogleRun || modal.pairPending) ? googleSyncSetup(modal, s.gmailSyncAvailable, s.online) : '') +
     (owner && s.gmailAvailable && connectedAddress(s) === address ? section('Family senders',
       (s.privateFamily ? '<p>In Family members, add each person’s forwarding email to their profile once. Their next clear notice to the family address is added automatically when Gmail confirms the sender. Clear the field to stop their automatic imports.</p>' :
         '<p>Members with editing access can forward from their household account email. Their next clear notice to the family address is added automatically when Gmail confirms the sender.</p>') +
         btn('Family members','people')) : '') +
-    section('Reader for forwarded mail', '<p>Checks use on-device rules by default. To use your model for approved forwards during this session, open Import reader and tick the automatic checks option. Unclear notices stay in Review forwarded mail.</p>' +
+    section('Reader for forwarded mail', '<p>Checks use on-device rules by default. To use your model for approved notices during this session, open Import reader and tick the automatic checks option. Unclear notices stay in Review forwarded mail.</p>' +
       (owner ? btn('Import reader', 'import-reader') : '')) +
     '<section class="form-section"><h3>Forward future messages automatically</h3><ol class="forwarding-steps"><li>On a computer, open the Gmail account that receives the original notices. Go to <b>Settings → See all settings → Forwarding and POP/IMAP</b> (or <b>Forwarding</b>). Choose <b>Add a forwarding address</b> and paste the full family address above.</li>' +
       '<li>Open the confirmation email in the receiving family inbox and confirm the address.</li>' +

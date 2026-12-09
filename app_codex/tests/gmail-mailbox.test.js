@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from '../web/gmail-mailbox.js';
+import { existingGmailAddress, gmailMailboxProfile, listGmailMessages, newGmailAddress, readAutomaticPage, readGmailMessage } from '../web/gmail-mailbox.js';
 import { approvedForward } from '../shared/gmail-approval.js';
 
 const mailbox = 'demo.parent@gmail.com';
@@ -63,7 +63,52 @@ test('the receiving address uses a unique opaque tag and a verified personal Gma
   assert.notEqual(newGmailAddress(mailbox), newGmailAddress(mailbox));
   assert.throws(() => newGmailAddress('teacher@school.example'), /personal Gmail/);
   assert.throws(() => newGmailAddress(mailbox, 'invalid'), /Reconnect/);
-  await assert.rejects(listGmailMessages('simulated-token', 'name+foo@gmail.com'), /household address/);
+  await assert.rejects(listGmailMessages('simulated-token', mailbox), /household address/);
+});
+
+test('a family can follow its existing tag without reading another tag or the ordinary inbox', async t => {
+  const tagged = existingGmailAddress(mailbox, ' +Board ');
+  assert.equal(tagged, 'demo.parent+board@gmail.com');
+  for (const invalid of ['', '+', 'board@gmail.com', 'board OR inbox', 'one+two', 'a'.repeat(49)])
+    assert.throws(() => existingGmailAddress(mailbox, invalid), /only the Gmail tag/);
+  const entries = [envelope('family','To',tagged),envelope('other','To',alias),envelope('inbox','To',mailbox)];
+  mockApi(t, url => {
+    if (url.pathname.endsWith('/messages')) {
+      assert.equal(url.searchParams.get('q'), '{to:' + tagged + ' cc:' + tagged + ' deliveredto:' + tagged + '}');
+      return { messages:entries.map(({id}) => ({id})) };
+    }
+    return entries.find(entry => entry.id === url.pathname.split('/').pop());
+  });
+  const page = await listGmailMessages('simulated-token', tagged);
+  assert.deepEqual(page.messages.map(({id}) => id), ['family']);
+});
+
+test('direct club mail requires an opted-in authenticated sender in both the headers and body responses', async t => {
+  const sender = 'office@club.example', sources = [sender], accepted = [], bodies = [];
+  const from = Date.parse(sent), end = from + 60000;
+  const calls = mockApi(t, url => {
+    if (url.pathname.endsWith('/messages')) {
+      assert.ok(url.searchParams.get('q').includes('from:' + sender));
+      return {messages:['legit','unselected','unauthenticated','changed','spam'].map(id => ({id}))};
+    }
+    const id = url.pathname.split('/').pop(), full = url.searchParams.get('format') === 'full';
+    const row = envelope(id,'To',mailbox,id === 'spam' ? ['SPAM'] : ['INBOX']);
+    row.payload.headers.push({name:'From', value:id === 'unselected' ? 'sub@club.example' : sender},
+      {name:'Authentication-Results',value:'mx.google.com; dmarc=' +
+        (id === 'unauthenticated' || (id === 'changed' && full) ? 'fail' : 'pass') + ' header.from=club.example'});
+    if (full) bodies.push(id);
+    return row;
+  });
+  await readAutomaticPage('simulated-token',alias,{from,end},msg => accepted.push(msg.id),undefined,undefined,sources);
+  assert.deepEqual(accepted,['legit']);
+  assert.deepEqual(bodies,['legit','changed']);
+  const manual = await listGmailMessages('simulated-token',alias,{sources});
+  assert.deepEqual(manual.messages.map(row=>row.id),['legit','changed']);
+  await assert.rejects(readGmailMessage('simulated-token',alias,'changed',sources),/no longer/);
+  await assert.rejects(readGmailMessage('simulated-token',alias,'legit',[]),/not addressed/);
+  const count = calls.length;
+  await assert.rejects(listGmailMessages('simulated-token',alias,{sources:['other OR in:inbox']}),/sender addresses/);
+  assert.equal(calls.length,count);
 });
 
 test('one bounded page verifies To, Cc and Delivered-To per message before returning any subject', async t => {

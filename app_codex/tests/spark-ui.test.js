@@ -116,9 +116,10 @@ test('a configured Spark installation offers the owner a Gmail chooser and expos
   const setup = modal(ready, 'forwarding');
   assert.match(setup, /Use your existing Gmail inbox/);
   assert.doesNotMatch(setup, /accounts\.google\.com\/signup/);
-  assert.ok(hasAction(setup, 'gmail-connect'));
+  assert.match(setup, /data-form="connect-family-mail"/);
   assert.equal(hasAction(setup, 'copy'), false);
-  assert.doesNotMatch(setup, /<input|[a-z0-9._+-]+@gmail\.com/i);
+  assert.match(setup, /Existing Gmail tag \(optional\)/);
+  assert.doesNotMatch(setup, /name="gmailTag"[^>]+value="[^"]+"/);
   const address = 'fictional+family-test@gmail.com';
   const connected = { ...ready, settings: { gmailForwarding: { address, status: 'connected' } } };
   const owner = modal(connected, 'forwarding');
@@ -137,8 +138,7 @@ test('a configured Spark installation offers the owner a Gmail chooser and expos
     assert.ok(hasAction(shared, 'copy'));
     for (const action of ['gmail-connect', 'gmail-disconnect', 'forwarded-mail']) assert.equal(hasAction(shared, action), false);
   }
-  assert.equal(hasAction(modal({ ...ready, online: false }, 'forwarding'), 'gmail-connect'), true);
-  assert.match(modal({ ...ready, online: false }, 'forwarding'), /data-action="gmail-connect"[^>]+disabled/);
+  assert.match(modal({ ...ready, online: false }, 'forwarding'), /disabled>Connect family Gmail/);
   assert.ok(!modal({ ...connected, gmailAvailable: false }, 'forwarding').includes(address));
   assert.ok(!modal({ ...connected, mode: 'demo' }, 'forwarding').includes(address));
 });

@@ -102,6 +102,10 @@ function unchanged(row, fields) {
 
 function legacyFields(group, row, zone) {
   const fields = scheduleFields(group, row);
+  if (group === 'events' && plain(fields.attendBy)) {
+    fields.attendBy = Object.fromEntries(Object.entries(fields.attendBy)
+      .map(([person,answer]) => [person, plain(answer) && Object.hasOwn(answer,'v') ? answer.v : answer]));
+  }
   if (
     (group === 'routine' || group === 'timetable') &&
     typeof fields.day === 'string' &&
@@ -126,6 +130,70 @@ function legacyFields(group, row, zone) {
     fields.end = wallKey(instant(fields.start, zone).getTime() + duration * 60_000, zone).slice(0, 16);
   }
   return fields;
+}
+
+const comparisonGroups = ['events', 'routine', 'timetable', 'breaks', 'todos'];
+
+// Compare the fields KinDay imports. Source IDs take precedence over a unique
+// title/person/date match for entries added independently after the first import.
+export function compareScheduleExport(document, state) {
+  const source = document?.format ? document.records : document;
+  const groups = comparisonGroups.filter(group => source && Object.hasOwn(source, group));
+  if (!groups.length) throw Error('Choose a board or KinDay JSON export containing schedule items.');
+  const imported = previewHouseholdImport(document, {household:state.household, people:state.people});
+  const report = {matched:0, changed:[], fileOnly:[], familyOnly:[], warnings:imported.warnings};
+  const matchedEventIds = new Map();
+  function comparable(group, fields) {
+    const data = {...fields};
+    const people = data.personIds ?? data.who ?? [data.kid || data.person || data.personId];
+    for (const field of ['who','person','personId','kid','attendAt','doneAt','hiddenAt']) delete data[field];
+    data.personIds = [...new Set(people.filter(p => p && p !== 'both'))].sort();
+    if (group === 'events') {
+      data.status ||= 'confirmed';
+      data.optional ??= false;
+      data.hidden ??= false;
+    }
+    if (group === 'todos') data.done ??= false;
+    return Object.fromEntries(Object.entries(data).filter(([,v]) => v != null && v !== ''));
+  }
+  function identity(group, row) {
+    const name = row.title || row.label;
+    const when = row.date || row.from || row.due || row.start || row.day;
+    if (!name || !when) return null;
+    const slot = group === 'routine' || group === 'timetable' ? [row.date || row.day, row.start] : String(when).slice(0,10);
+    return JSON.stringify([name.trim().toLowerCase(),row.personIds,slot]);
+  }
+  for (const group of groups) {
+    const file = new Map(imported.records.filter(r => r.collection === group).map(r => [r.id, comparable(group,r.fields)]));
+    const family = new Map(rowsOf(group, state[group]).map(r => [r.id, comparable(group,legacyFields(group,r,state.household.timezone))]));
+    if (group === 'todos') for (const row of file.values()) {
+      if (matchedEventIds.has(row.eventId)) row.eventId = matchedEventIds.get(row.eventId);
+    }
+    function compare(id, otherId) {
+      const a = file.get(id), b = family.get(otherId);
+      if (group === 'events') matchedEventIds.set(id,otherId);
+      const fields = [...new Set([...Object.keys(a),...Object.keys(b)])].filter(k =>
+        JSON.stringify(canonical(a[k])) !== JSON.stringify(canonical(b[k])));
+      if (fields.length) report.changed.push({group, file:a, family:b, fields});
+      else report.matched++;
+      file.delete(id);
+      family.delete(otherId);
+    }
+    for (const id of file.keys()) if (family.has(id)) compare(id,id);
+    function byIdentity(records) {
+      const result = new Map();
+      for (const [id,row] of records) {
+        const key = identity(group,row);
+        if (key) result.set(key,result.has(key) ? null : id);
+      }
+      return result;
+    }
+    const other = byIdentity(family);
+    for (const [key,id] of byIdentity(file)) if (id && other.get(key)) compare(id,other.get(key));
+    for (const row of file.values()) report.fileOnly.push({group,row});
+    for (const row of family.values()) report.familyOnly.push({group,row});
+  }
+  return report;
 }
 
 function skipDependentRows(result, records, blocked, warnings) {

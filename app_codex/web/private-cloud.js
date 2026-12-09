@@ -187,6 +187,7 @@ async function makeSession(db, user, access, role, deleting, retireDevice) {
       const [old, link] = await Promise.all([tx.get(settings), tx.get(pointer)]);
       const row = await unpack(old);
       delete row.data.gmailAddress;
+      delete row.data.gmailSources;
       const revision = old.get('revision') + 1;
       const envelope = await sealVault({key, householdId:householdId + '_' + settings.id, revision, data:row});
       tx.set(settings,{...envelope,revision,ownerOnly:true});

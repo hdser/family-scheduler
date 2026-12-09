@@ -93,7 +93,7 @@ export function readerOptionsView(s, m) {
               '<p>In Settings → Email forwarding, connect the receiving Gmail account and turn on checks. KinDay checks every five minutes while open and online.</p>' +
               '<label class="check-row"><input type="checkbox" name="automatic"' +
               (same && current.automatic ? ' checked' : '') +
-              '>Also send approved Gmail forwards to this reader during automatic checks</label></section>'
+              '>Also send approved Gmail notices (forwards and selected direct senders) to this reader during automatic checks</label></section>'
             : s.deviceOnly ? '<p class="hint">This Android edition imports photos, pasted emails and email files manually. The web edition can connect Gmail for scheduled checks.</p>' : '')
         : '') +
       '<div class="form-footer">' +

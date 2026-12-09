@@ -1,4 +1,4 @@
-import { approvedForward, isMailboxOwner } from '../shared/gmail-approval.js';
+import { approvedForward, isFamilyGmailAddress, isMailboxOwner } from '../shared/gmail-approval.js';
 import { gcm } from '@noble/ciphers/aes';
 import { automaticMailRows, emailIdentity } from '../shared/mail-import.js';
 
@@ -248,7 +248,7 @@ function readPair(project, householdId, key) {
   } catch { throw Error('A newer setup is available. Open KinDay and start setup again.'); }
   if (input.householdId !== householdId || !/^[a-f0-9]{32}$/.test(input.capability) ||
       !/^[A-Za-z0-9_-]{43}$/.test(input.deliveryKey) ||
-      !/^[a-z0-9.]+\+(?:kinday-[a-f0-9]{12}|teamsheet-[a-f0-9]{24})@gmail\.com$/.test(input.address) ||
+      !isFamilyGmailAddress(input.address) ||
       !Array.isArray(input.people) || typeof input.timezone !== 'string')
     throw Error('Open the family and restart setup.');
   if (!isMailboxOwner(Gmail.Users.getProfile('me').emailAddress, input.address))
