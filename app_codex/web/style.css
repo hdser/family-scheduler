@@ -1852,6 +1852,8 @@ form[data-form="import"] [hidden] {
   .welcome-intro p { max-width: 38ch; margin-top: .5rem; }
 }
 @media (max-width: 355px) {
+  .topbar { padding-inline: 8px; }
+  .top-tools { gap: 0; }
   .form-grid {
     grid-template-columns: 1fr;
   }

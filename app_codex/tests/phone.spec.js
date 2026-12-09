@@ -1816,6 +1816,7 @@ test('connection indicator follows the device across phone and desktop views @de
   await expect(state).toHaveText('Offline');
   await page.reload();
   await expect(state).toHaveText('Offline');
+  if (await demo.isVisible()) await demo.click();
   await page.setViewportSize({width:1280, height:800});
   await page.emulateMedia({colorScheme:'dark'});
   await expect(page.locator('.household-name')).toBeVisible();
@@ -1859,7 +1860,7 @@ test('launch icon moves its gold dot once and respects reduced motion @descripti
   await page.reload();
   await expect(page.locator('.connection-status')).toBeVisible();
   await expect(page.locator('#app')).toHaveCSS('animation-name', 'none');
-  await expect(page.locator('.mobile-brand .brand-sun')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+  await expect(page.locator('.brand-mark:visible .brand-sun')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
 });
 
 test('installed shell opens offline and Android shared text becomes a review draft', async ({
