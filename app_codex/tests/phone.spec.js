@@ -2119,7 +2119,7 @@ test('the overview features the family activity with its time, school kit and wo
     const card = await hero.boundingBox(), overview = await page.locator('.day-overview').boundingBox();
     expect(card.y + card.height).toBeLessThanOrEqual(overview.y + 1);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-    expect((await hero.getByRole('button', {name:'Details'}).boundingBox()).height).toBeGreaterThanOrEqual(48);
+    expect(await hero.getByRole('button', {name:'Details'}).evaluate(el => el.offsetHeight)).toBeGreaterThanOrEqual(48);
   }
   await hero.getByRole('button', {name:'Details'}).click();
   await expect(page.getByRole('dialog').getByRole('heading', {name:'Handball'})).toBeVisible();
