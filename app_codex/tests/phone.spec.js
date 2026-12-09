@@ -1799,6 +1799,70 @@ test('calendar uses the artifact canvas and panel colors in light and dark mode'
   await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(14, 17, 23)');
   await expect(page.locator('.time-planner')).toHaveCSS('background-color', 'rgb(21, 26, 34)');
 });
+test('connection indicator follows the device across phone and desktop views @description', async ({page, context}) => {
+  await page.setViewportSize({width:320, height:720});
+  await page.goto('/');
+  const demo = page.getByRole('button', {name:'Explore the demo'});
+  const state = page.locator('.connection-status');
+  await expect(state).toHaveText('Online');
+  if (await demo.isVisible()) await demo.click();
+  await expect(page.locator('.topbar .connection-status')).toBeVisible();
+  const badge = await state.boundingBox(), tools = await page.locator('.top-tools').boundingBox();
+  expect(badge.x + badge.width).toBeLessThanOrEqual(tools.x);
+  await waitForOfflineShell(page);
+  await context.setOffline(true);
+  await expect(state).toHaveText('Offline');
+  await page.getByRole('button', {name:'Calendar', exact:true}).click();
+  await expect(state).toHaveText('Offline');
+  await page.reload();
+  await expect(state).toHaveText('Offline');
+  if (await demo.isVisible()) await demo.click();
+  await page.setViewportSize({width:1280, height:800});
+  await page.emulateMedia({colorScheme:'dark'});
+  await expect(page.locator('.household-name')).toBeVisible();
+  await expect(state).toBeVisible();
+  await context.setOffline(false);
+  await expect(state).toHaveText('Online');
+});
+
+test('launch icon moves its gold dot once and respects reduced motion @description', async ({page}) => {
+  // Hold the opening screen and its animation at the first frame for deterministic sampling.
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/main.js', async route => { await gate; await route.continue(); });
+  await page.route('**/style.css', async route => {
+    const response = await route.fetch();
+    await route.fulfill({response, body:await response.text() + '\n#app { animation-play-state: paused; }'});
+  });
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  try {
+    await page.goto('/', {waitUntil:'commit'});
+    const sun = page.locator('.launch-screen .brand-sun');
+    await expect.poll(() => sun.evaluate(el => el.getBBox().width)).toBe(16);
+    const positions = await sun.evaluate(el => {
+      const animation = document.querySelector('#app').getAnimations()[0];
+      const timing = animation.effect.getTiming();
+      const offsets = [0, .42, 1].map(fraction => {
+        animation.currentTime = fraction * timing.duration;
+        return new DOMMatrix(getComputedStyle(el).transform).m42;
+      });
+      animation.finish();
+      return {offsets, iterations:timing.iterations};
+    });
+    expect(positions).toEqual({offsets:[0, -16, 0], iterations:1});
+  } finally { release(); }
+  await expect(page.locator('.connection-status')).toBeVisible();
+  const demo = page.getByRole('button', {name:'Explore the demo'});
+  if (await demo.isVisible()) await demo.click();
+  await page.getByRole('button', {name:'Calendar', exact:true}).click();
+  expect(await page.locator('#app').evaluate(el => el.getAnimations().length)).toBe(0);
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.reload();
+  await expect(page.locator('.connection-status')).toBeVisible();
+  await expect(page.locator('#app')).toHaveCSS('animation-name', 'none');
+  await expect(page.locator('.brand-mark:visible .brand-sun')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+});
+
 test('installed shell opens offline and Android shared text becomes a review draft', async ({
   page,
   context,

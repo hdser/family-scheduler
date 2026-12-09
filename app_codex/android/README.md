@@ -6,7 +6,7 @@ The Play package opens the scheduler’s HTTPS site in a Trusted Web Activity, h
 
 From `app_codex`, run `npm run android:local-only`. Copy `build/artifacts/family-team-sheet-local-only.apk` to an Android 8 or newer phone, open it in Downloads and tap **Install**. Open **KinDay** to create your household. Settings lists the edition. If updating from Family Team Sheet Local, tap **Update** and open your existing family. The guide is in **Settings → How KinDay works**. You can import an existing schedule or start with an empty calendar.
 
-This internal debug package uses the application ID `app.family.teamsheet.localonly`. Its interface and calendar storage live on the device. The APK requests no Internet permission and disables Android backup. Export your schedule before uninstalling or clearing app storage.
+This internal debug package uses the application ID `app.family.teamsheet.localonly`. Its interface and calendar storage live on the device. Android reports connectivity changes to the header through the network-state permission. The APK requests no Internet permission and disables Android backup. Export your schedule before uninstalling or clearing app storage.
 
 ## Open the offline demo on your phone
 

@@ -47,7 +47,8 @@ export function icon(name, cls = '') {
   );
 }
 export function mark() {
-  return '<img class="brand-mark" src="/icons/kinday.svg" alt="" width="34" height="34">';
+  return '<svg class="brand-mark" aria-hidden="true" width="34" height="34" viewBox="0 0 128 128">' +
+    '<use href="/icons/kinday.svg#monogram"></use><use class="brand-sun" href="/icons/kinday.svg#sun"></use></svg>';
 }
 export const navs = [
   ['today', 'Today'],

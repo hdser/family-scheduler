@@ -139,6 +139,7 @@ test('a fresh phone can close Chrome and cold-start its calendar offline even if
     const cold = await phone.newPage();
     const result = await cold.goto(start);
     expect(result.fromServiceWorker()).toBe(true);
+    await expect(cold.locator('.connection-status')).toHaveText('Offline');
     await expect(cold.locator('.household-name')).toHaveText('Offline fixture home');
     await expect(cold.locator('main')).toContainText('Park rehearsal');
     await button(cold, 'Calendar').click();
@@ -242,6 +243,7 @@ test('a trusted phone reopens a queued private edit offline and delivers it to t
     await context.addInitScript(() => Object.defineProperty(navigator, 'onLine', {get: () => true}));
     await page.goto('/');
     await expect(page.locator('.household-name')).toHaveText(home);
+    await expect(page.locator('.connection-status')).toHaveText('Reconnecting');
     await expect(page.locator('#content')).toContainText(title);
     await expect(other.locator('#content')).not.toContainText(title);
     const local = await storedRecords(page);
@@ -249,6 +251,7 @@ test('a trusted phone reopens a queued private edit offline and delivers it to t
       expect(local.includes(text)).toBe(false);
     await context.setOffline(false);
     await expect(other.locator('#content')).toContainText(title, { timeout: 20000 });
+    await expect(page.locator('.connection-status')).toHaveText('Online');
     await page.reload();
     await expect(page.locator('#content')).toContainText(title);
   } finally { await viewer.close(); }
