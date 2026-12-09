@@ -374,6 +374,16 @@ test('independent encrypted households import the same source ID and compare onl
       }
     }
     await expect(dialog(page)).not.toContainText('Practice cup');
+    const journal = dialog(page);
+    await button(journal,'Open trial journal').click();
+    await button(journal,'Record a notice').click();
+    await journal.getByLabel('KinDay outcome').selectOption('Sent to review');
+    await button(journal,'Save notice').click();
+    await expect(journal).toContainText('Notice 1');
+    await button(dialog(other),'Open trial journal').click();
+    await expect(dialog(other)).toContainText('Record a notice');
+    await expect(dialog(other)).not.toContainText('Notice 1');
+    expect(await storedRecords(page)).not.toContain('Sent to review');
   } finally { await second.close(); }
 });
 

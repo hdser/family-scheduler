@@ -48,6 +48,30 @@ export async function updateDeviceLogoPack(s, change, active = () => true) {
   }
   throw Error('This device is updating its club library. Try again.');
 }
+// The optional trial log is encrypted on the device and never joins a household export.
+export async function deviceTrialJournal(scope, uid, change, active) {
+  const storageKey = 'trial-journal:' + JSON.stringify([scope,uid]);
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const saved = await localGet(storageKey);
+    const journal = saved ? await decrypt(saved) : {next:1,rows:[]};
+    if (!active()) throw Error('Open the trial household again.');
+    if (!change) return journal;
+    const updated = change(journal);
+    const key = saved?.key || await freshKey();
+    const envelope = {key,revision:crypto.randomUUID(),...await encrypt(key,updated)};
+    const commit = await updateLocal(storageKey, current => {
+      if (!active()) throw Error('Open the trial household again.');
+      if (current?.revision !== saved?.revision) {
+        if (!current) throw Error('The journal was cleared. Open it again.');
+        return {data:current,result:false};
+      }
+      return {data:envelope,result:true};
+    },null,scope);
+    if (commit.result) return updated;
+  }
+  throw Error('Another tab is saving the trial journal. Reopen it and try again.');
+}
+
 export async function deviceFamily(create = false, initialRows = []) {
   let saved = await localGet(localKey);
   if (create) {

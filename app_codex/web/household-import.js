@@ -1,4 +1,5 @@
-import { compareScheduleExport, previewHouseholdImport, readCalendarSchedule, scheduleExport } from '../shared/household-import.js';
+import { compareSchedules, comparisonSummary } from '../shared/schedule-comparison.js';
+import { prepareScheduleComparison, previewHouseholdImport, readCalendarSchedule, scheduleExport } from '../shared/household-import.js';
 import { readFixtureFile } from '../shared/fixture-source.js';
 import { decodeImport, exportLogoPack, importLogoRows, previewLogoImport } from './club-symbols.js';
 import { saveFile } from './file-export.js';
@@ -47,12 +48,19 @@ function comparisonView(s, m) {
   if (!m.report || m.scope !== scopeOf(s)) return [title,
     '<form data-form="compare-schedule"><label class="field">Board or KinDay export<input type="file" name="file" accept=".json,application/json" required></label>' +
     '<p>Choose the latest JSON export to compare it with ' + H(s.household.name) + '. This check runs on your device and changes neither schedule.</p>' +
-    submit('Compare schedules') + '</form>'];
+    submit('Compare schedules') + '</form>' + rowButton('Trial journal','Record how each system handled a notice on this device.','trial-journal','','calendar')];
   const r = m.report, pageSize = 10;
+  const keyOf = (group,id) => group + '/' + id;
+  const pairs = new Map(r.pairs.map(p => [keyOf(p.group,p.fileId),p]));
+  const suggestions = new Map(r.suggestions.map(p => [keyOf(p.group,p.fileId),p]));
+  const familyRows = new Map(r.familyOnly.map(p => [keyOf(p.group,p.id),p.row]));
+  const changed = new Set(r.changed.map(p => keyOf(p.group,p.fileId)));
   const entries = [
     ...r.changed.map(row => ({...row, label:'Different details', record:row.family})),
-    ...r.fileOnly.map(row => ({...row, label:'Only in export', record:row.row})),
+    ...r.fileOnly.map(row => ({...row, fileId:row.id, label:'Only in export', record:row.row})),
     ...r.familyOnly.map(row => ({...row, label:'Only in KinDay', record:row.row})),
+    ...r.pairs.filter(p => !changed.has(keyOf(p.group,p.fileId)))
+      .map(row => ({...row,label:'Identical details',record:row.family})),
   ];
   const pages = Math.ceil(entries.length / pageSize), page = Math.min(m.page || 0, Math.max(0, pages - 1));
   const labels = {meet:'Meeting time',start:'Start',end:'End',club:'Club',personIds:'People',attendBy:'Attendance by person',
@@ -60,7 +68,7 @@ function comparisonView(s, m) {
   function show(field, value) {
     if (value == null || value === '') return '—';
     if (field === 'club') return s.clubs?.find(c => c.id === value)?.name || value;
-    if (field === 'personIds') return value.map(id => s.people?.find(p => p.id === id)?.name || id).join(', ') || 'Everyone';
+    if (field === 'personIds') return value.map(id => id === 'both' ? 'Both (board)' : s.people?.find(p => p.id === id)?.name || id).join(', ') || 'Everyone';
     if (field === 'attendBy') return Object.entries(value).map(([id,answer]) =>
       (s.people?.find(p => p.id === id)?.name || id) + ' · ' + (answer === 'not' ? 'Not going' : answer)).join(', ') || '—';
     if (field === 'games') return value.map(game => [game.time, [game.home,game.away].filter(Boolean).join(' vs '), game.place]
@@ -68,16 +76,43 @@ function comparisonView(s, m) {
     if (typeof value === 'boolean') return value ? 'Yes' : 'No';
     return typeof value === 'object' ? JSON.stringify(value) : String(value);
   }
+  function entryLabel(group,row) {
+    return [itemPreview({collection:group,fields:row}), show('personIds',row.personIds), row.team, row.club && show('club',row.club), row.place].filter(Boolean).join(' · ');
+  }
+  function entryControls(item) {
+    if (!item.fileId) return '';
+    const key = keyOf(item.group,item.fileId), pair = pairs.get(key);
+    if (pair) return '<p>' + H(pair.reason) + '</p>' +
+      btn('Unpair entries','compare-unpair',{id:key,value:pair.familyId});
+    if (item.label !== 'Only in export') return '';
+    const suggestion = suggestions.get(key);
+    const controls = [];
+    if (suggestion) controls.push('<p><strong>Possible match in KinDay</strong><br>' +
+      H(entryLabel(item.group,familyRows.get(keyOf(item.group,suggestion.familyId)))) + '<br>' +
+      H(suggestion.reason) + '</p>' + btn('Pair these entries','compare-pair',{id:key,value:suggestion.familyId}));
+    if (m.choosing === key) {
+      const options = r.familyOnly.filter(x => x.group === item.group).map(x =>
+        '<option value="' + H(x.id) + '">' + H(entryLabel(x.group,x.row)) + '</option>').join('');
+      controls.push('<form data-form="comparison-pair" data-key="' + H(key) + '"><label class="field">KinDay entry' +
+        '<select name="familyId" required><option value="">Choose an entry</option>' + options + '</select></label>' +
+        submit('Pair selected entries') + '</form>' + btn('Cancel selection','compare-choose'));
+    } else if (r.familyOnly.some(x => x.group === item.group)) {
+      controls.push(btn(suggestion ? 'Choose a different entry' : 'Find a KinDay entry','compare-choose',{id:key}));
+    }
+    return controls.join('');
+  }
   const results = entries.slice(page * pageSize,(page + 1) * pageSize).map(item =>
-    section(itemPreview({collection:item.group,fields:item.record}), '<p>' + H(item.label) + ' · ' + H(names[item.group][0]) + '</p>' +
+    section(entryLabel(item.group,item.record), '<p>' + H(item.label) + ' · ' + H(names[item.group][0]) + '</p>' +
       (item.fields || []).map(k => '<p><strong>' + H(labels[k] || k) + '</strong><br>Export · ' + H(show(k,item.file[k])) +
-        '<br>KinDay · ' + H(show(k,item.family[k])) + '</p>').join(''))).join('');
+        '<br>KinDay · ' + H(show(k,item.family[k])) + '</p>').join('') + entryControls(item))).join('');
   return [title, '<p><strong>' + H(m.filename) + '</strong> compared with <strong>' + H(s.household.name) + '</strong>.</p>' +
     notes([r.matched + ' identical', r.changed.length + ' with different details', r.fileOnly.length + ' only in export',
-      r.familyOnly.length + ' only in KinDay']) + notes(r.warnings) + results +
+      r.familyOnly.length + ' only in KinDay']) + notes(r.warnings) +
+    (r.fileOnly.length && r.familyOnly.length ? '<p>Pair entries for this comparison when both describe the same item. Both schedules keep their original details.</p>' : '') +
+    btn('Save comparison counts','compare-save') + '<p>The file contains counts and field names only.</p>' + results +
     (pages > 1 ? '<div class="actions">' + btn('Previous', 'compare-page', {value:String(page-1),disabled:page===0}) +
       '<span>' + (page + 1) + ' / ' + pages + '</span>' + btn('Next', 'compare-page', {value:String(page+1),disabled:page+1===pages}) + '</div>' : '') +
-    btn('Choose another export','back')];
+    btn('Choose another export','back') + btn('Open trial journal','trial-journal')];
 }
 export function householdImportView(s, m) {
   if (!isOwner(s)) return ['Import schedule or logos', '<p>The household owner can import a schedule.</p>'];
@@ -130,7 +165,9 @@ export async function submitHouseholdImport({ store, s, m, open }, form) {
     let data;
     try { data = JSON.parse(text.replace(/^\uFEFF/, '')); }
     catch { throw Error('Choose a full JSON schedule export for this comparison.'); }
-    open({name:'comparison-result',filename:file.name,scope,report:compareScheduleExport(data,s)});
+    checkDestination(store?.state || s,scope);
+    const snapshot = prepareScheduleComparison(data,s);
+    open({name:'comparison-result',filename:file.name,user:s.user?.uid,scope,snapshot,pairs:[],separated:[],report:compareSchedules(snapshot)});
     return;
   }
   if (form.dataset.form === 'preview-schedule-import') {
@@ -176,6 +213,42 @@ export async function submitHouseholdImport({ store, s, m, open }, form) {
   open({ name: 'import-complete', result: { ...changes, logos: m.savedLogos,
     existing: m.plan.existing + changes.existing, conflicts: m.plan.conflicts + changes.conflicts } }, true);
 }
+export async function reviewComparison(s,m,action,key,familyId) {
+  checkDestination(s,m?.scope);
+  if (!m?.snapshot || !m.report || m.name !== 'comparison-result') throw Error('Choose the export again.');
+  const [group,fileId] = (key || '').split('/');
+  const matches = p => p.group === group && p.fileId === fileId && p.familyId === familyId;
+  if (action === 'compare-save') {
+    const json = JSON.stringify(comparisonSummary(m.report),null,2);
+    return saveFile(new Blob([json],{type:'application/json'}),'kinday-comparison-counts.json');
+  }
+  if (action === 'compare-choose') {
+    m.choosing = key;
+    return;
+  }
+  const pair = {group,fileId,familyId};
+  if (action === 'compare-pair') {
+    const available = (rows,id) => rows.some(r => r.group === group && r.id === id);
+    if (!available(m.report.fileOnly,fileId) || !available(m.report.familyOnly,familyId))
+      throw Error('Choose two unpaired entries of the same kind.');
+    m.separated = m.separated.filter(p => !matches(p));
+    m.pairs.push(pair);
+  } else if (action === 'compare-unpair') {
+    if (!m.report.pairs.some(matches)) throw Error('These entries are no longer paired.');
+    m.pairs = m.pairs.filter(p => !matches(p));
+    if (group === 'events') {
+      // A linked reply may have been accepted on the strength of this event pairing.
+      const todos = m.snapshot.records.find(r => r.group === 'todos');
+      const linked = new Set(todos?.file.filter(([,row]) => row.eventId === fileId).map(([id]) => id));
+      m.pairs = m.pairs.filter(p => p.group !== 'todos' || !linked.has(p.fileId));
+    }
+    m.separated.push(pair);
+  } else throw Error('Unknown comparison action.');
+  m.choosing = '';
+  m.page = 0;
+  m.report = compareSchedules(m.snapshot,m.pairs,m.separated);
+}
+
 export async function exportHouseholdSchedule(s, store, day) {
   const scope = scopeOf(s);
   checkDestination(s, scope);

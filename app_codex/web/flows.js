@@ -57,7 +57,8 @@ import { emailReviewView, forwardedMailView, openEmailReview, saveEmailSelection
 import { looksLikeEmail } from './email-share.js';
 import { seriesSummary, weekdays, weeklyRecap, weeklySpan } from './weekly-event.js';
 import { exportPossibleEvents, possibleEventPicker, personalCalendarActions } from './match-calendars.js';
-import { householdImportView, submitHouseholdImport } from './household-import.js';
+import { trialJournalView, saveTrialEntry } from './trial-journal.js';
+import { householdImportView, reviewComparison, submitHouseholdImport } from './household-import.js';
 import { fixtureImportView, submitFixtureImport } from './fixture-import.js';
 import { gmailFilterXml } from './gmail-filter.js';
 import { canUseFamilyGmail, familyMailAddress, gmailForwardingStatus, gmailForwardingView } from './gmail-forwarding-ui.js';
@@ -1616,6 +1617,9 @@ export function modalContent(s, u, m) {
     }
     case 'help-guide':
       return helpGuide(s, m);
+    case 'trial-journal':
+    case 'trial-entry':
+      return trialJournalView(s,m);
     case 'schedule-import':
     case 'schedule-compare':
     case 'comparison-result':
@@ -1895,6 +1899,8 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     if (await exportPossibleEvents(s, m, form)) notify('Possible events calendar ready.');
     return;
   }
+  if (type === 'trial-entry') return saveTrialEntry({store,s,m,back,notify},form);
+  if (type === 'comparison-pair') return reviewComparison(s,m,'compare-pair',form.dataset.key,v('familyId'));
   if (['preview-schedule-import','apply-schedule-import','compare-schedule'].includes(type))
     return submitHouseholdImport({ store, s, m, open }, form);
   if (type.startsWith('symbol-') || type === 'club-edit')

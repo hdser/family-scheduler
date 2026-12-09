@@ -1,3 +1,4 @@
+import { changeTrialEntry, downloadTrialJournal } from './trial-journal.js';
 import { readerFor, readWithAi } from './import-reader.js';
 import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
@@ -15,7 +16,7 @@ import { updateSeriesPreview } from './weekly-event.js';
 import { canReadForwardedMail, openEmailReview, updateEmailSelection } from './email-review.js';
 import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
-import { exportHouseholdSchedule } from './household-import.js';
+import { exportHouseholdSchedule, reviewComparison } from './household-import.js';
 import { clearImagePreviews, selectImportImages, showImportImages, updateImportSubmit } from './image-import.js';
 import { H, icon, btn, canEdit, personName, shortDate } from './ui.js';
 
@@ -226,6 +227,10 @@ function forgetEmailInputs() {
   }
   return clearedEmail;
 }
+function clearComparison(m) {
+  if (m?.name !== 'comparison-result') return;
+  for (const key of ['snapshot','report','pairs','separated','choosing','filename']) delete m[key];
+}
 function dismiss() {
   clearImagePreviews(sheet);
   const clearedEmail = forgetEmailInputs();
@@ -245,7 +250,10 @@ function dismiss() {
         clearedImages = true;
       }
       if (modal.name === 'private-link') delete modal.link;
-      if (modal.name === 'comparison-result') delete modal.report;
+      clearComparison(modal);
+      if (modal.name === 'trial-entry' || modal.name === 'trial-journal') {
+        delete modal.row; delete modal.parent; delete modal.journal; delete modal.deletePending;
+      }
       if (modal.name === 'forwarded-mail') {
         delete modal.messages;
         delete modal.nextPageToken;
@@ -475,6 +483,8 @@ function draw() {
   loadSymbols(s, draw);
   if (stack.some(m => (m.name === 'forwarded-mail' || m.forwardedId) &&
       (!canReadForwardedMail(s) || m.household !== s.household?.id || m.user !== s.user?.uid))) dismiss();
+  if (stack.some(m => (m.name === 'comparison-result' || m.name.startsWith('trial-')) &&
+      (!['owner','admin'].includes(s.role) || (m.user !== undefined && m.user !== s.user?.uid)))) dismiss();
   void syncScheduleSymbols(s, store.importSchedule, notify);
   if (scope && s.household?.id !== scope) {
     historyModals.clear();
@@ -608,6 +618,37 @@ async function loadForwardedMail(list, more) {
 async function handle(t) {
   const { action: a, id = '', value = '', person = '' } = t.dataset,
     act = (name, p = {}) => store.action(name, p);
+  if (a === 'trial-journal') {
+    const parent = stack.at(-1), household = s.household.id;
+    const journal = await store.trialJournal(household);
+    if (parent === stack.at(-1)) open({name:a,journal,household,user:s.user?.uid});
+    return;
+  }
+  if (a.startsWith('trial-')) {
+    const m = stack.at(-1);
+    if (m?.household !== s.household?.id || !['owner','admin'].includes(s.role))
+      throw Error('Open the trial journal again.');
+    if (m.name === 'trial-journal') {
+      if (a === 'trial-new' || a === 'trial-edit') {
+        const row = a === 'trial-edit' ? m.journal.rows.find(r => String(r.number) === id) : null;
+        if (a === 'trial-edit' && !row) throw Error('Reopen the trial journal.');
+        open({name:'trial-entry',household:m.household,user:s.user?.uid,row,parent:m});
+      } else if (a === 'trial-export') {
+        const journal = await store.trialJournal(m.household);
+        if (stack.at(-1) === m && await downloadTrialJournal(journal)) notify('Trial journal exported.');
+      } else if (a === 'trial-page') {
+        m.page = Number(value); drawSheet(true);
+      }
+    } else if (m.name === 'trial-entry' && m.row) {
+      if (a === 'trial-remove' && m.deletePending) {
+        m.parent.journal = await store.trialJournal(m.household,j => changeTrialEntry(j,m.row,null));
+        if (stack.at(-1) === m) { back(); notify('Notice deleted.'); }
+      } else {
+        m.deletePending = a === 'trial-delete'; drawSheet(true);
+      }
+    }
+    return;
+  }
   if (a === 'compare-page') {
     const m = stack.at(-1);
     if (m?.name === 'comparison-result' && m.report) {
@@ -615,6 +656,13 @@ async function handle(t) {
       drawSheet(true);
       sheet.querySelector('.sheet-body')?.scrollTo(0,0);
     }
+    return;
+  }
+  if (['compare-pair','compare-unpair','compare-choose','compare-save'].includes(a)) {
+    const saved = await reviewComparison(s,stack.at(-1),a,id,value);
+    if (a === 'compare-save') {
+      if (saved) notify('Comparison counts saved.');
+    } else drawSheet(true);
     return;
   }
   if (a === 'symbol-page') {
@@ -1308,6 +1356,7 @@ document.addEventListener('submit', async (e) => {
   if (button) button.disabled = true;
   try {
     await submitFlow({ store, s, u: ui, m: stack.at(-1) || {}, open, back, close, notify }, form, button);
+    if (form.dataset.form === 'comparison-pair') drawSheet(true);
     if (form.dataset.form === 'email-selection') forgetEmailInputs();
     if (form.dataset.form === 'google-calendar' && stack.at(-1)?.name === 'google-calendar') drawSheet(true);
     if (['connect-family-mail','gmail-source'].includes(form.dataset.form) && stack.at(-1)?.name === 'forwarding') drawSheet(true);
@@ -1493,7 +1542,10 @@ window.addEventListener('popstate', () => {
   const trail = historyModals.get(pageDepth());
   const previous = stack.at(-1);
   if (previous?.name === 'private-link' && previous !== trail?.at(-1)) delete previous.link;
-  if (previous !== trail?.at(-1)) clearForwardedReview(previous);
+  if (previous !== trail?.at(-1)) {
+    clearForwardedReview(previous);
+    clearComparison(previous);
+  }
   if (trail) {
     stack.splice(0, stack.length, ...trail);
     openedLink = location.search;
