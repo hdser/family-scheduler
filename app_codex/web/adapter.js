@@ -7,7 +7,7 @@ import { planForward } from './forwarded-updates.js';
 import { dayKey } from '../shared/schedule.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
 import { familyMetadata, initialPrivateRows, importPrivateSchedule, migrationMatches, privateData, privateLink, privateRecord, readPrivateLink, scheduleForMigration } from './private-agenda.js';
-import { deviceFamily, forgetTrustedFamily, hasDeviceFamily, logoStorageKey, readDeviceLogoPack, readTrustedFamily, saveTrustedFamily, updateDeviceLogoPack } from './private-device.js';
+import { deviceFamily, deviceTrialJournal, forgetTrustedFamily, hasDeviceFamily, logoStorageKey, readDeviceLogoPack, readTrustedFamily, saveTrustedFamily, updateDeviceLogoPack } from './private-device.js';
 import { keepDeviceStorage, prepareOfflineLaunch } from './offline-install.js';
 import { runtime } from './firebase-config.js';
 import { clearLocal, localGet, localSet, localDelete, ownedDraft, saveDraft, listDrafts } from './local.js';
@@ -1058,6 +1058,15 @@ function gmailHousehold(online = true) {
   return state.household.id;
 }
 export const store = {
+  async trialJournal(household, change) {
+    const openedAt = epoch, uid = state.user?.uid, current = scope;
+    const active = () => current && scope === current && epoch === openedAt && state.user?.uid === uid &&
+      state.household?.id === household && ['owner','admin'].includes(state.role) && !state.deletingAccount;
+    if (!active()) throw Error('Open the trial household as its owner.');
+    const journal = await deviceTrialJournal(current,uid,change,active);
+    if (!active()) throw Error('Open the trial household again.');
+    return journal;
+  },
   connectGoogleCalendar: () => calendarSync.connect(),
   startGoogleCalendar: choice => calendarSync.start(choice),
   stopGoogleCalendar: () => calendarSync.stop(),

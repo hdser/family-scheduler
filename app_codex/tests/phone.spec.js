@@ -1567,44 +1567,99 @@ test('adding a weekly practice keeps the selected weekday and shows it alongside
   await expect(settings.getByRole('button', { name: 'Work', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('a new family imports its baseline and compares a later board export without applying it @description', async ({page}) => {
-  if (process.env.TS_DESCRIPTION_SOURCE === '1') {
-    await page.route('**/firebase-config.js', route => route.fulfill({contentType:'text/javascript',
-      body:'export const runtime = { spark:true, firebase:{projectId:"demo-parallel"}, gmailClientId:"trial.apps.googleusercontent.com" };'}));
-  } else test.skip(!process.env.TS_TEST_URL, 'Uses the shared edition.');
-  await page.goto('/');
-  const create = page.getByRole('button',{name:'Create a private household'});
-  await create.or(page.getByRole('heading',{name:'Today',exact:true})).first().waitFor();
-  test.skip(!await create.isVisible(), 'The bundled demo has no household setup.');
-  await create.click();
-  const sheet = page.getByRole('dialog');
-  await sheet.getByLabel('Household name').fill('Pine family');
-  await sheet.getByRole('button',{name:'Create household',exact:true}).click();
-  await page.getByRole('button',{name:/^Import your schedule/}).click();
-  const board = {format:'family-team-sheet',version:1,family:{kids:[{id:'p',name:'Mira'}]},
-    records:{events:{cup:{kid:'p',title:'Junior cup',start:'2026-12-12T09:40',end:'2026-12-12T13:30',meet:'09:00'}}}};
-  const upload = () => sheet.locator('input[type=file]').setInputFiles({name:'board.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(board))});
-  await upload();
-  await sheet.getByRole('button',{name:'Preview import',exact:true}).click();
-  await expect(sheet).toContainText('Pine family');
-  await sheet.getByRole('button',{name:'Import',exact:true}).click();
-  await expect(sheet.getByRole('heading',{name:'Import complete'})).toBeVisible();
-  await expect(sheet.getByRole('button',{name:/^Email forwarding/})).toBeVisible();
-  await expect(sheet.getByRole('button',{name:/^Google Calendar sync/})).toBeVisible();
-  await sheet.getByRole('button',{name:'Done'}).click();
-  await page.getByRole('button',{name:'Household settings'}).click();
-  await sheet.getByRole('button',{name:/^Compare schedules/}).click();
-  board.records.events.cup.meet = '08:45';
-  await upload();
-  await sheet.getByRole('button',{name:'Compare schedules',exact:true}).click();
-  await expect(sheet).toContainText('Export · 08:45');
-  await expect(sheet).toContainText('KinDay · 09:00');
-  await expect(sheet.getByRole('button',{name:'Import',exact:true})).toHaveCount(0);
-  await sheet.getByRole('button',{name:'Choose another export'}).click();
-  board.records.events.cup.meet = '09:00';
-  await upload();
-  await sheet.getByRole('button',{name:'Compare schedules',exact:true}).click();
-  await expect(sheet).toContainText('1 identical');
+test.describe('Parallel trial', () => {
+  // The source server normally serves the demo. Keep its service worker from caching
+  // that default configuration across this test's mocked private-household reload.
+  test.use({serviceWorkers:process.env.TS_DESCRIPTION_SOURCE === '1' ? 'block' : 'allow'});
+
+  test('a new family imports its baseline and compares a later board export without applying it @description', async ({page}) => {
+    if (process.env.TS_DESCRIPTION_SOURCE === '1') {
+      await page.route('**/firebase-config.js', route => route.fulfill({contentType:'text/javascript',
+        body:'export const runtime = { spark:true, firebase:{projectId:"demo-parallel"}, gmailClientId:"trial.apps.googleusercontent.com" };'}));
+    } else test.skip(!process.env.TS_TEST_URL, 'Uses the shared edition.');
+    await page.goto('/');
+    const create = page.getByRole('button',{name:'Create a private household'});
+    await create.or(page.getByRole('heading',{name:'Today',exact:true})).first().waitFor();
+    test.skip(!await create.isVisible(), 'The bundled demo has no household setup.');
+    await create.click();
+    const sheet = page.getByRole('dialog');
+    await sheet.getByLabel('Household name').fill('Pine family');
+    await sheet.getByRole('button',{name:'Create household',exact:true}).click();
+    await page.getByRole('button',{name:/^Import your schedule/}).click();
+    const board = {format:'family-team-sheet',version:1,family:{kids:[{id:'p',name:'Mira'}]},
+      records:{events:{cup:{kid:'p',title:'Junior cup',start:'2026-12-12T09:40',end:'2026-12-12T13:30',meet:'09:00'}}}};
+    const upload = () => sheet.locator('input[type=file]').setInputFiles({name:'board.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(board))});
+    await upload();
+    await sheet.getByRole('button',{name:'Preview import',exact:true}).click();
+    await expect(sheet).toContainText('Pine family');
+    await sheet.getByRole('button',{name:'Import',exact:true}).click();
+    await expect(sheet.getByRole('heading',{name:'Import complete'})).toBeVisible();
+    await expect(sheet.getByRole('button',{name:/^Email forwarding/})).toBeVisible();
+    await expect(sheet.getByRole('button',{name:/^Google Calendar sync/})).toBeVisible();
+    await sheet.getByRole('button',{name:'Done'}).click();
+    await page.getByRole('button',{name:'Household settings'}).click();
+    await sheet.getByRole('button',{name:/^Compare schedules/}).click();
+    board.records.events.cup.meet = '08:45';
+    await upload();
+    await sheet.getByRole('button',{name:'Compare schedules',exact:true}).click();
+    await expect(sheet).toContainText('Export · 08:45');
+    await expect(sheet).toContainText('KinDay · 09:00');
+    await expect(sheet.getByRole('button',{name:'Import',exact:true})).toHaveCount(0);
+    await sheet.getByRole('button',{name:'Choose another export'}).click();
+    board.records.events.cup.meet = '09:00';
+    await upload();
+    await sheet.getByRole('button',{name:'Compare schedules',exact:true}).click();
+    await expect(sheet).toContainText('1 identical');
+
+    await sheet.getByRole('button',{name:'Choose another export'}).click();
+    board.records.events.separate = {...board.records.events.cup,title:'Cup: Junior',meet:'08:15'};
+    delete board.records.events.cup;
+    await upload();
+    await sheet.getByRole('button',{name:'Compare schedules',exact:true}).click();
+    await expect(sheet).toContainText('Possible match in KinDay');
+    await sheet.getByRole('button',{name:'Pair these entries'}).click();
+    await expect(sheet).toContainText('Export · 08:15');
+    await expect(sheet).toContainText('KinDay · 09:00');
+    const download = page.waitForEvent('download');
+    await sheet.getByRole('button',{name:'Save comparison counts'}).click();
+    expect((await download).suggestedFilename()).toBe('kinday-comparison-counts.json');
+    await sheet.getByRole('button',{name:'Unpair entries'}).click();
+    await expect(sheet).toContainText('1 only in export');
+    await expect(sheet.getByRole('button',{name:'Pair these entries'})).toHaveCount(0);
+    await sheet.getByRole('button',{name:'Find a KinDay entry'}).click();
+    await sheet.getByLabel('KinDay entry').selectOption('cup');
+    await sheet.getByRole('button',{name:'Pair selected entries'}).click();
+    await expect(sheet).toContainText('Paired by you');
+    await expect(sheet).toContainText('KinDay · 09:00');
+    await sheet.getByRole('button',{name:'Open trial journal'}).click();
+    await sheet.getByRole('button',{name:'Record a notice'}).click();
+    await sheet.getByLabel('Notice source').selectOption('Family forward');
+    await sheet.getByLabel('Expected action').selectOption('Update');
+    await sheet.getByLabel('Artifact outcome').selectOption('Updated');
+    await sheet.getByLabel('KinDay outcome').selectOption('Sent to review');
+    await sheet.getByRole('button',{name:'Save notice'}).click();
+    await expect(sheet).toContainText('Notice 1 · Family forward');
+    await page.reload();
+    await page.getByRole('button',{name:'Household settings'}).click();
+    await sheet.getByRole('button',{name:/^Compare schedules/}).click();
+    await sheet.getByRole('button',{name:/^Trial journal/}).click();
+    await sheet.getByRole('button',{name:/Notice 1 · Family forward/}).click();
+    await expect(sheet.getByLabel('KinDay outcome')).toHaveValue('Sent to review');
+    await sheet.getByLabel('Parent minutes').fill('2');
+    await sheet.getByRole('button',{name:'Save notice'}).click();
+    const journalDownload = page.waitForEvent('download');
+    await sheet.getByRole('button',{name:'Export journal'}).click();
+    const exported = await (await journalDownload).createReadStream();
+    let json = '';
+    for await (const chunk of exported) json += chunk;
+    expect(JSON.parse(json).rows[0]).toMatchObject({number:1,source:'Family forward',kinday:'Sent to review',minutes:2});
+    expect(json).not.toMatch(/Mira|Pine|private-family|Junior cup/);
+    await sheet.getByRole('button',{name:/Notice 1 · Family forward/}).click();
+    await sheet.getByRole('button',{name:'Delete this notice'}).click();
+    await sheet.getByRole('button',{name:'Delete notice',exact:true}).click();
+    await expect(sheet.getByRole('heading',{name:'Trial journal'})).toBeVisible();
+    await expect(sheet.getByRole('button',{name:/Notice 1/})).toHaveCount(0);
+  });
 });
 
 test('a calendar screenshot saves without typing and the original photo reopens offline', async ({ page, context }) => {

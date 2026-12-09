@@ -1,6 +1,7 @@
 import { cleanFields, collections, complete, id, scheduleFields } from './records.js';
 import { symbolIndex } from './club-symbols.js';
 import { instant, wallKey } from './schedule.js';
+import { compareSchedules, comparisonFields } from './schedule-comparison.js';
 import { sameScheduleIdentity } from './schedule-persistence.js';
 export { readCalendarSchedule } from './ical-import.js';
 
@@ -134,66 +135,34 @@ function legacyFields(group, row, zone) {
 
 const comparisonGroups = ['events', 'routine', 'timetable', 'breaks', 'todos'];
 
-// Compare the fields KinDay imports. Source IDs take precedence over a unique
-// title/person/date match for entries added independently after the first import.
-export function compareScheduleExport(document, state) {
+// Keep only the compared fields in memory while the owner reviews this snapshot.
+export function prepareScheduleComparison(document, state) {
   const source = document?.format ? document.records : document;
   const groups = comparisonGroups.filter(group => source && Object.hasOwn(source, group));
   if (!groups.length) throw Error('Choose a board or KinDay JSON export containing schedule items.');
-  const imported = previewHouseholdImport(document, {household:state.household, people:state.people});
-  const report = {matched:0, changed:[], fileOnly:[], familyOnly:[], warnings:imported.warnings};
-  const matchedEventIds = new Map();
-  function comparable(group, fields) {
-    const data = {...fields};
-    const people = data.personIds ?? data.who ?? [data.kid || data.person || data.personId];
-    for (const field of ['who','person','personId','kid','attendAt','doneAt','hiddenAt']) delete data[field];
-    data.personIds = [...new Set(people.filter(p => p && p !== 'both'))].sort();
-    if (group === 'events') {
-      data.status ||= 'confirmed';
-      data.optional ??= false;
-      data.hidden ??= false;
-    }
-    if (group === 'todos') data.done ??= false;
-    return Object.fromEntries(Object.entries(data).filter(([,v]) => v != null && v !== ''));
-  }
-  function identity(group, row) {
-    const name = row.title || row.label;
-    const when = row.date || row.from || row.due || row.start || row.day;
-    if (!name || !when) return null;
-    const slot = group === 'routine' || group === 'timetable' ? [row.date || row.day, row.start] : String(when).slice(0,10);
-    return JSON.stringify([name.trim().toLowerCase(),row.personIds,slot]);
-  }
-  for (const group of groups) {
-    const file = new Map(imported.records.filter(r => r.collection === group).map(r => [r.id, comparable(group,r.fields)]));
-    const family = new Map(rowsOf(group, state[group]).map(r => [r.id, comparable(group,legacyFields(group,r,state.household.timezone))]));
-    if (group === 'todos') for (const row of file.values()) {
-      if (matchedEventIds.has(row.eventId)) row.eventId = matchedEventIds.get(row.eventId);
-    }
-    function compare(id, otherId) {
-      const a = file.get(id), b = family.get(otherId);
-      if (group === 'events') matchedEventIds.set(id,otherId);
-      const fields = [...new Set([...Object.keys(a),...Object.keys(b)])].filter(k =>
-        JSON.stringify(canonical(a[k])) !== JSON.stringify(canonical(b[k])));
-      if (fields.length) report.changed.push({group, file:a, family:b, fields});
-      else report.matched++;
-      file.delete(id);
-      family.delete(otherId);
-    }
-    for (const id of file.keys()) if (family.has(id)) compare(id,id);
-    function byIdentity(records) {
-      const result = new Map();
-      for (const [id,row] of records) {
-        const key = identity(group,row);
-        if (key) result.set(key,result.has(key) ? null : id);
-      }
-      return result;
-    }
-    const other = byIdentity(family);
-    for (const [key,id] of byIdentity(file)) if (id && other.get(key)) compare(id,other.get(key));
-    for (const row of file.values()) report.fileOnly.push({group,row});
-    for (const row of family.values()) report.familyOnly.push({group,row});
-  }
-  return report;
+  const personMap = new Map();
+  const imported = previewHouseholdImport(document, {household:state.household, people:state.people}, [], personMap);
+  const declared = [...rowsOf('kids', document.family?.kids),
+    ...rowsOf('people', source.people).filter(p => p.kind === 'child')];
+  const fileChildren = [...new Set(declared.map(p => personMap.get(p.id) || p.id))];
+  const familyChildren = rowsOf('people',state.people).filter(p => p.kind === 'child').map(p => p.id);
+  const records = groups.map(group => {
+    const target = rowsOf(group,state[group]);
+    const bothIds = new Set(target.filter(r => r.kid === 'both' && !r.personIds).map(r => r.id));
+    const file = imported.records.filter(r => r.collection === group).map(r => {
+      // A flat export may have no roster. An unchanged original ID with the literal
+      // "both" on each side still represents the same imported selection.
+      const children = !fileChildren.length && bothIds.has(r.id) && r.fields.kid === 'both' ? familyChildren : fileChildren;
+      return [r.id,comparisonFields(group,r.fields,children)];
+    });
+    const family = target.map(r => [r.id,comparisonFields(group,legacyFields(group,r,state.household.timezone),familyChildren)]);
+    return {group,file,family};
+  });
+  return {records,warnings:imported.warnings};
+}
+
+export function compareScheduleExport(document, state, pairs = []) {
+  return compareSchedules(prepareScheduleComparison(document,state),pairs);
 }
 
 function skipDependentRows(result, records, blocked, warnings) {
@@ -233,7 +202,7 @@ function skipDependentRows(result, records, blocked, warnings) {
   }
 }
 
-export function previewHouseholdImport(document, currentState = {}, logoRows = []) {
+export function previewHouseholdImport(document, currentState = {}, logoRows = [], people = new Map()) {
   if (!plain(document)) throw Error('Choose a board export, calendar or logo library.');
   if (document.format !== undefined && (document.format !== format || document.version !== 1))
     throw Error('This export format or version is unsupported.');
@@ -282,7 +251,6 @@ export function previewHouseholdImport(document, currentState = {}, logoRows = [
   records.people = peopleFrom(records, family, source, warnings);
   const clubConfig = new Map(rowsOf('family.clubs', family?.clubs).map((c) => [c.id, c]));
   const logo = symbolIndex(logoRows);
-  const people = new Map();
   const sourcePeople = new Set(records.people.map((row) => row.id)),
     claimedPeople = new Set();
   const blocked = new Set();

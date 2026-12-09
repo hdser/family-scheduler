@@ -5,7 +5,7 @@ import { emailItemId } from '../shared/mail-import.js';
 import { H, btn, canEdit, displayDateTime, field, options, selectField, submit } from './ui.js';
 
 let session;
-const personalModels = {
+export const personalModels = {
   anthropic: [[aiModels.anthropic, 'Claude Haiku 4.5'], ['claude-sonnet-4-6', 'Claude Sonnet 4.6']],
   openai: [[aiModels.openai, 'GPT-4.1 mini'], ['gpt-4.1', 'GPT-4.1']],
 };
