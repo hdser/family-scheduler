@@ -1,4 +1,4 @@
-import { approvedForward, isFamilyForward } from '../shared/gmail-approval.js';
+import { approvedDirectNotice, approvedForward, isFamilyForward, isFamilyGmailAddress, plainMailbox } from '../shared/gmail-approval.js';
 import { addressParser, decodeWords } from 'postal-mime';
 import { plainBody } from './email-file.js';
 
@@ -23,8 +23,11 @@ export function newGmailAddress(mailbox, tag) {
   return (local.length > 30 ? local.replaceAll('.', '') : local) + '+kinday-' + tag.slice(0, 12) + '@gmail.com';
 }
 
-export function isFamilyGmailAddress(value) {
-  return typeof value === 'string' && /^[a-z0-9]+(?:\.[a-z0-9]+)*\+(?:kinday-[a-f0-9]{12}|teamsheet-[a-f0-9]{24})@gmail\.com$/u.test(value);
+export function existingGmailAddress(mailbox, tag) {
+  const local = personalMailbox(mailbox).split('@')[0];
+  const address = local + '+' + tag.trim().replace(/^\+/, '').toLowerCase() + '@gmail.com';
+  if (!isFamilyGmailAddress(address)) throw Error('Enter only the Gmail tag, such as board. Use up to 48 letters, digits, dots, underscores or hyphens, starting with a letter or digit.');
+  return address;
 }
 
 function taggedAddress(value) {
@@ -60,27 +63,33 @@ function messagePath(id) {
   return 'messages/' + id;
 }
 
-function matchingSummary(message, id, address) {
+function matchingSummary(message, id, address, sources) {
   if (message.id !== id || message.labelIds?.some(label => ['SPAM', 'TRASH', 'DRAFT'].includes(label))) return null;
   const headers = message.payload?.headers || [];
   const addressed = headers.some(header => ['to', 'cc', 'delivered-to'].includes(header.name.toLowerCase()) &&
     addressParser(header.value, { flatten: true }).some(entry => entry.address?.toLowerCase() === address));
-  if (!addressed) return null;
+  if (!addressed && !approvedDirectNotice(message, sources)) return null;
   const subject = headers.find(header => header.name.toLowerCase() === 'subject')?.value || '';
   const date = new Date(Number(message.internalDate));
   return { id, subject: decodeWords(subject).replace(/[\r\n]+/gu, ' ').trim(),
     receivedAt: Number.isFinite(date.valueOf()) ? date.toISOString() : '' };
 }
 
-async function metadata(token, address, id) {
+async function metadata(token, address, id, sources) {
   const params = new URLSearchParams({ format: 'metadata', fields: 'id,internalDate,labelIds,payload(headers)' });
   for (const header of ['To', 'Cc', 'Delivered-To', 'Subject']) params.append('metadataHeaders', header);
-  return matchingSummary(await gmailGet(token, messagePath(id), params), id, address);
+  if (sources.length) for (const header of ['From','Authentication-Results']) params.append('metadataHeaders', header);
+  return matchingSummary(await gmailGet(token, messagePath(id), params), id, address, sources);
 }
 
-export async function listGmailMessages(token, value, { pageToken = '', since } = {}) {
+function sourceQuery(address, sources) {
+  if (sources.length > 20 || !sources.every(plainMailbox)) throw Error('Check the selected sender addresses.');
+  return '{' + ['to:' + address, 'cc:' + address, 'deliveredto:' + address, ...sources.map(sender => 'from:' + sender)].join(' ') + '}';
+}
+
+export async function listGmailMessages(token, value, { pageToken = '', since, sources = [] } = {}) {
   const address = taggedAddress(value);
-  let q = '{to:' + address + ' cc:' + address + ' deliveredto:' + address + '}';
+  let q = sourceQuery(address, sources);
   if (since !== undefined && since !== '') {
     const date = new Date(since);
     if (!Number.isFinite(date.valueOf())) throw Error('Choose a valid date for the Gmail search.');
@@ -95,7 +104,7 @@ export async function listGmailMessages(token, value, { pageToken = '', since } 
   // Only release a subject after checking the headers of that individual message.
   for (let i = 0; i < ids.length; i += 4) {
     const batch = await Promise.all(ids.slice(i, i + 4).map(async id => {
-      try { return await metadata(token, address, id); }
+      try { return await metadata(token, address, id, sources); }
       catch (error) { if (error.status === 404) return null; throw error; }
     }));
     messages.push(...batch.filter(Boolean));
@@ -128,11 +137,11 @@ function partsText(part, depth = 0) {
   return text ? [{ type, text }] : [];
 }
 
-export async function readGmailMessage(token, value, id) {
+export async function readGmailMessage(token, value, id, sources = []) {
   const address = taggedAddress(value);
-  if (!await metadata(token, address, id)) throw Error('This email was not addressed to this household.');
+  if (!await metadata(token, address, id, sources)) throw Error('This email was not addressed to this household or received from an approved source.');
   const message = await gmailGet(token, messagePath(id), new URLSearchParams({ format: 'full', fields: 'id,internalDate,labelIds,payload' }));
-  const summary = matchingSummary(message, id, address);
+  const summary = matchingSummary(message, id, address, sources);
   if (!summary) throw Error('This email is no longer available to this household.');
   const text = messageText(message);
   if (!text) throw Error('This email has no readable message text. If the schedule is in an image, import the image.');
@@ -148,9 +157,9 @@ function messageText(message) {
 
 // Keep the search window fixed as Gmail pages through it. Validate recipients and sender
 // approval from metadata before fetching a body, then recheck the full message.
-export async function readAutomaticPage(token, address, {from, end, pageToken}, onMessage, signal, isMember) {
+export async function readAutomaticPage(token, address, {from, end, pageToken}, onMessage, signal, isMember, sources = []) {
   taggedAddress(address);
-  const q = '{to:' + address + ' cc:' + address + ' deliveredto:' + address + '} after:' +
+  const q = sourceQuery(address, sources) + ' after:' +
     (Math.floor(from / 1000) - 1) + ' before:' + Math.floor(end / 1000);
   const params = new URLSearchParams({q, maxResults:String(pageSize), fields:'messages(id),nextPageToken'});
   if (pageToken) params.set('pageToken',pageToken);
@@ -165,9 +174,9 @@ export async function readAutomaticPage(token, address, {from, end, pageToken}, 
       for (const h of ['To','Cc','Delivered-To','From','Authentication-Results']) fields.append('metadataHeaders',h);
       const meta = await gmailGet(token,path,fields,signal);
       const received = Number(meta.internalDate);
-      if (meta.id !== id || !Number.isFinite(received) || received < from || received >= end ||
-          !isFamilyForward(meta,address)) continue;
-      if (!approvedForward(meta,address,approvedLabel,isMember)) {
+      if (meta.id !== id || !Number.isFinite(received) || received < from || received >= end) continue;
+      if (!approvedDirectNotice(meta,sources) && !approvedForward(meta,address,approvedLabel,isMember)) {
+        if (!isFamilyForward(meta,address)) continue;
         if (approvedLabel === undefined) {
           const labels = await gmailGet(token,'labels',new URLSearchParams({fields:'labels(id,name)'}),signal);
           approvedLabel = labels.labels?.find(label => label.name === 'KinDay/Auto')?.id || '';
@@ -175,7 +184,7 @@ export async function readAutomaticPage(token, address, {from, end, pageToken}, 
         if (!approvedForward(meta,address,approvedLabel,isMember)) continue;
       }
       const mail = await gmailGet(token,path,new URLSearchParams({format:'full',fields:'id,internalDate,labelIds,payload'}),signal);
-      if (mail.id !== id || !approvedForward(mail,address,approvedLabel,isMember)) continue;
+      if (mail.id !== id || (!approvedDirectNotice(mail,sources) && !approvedForward(mail,address,approvedLabel,isMember))) continue;
       let text;
       try { text = messageText(mail); } catch { continue; } // Leave unreadable or oversized messages for review.
       if (text) candidate = {id, text, receivedAt:new Date(received).toISOString(),

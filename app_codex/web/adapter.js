@@ -16,6 +16,7 @@ import { readDemo, updateDemo, demoJSON, demoKey, demoImport, applyDemoReview } 
 import { editBase, reviewedEdit } from './edits.js';
 import { applyScheduleRecords, importCounts, scheduleChunkSize, validateScheduleRecords } from '../shared/schedule-persistence.js';
 import { resetBatchSize } from '../shared/schedule-reset.js';
+import { plainMailbox } from '../shared/gmail-approval.js';
 import { demoResetTargets, matchingResetTargets, privateResetTargets, resetDemo, resetPrivateBatch, resetReview } from './schedule-reset.js';
 const collections = [
   'people',
@@ -857,11 +858,15 @@ function setPrivateRows(rows) {
   remote = { ...empty(), ...data };
   for (const key of collections) changes.observe(key,remote[key],remote.people);
   state.household = data.household;
-  const familyAddress = rows.find(row => row.collection === 'household' && row.id === 'settings')?.data.gmailAddress;
+  const mailSettings = rows.find(row => row.collection === 'household' && row.id === 'settings')?.data;
+  const familyAddress = mailSettings?.gmailAddress;
   state.settings.familyForwardingAddress = familyAddress || '';
   if (state.role === 'owner') {
     if (familyAddress) gmail.restore({ address: familyAddress });
     else if (gmail.settings) gmail.clear();
+    const sources = familyAddress && Array.isArray(mailSettings.gmailSources) ? mailSettings.gmailSources.filter(plainMailbox).slice(0,20) : [];
+    gmail.setSources?.(sources);
+    state.settings.gmailSources = sources;
     state.settings.gmailForwarding = gmail.settings;
   }
   state.teamSymbolsReady = true;
@@ -964,7 +969,8 @@ async function copyPrivateFamily(localOnly, fromLocal) {
   const rows = validateScheduleRecords(scheduleForMigration(before));
   const client = localOnly ? null : await privateClient();
   const metadata = { ...familyMetadata(before.household.name, before.household.timezone),
-    ...(fromLocal && state.settings.familyForwardingAddress ? { gmailAddress: state.settings.familyForwardingAddress } : {}) };
+    ...(fromLocal && state.settings.familyForwardingAddress ? { gmailAddress: state.settings.familyForwardingAddress,
+      gmailSources:state.settings.gmailSources || [] } : {}) };
   const target = localOnly ? await deviceFamily(true, initialPrivateRows(metadata, rows)) : await client.create();
   const destination = { mode: 'firebase', privateFamily: true, localFamily: localOnly,
     household: { id: target.access.householdId }, user: { uid: client?.uid || 'local' } };
@@ -1103,9 +1109,9 @@ export const store = {
     await privateSession.revokeRole(role === 'editor' ? 'adult' : 'viewer');
   },
   prepareGmailConsent: loadGmailConsent,
-  async setupGmailForwarding() {
+  async setupGmailForwarding(existingTag = '') {
     const active = epoch;
-    await gmail.connect(gmailHousehold());
+    await gmail.connect(gmailHousehold(), existingTag);
     if (active !== epoch) throw Error('Open Email forwarding in the current family.');
     if (privateSession) {
       const address = gmail.settings.address;
@@ -1124,6 +1130,21 @@ export const store = {
     if (!gmail.authorized) await gmail.connect(id);
     if (active !== epoch || !mailCheckScope()) throw Error('Open the current family mailbox.');
     await mailChecks.enable();
+  },
+  async updateGmailSource(value, remove = false) {
+    gmailHousehold(!state.localFamily);
+    const session = privateSession, address = gmail.settings?.address;
+    if (!session || !address) throw Error('Connect Gmail in your private household first.');
+    const sender = value.trim().toLowerCase();
+    if (!plainMailbox(sender)) throw Error('Enter one complete sender email address, such as coach@example.com.');
+    await session.write('household','settings', current => {
+      if (current.gmailAddress !== address) throw Error('The receiving inbox changed. Reopen Email forwarding.');
+      const sources = new Set(current.gmailSources || []);
+      if (remove) sources.delete(sender);
+      else sources.add(sender);
+      if (sources.size > 20) throw Error('A household can select up to 20 direct senders.');
+      return {...current, gmailSources:[...sources].sort()};
+    });
   },
   async disableForegroundMail() { gmailHousehold(false); await mailChecks.disable(); },
   async googleMailStatus() {
@@ -1157,7 +1178,7 @@ export const store = {
     await mailChecks.disable();
     if (privateSession && !state.localFamily) await privateSession.disconnectMail();
     else if (privateSession) await privateSession.write('household','settings', current => {
-      const { gmailAddress, ...settings } = current;
+      const { gmailAddress, gmailSources, ...settings } = current;
       return settings;
     });
     gmail.clear();

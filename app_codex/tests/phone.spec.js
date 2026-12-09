@@ -1567,6 +1567,46 @@ test('adding a weekly practice keeps the selected weekday and shows it alongside
   await expect(settings.getByRole('button', { name: 'Work', exact: true })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('a new family imports its baseline and compares a later board export without applying it @description', async ({page}) => {
+  if (process.env.TS_DESCRIPTION_SOURCE === '1') {
+    await page.route('**/firebase-config.js', route => route.fulfill({contentType:'text/javascript',
+      body:'export const runtime = { spark:true, firebase:{projectId:"demo-parallel"}, gmailClientId:"trial.apps.googleusercontent.com" };'}));
+  } else test.skip(!process.env.TS_TEST_URL, 'Uses the shared edition.');
+  await page.goto('/');
+  const create = page.getByRole('button',{name:'Create a private household'});
+  await create.or(page.getByRole('heading',{name:'Today',exact:true})).first().waitFor();
+  test.skip(!await create.isVisible(), 'The bundled demo has no household setup.');
+  await create.click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Household name').fill('Pine family');
+  await sheet.getByRole('button',{name:'Create household',exact:true}).click();
+  await page.getByRole('button',{name:/^Import your schedule/}).click();
+  const board = {format:'family-team-sheet',version:1,family:{kids:[{id:'p',name:'Mira'}]},
+    records:{events:{cup:{kid:'p',title:'Junior cup',start:'2026-12-12T09:40',end:'2026-12-12T13:30',meet:'09:00'}}}};
+  const upload = () => sheet.locator('input[type=file]').setInputFiles({name:'board.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(board))});
+  await upload();
+  await sheet.getByRole('button',{name:'Preview import',exact:true}).click();
+  await expect(sheet).toContainText('Pine family');
+  await sheet.getByRole('button',{name:'Import',exact:true}).click();
+  await expect(sheet.getByRole('heading',{name:'Import complete'})).toBeVisible();
+  await expect(sheet.getByRole('button',{name:/^Email forwarding/})).toBeVisible();
+  await expect(sheet.getByRole('button',{name:/^Google Calendar sync/})).toBeVisible();
+  await sheet.getByRole('button',{name:'Done'}).click();
+  await page.getByRole('button',{name:'Household settings'}).click();
+  await sheet.getByRole('button',{name:/^Compare schedules/}).click();
+  board.records.events.cup.meet = '08:45';
+  await upload();
+  await sheet.getByRole('button',{name:'Compare schedules',exact:true}).click();
+  await expect(sheet).toContainText('Export · 08:45');
+  await expect(sheet).toContainText('KinDay · 09:00');
+  await expect(sheet.getByRole('button',{name:'Import',exact:true})).toHaveCount(0);
+  await sheet.getByRole('button',{name:'Choose another export'}).click();
+  board.records.events.cup.meet = '09:00';
+  await upload();
+  await sheet.getByRole('button',{name:'Compare schedules',exact:true}).click();
+  await expect(sheet).toContainText('1 identical');
+});
+
 test('a calendar screenshot saves without typing and the original photo reopens offline', async ({ page, context }) => {
   await page.goto('/?calendar=day&date=2026-10-19');
   await expect(page.locator('.time-planner')).toBeVisible();
@@ -2501,7 +2541,7 @@ test('save a personal reader and open scheduled Gmail checks in the same flow', 
   await expect(sheet.getByLabel('Model', {exact:true})).toHaveValue('claude-haiku-4-5');
   await sheet.getByLabel('Model', {exact:true}).selectOption('claude-sonnet-4-6');
   await sheet.getByLabel('Anthropic API key').fill('fictional-test-key');
-  await sheet.getByLabel(/Also send approved Gmail forwards/).check();
+  await sheet.getByLabel(/Also send approved Gmail notices/).check();
   await sheet.getByRole('button', {name:'Save and open email checks'}).click();
   await expect(sheet.getByRole('heading',{name:'Email forwarding',exact:true})).toBeVisible();
   await expect(sheet.getByText('Reader for these checks · claude-sonnet-4-6')).toBeVisible();

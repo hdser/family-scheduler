@@ -245,6 +245,7 @@ function dismiss() {
         clearedImages = true;
       }
       if (modal.name === 'private-link') delete modal.link;
+      if (modal.name === 'comparison-result') delete modal.report;
       if (modal.name === 'forwarded-mail') {
         delete modal.messages;
         delete modal.nextPageToken;
@@ -311,6 +312,8 @@ function drawSheet(force = false) {
       if (form && !busy) updateImportSubmit(form, m, s);
     }
     if (m.name === 'forwarding') {
+      const sourceForm = sheet.querySelector('[data-form="gmail-source"]');
+      if (sourceForm && (!familyMailAddress(s) || sourceForm.dataset.sources !== JSON.stringify(s.settings?.gmailSources || []))) force = true;
       const area = sheet.querySelector('[data-device-checks]');
       const checks = deviceChecks(s);
       if (area && area.renderedChecks !== checks) {
@@ -605,6 +608,15 @@ async function loadForwardedMail(list, more) {
 async function handle(t) {
   const { action: a, id = '', value = '', person = '' } = t.dataset,
     act = (name, p = {}) => store.action(name, p);
+  if (a === 'compare-page') {
+    const m = stack.at(-1);
+    if (m?.name === 'comparison-result' && m.report) {
+      m.page = Math.max(0,Number(value) || 0);
+      drawSheet(true);
+      sheet.querySelector('.sheet-body')?.scrollTo(0,0);
+    }
+    return;
+  }
   if (a === 'symbol-page') {
     currentSymbolSearch(null, Number(value));
     sheet.querySelector('[data-symbol-results]')?.scrollIntoView({ block: 'start' });
@@ -974,6 +986,12 @@ async function handle(t) {
     if (current && stack.at(-1) === current) drawSheet(true);
     return;
   }
+  if (a === 'gmail-source-remove') {
+    const current = stack.at(-1);
+    await store.updateGmailSource(value, true);
+    if (stack.at(-1) === current) drawSheet(true);
+    return;
+  }
   if (a === 'gmail-sync-enable') {
     const modal = stack.at(-1), household = s.household.id;
     const googleTab = window.open('about:blank','_blank');
@@ -1292,6 +1310,7 @@ document.addEventListener('submit', async (e) => {
     await submitFlow({ store, s, u: ui, m: stack.at(-1) || {}, open, back, close, notify }, form, button);
     if (form.dataset.form === 'email-selection') forgetEmailInputs();
     if (form.dataset.form === 'google-calendar' && stack.at(-1)?.name === 'google-calendar') drawSheet(true);
+    if (['connect-family-mail','gmail-source'].includes(form.dataset.form) && stack.at(-1)?.name === 'forwarding') drawSheet(true);
     if (form.dataset.form === 'edit') remember();
     draw();
   } catch (err) {

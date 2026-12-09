@@ -1,14 +1,6 @@
 import { H } from './ui.js';
 
-// Gmail's From field also supports search expressions. Accept a single literal mailbox.
-function plainMailbox(value) {
-  if (typeof value !== 'string' || value.length > 254 || value !== value.trim()) return false;
-  const parts = value.split('@');
-  if (parts.length !== 2) return false;
-  const [local, domain] = parts;
-  return local.length <= 64 && /^[a-z0-9][a-z0-9_%&'+-]*(?:\.[a-z0-9_%&'+-]+)*$/i.test(local) &&
-    domain.includes('.') && domain.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
-}
+import { plainMailbox } from '../shared/gmail-approval.js';
 
 export function gmailFilterXml(sender, recipient) {
   if (!plainMailbox(sender)) throw Error('Enter one sender’s full email address, such as coach@example.com.');

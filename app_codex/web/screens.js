@@ -380,10 +380,14 @@ function today(s, u) {
   const overview = !dayRows.length ? 'Nothing scheduled today' : !count ? 'No confirmed commitments today' :
     groups['Earlier today'].length === count ? 'Finished for today' : count + (count === 1 ? ' commitment' : ' commitments') + ' today';
   const invite = !s.privateFamily && s.mode === 'firebase' && isOwner(s) && s.members?.length === 1;
+  const firstSchedule = isOwner(s) && s.mode !== 'demo' &&
+    !['events','routine','timetable','breaks','todos'].some(group => s[group]?.length);
   return (
     header('Today', date, canEdit(s) ? 'add' : '') +
     filters(s, u) +
     '<div class="dashboard today-dashboard"><div class="main-col">' +
+    (firstSchedule ? rowButton('Import your schedule', 'Bring in events, people and clubs from an existing calendar or board export.',
+      'schedule-import', '', 'upload') : '') +
     (featured ? hero(s, featured, u.person, local, now, featured === nextActivity && featured !== upcomingItem) : '') +
     '<div class="day-overview"><h2>' + H(overview) + '</h2>' + openCalendarDay(t, 'Open day') + choice + '</div>' +
     sections + (quietDay ? upcoming : '') +

@@ -1164,6 +1164,7 @@ function settings(s) {
     body += section('Schedule files',
       rowButton('Import team fixtures', s.deviceOnly ? 'Choose a saved fixture file.' : 'Use a competition link or a fixture file.', 'fixture-import', '', 'flag') +
       rowButton('Import schedule or logos', 'Add items from a board, calendar, or logo file.', 'schedule-import', '', 'upload') +
+      rowButton('Compare schedules', 'Check this household against a fresh board export.', 'schedule-compare', '', 'calendar') +
       rowButton('Export schedule and logos', 'Save a file to import into another KinDay household.', 'schedule-export', '', 'calendar') +
       (s.role === 'owner' ? rowButton('Reset schedule', 'Clear calendar items and to-dos while keeping this family.', 'review-schedule-reset', '', 'repeat') : ''));
   body += section(
@@ -1616,6 +1617,8 @@ export function modalContent(s, u, m) {
     case 'help-guide':
       return helpGuide(s, m);
     case 'schedule-import':
+    case 'schedule-compare':
+    case 'comparison-result':
     case 'review-schedule-import':
     case 'import-complete':
       return householdImportView(s, m);
@@ -1844,6 +1847,14 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     await store.startGoogleCalendar({family:v('family'),work:includeWork ? v('work') : '',person:includeWork ? v('person') : ''});
     return;
   }
+  if (type === 'connect-family-mail') {
+    await store.setupGmailForwarding(v('gmailTag'));
+    return;
+  }
+  if (type === 'gmail-source') {
+    await store.updateGmailSource(v('sender'));
+    return;
+  }
   if (type === 'gmail-filter') {
     const cfg = s.settings || {};
     const familyGmail = m.name === 'forwarding' && canUseFamilyGmail(s);
@@ -1884,7 +1895,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     if (await exportPossibleEvents(s, m, form)) notify('Possible events calendar ready.');
     return;
   }
-  if (type === 'preview-schedule-import' || type === 'apply-schedule-import')
+  if (['preview-schedule-import','apply-schedule-import','compare-schedule'].includes(type))
     return submitHouseholdImport({ store, s, m, open }, form);
   if (type.startsWith('symbol-') || type === 'club-edit')
     return symbolSubmit({ s, store, m, open, notify }, form);
