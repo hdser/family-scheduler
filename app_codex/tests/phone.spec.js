@@ -28,6 +28,17 @@ async function waitForOfflineShell(page) {
       await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
   });
 }
+async function waitForOfflinePack(page, pack) {
+  await waitForOfflineShell(page);
+  await page.waitForFunction(async name => {
+    const [key] = (await caches.keys()).filter(key => key.startsWith('team-sheet-'));
+    if (!key) return false;
+    const paths = (await (await caches.open(key)).keys()).map(req => new URL(req.url).pathname);
+    if (name === 'crests') return paths.some(path => path === '/club-crests.json' || path.startsWith('/chunks/club-crests-'));
+    return ['tesseract.esm.min.js','worker.min.js','tesseract-core-lstm.wasm.js','eng.traineddata','swe.traineddata']
+      .every(file => paths.includes('/ocr/' + file));
+  }, pack);
+}
 async function shareTextFromAndroid(page, text) {
   await page.evaluate(message => {
     const form = document.createElement('form');
@@ -1868,11 +1879,7 @@ test('importing then exporting a board schedule and logos on a phone preserves t
 test('choose a built-in club crest while adding a team offline @club-crest', async ({page, context}) => {
   await page.setViewportSize({width: 360, height: 800});
   await page.goto('/');
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller)
-      await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, {once:true}));
-  });
+  await waitForOfflinePack(page, 'crests');
   const externalRequests = [];
   page.on('request', request => {
     if (/^https?:/.test(request.url()) && new URL(request.url()).origin !== new URL(page.url()).origin)
@@ -2378,7 +2385,7 @@ test('on-device OCR reads a dark Swedish invitation offline, saves its real slot
   const photo = await fixture.locator('article').screenshot({scale:'css'});
   await fixture.close();
   await page.goto('/');
-  await waitForOfflineShell(page);
+  await waitForOfflinePack(page, 'ocr');
   await context.setOffline(true);
   const sheet = await openAdd(page);
   await sheet.getByRole('button',{name:'Import an image',exact:true}).click();

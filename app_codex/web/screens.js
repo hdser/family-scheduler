@@ -633,7 +633,7 @@ export function shell(s, u) {
   const waiting = pending + (pending === 1 ? ' change' : ' changes') + ' waiting to sync';
   const sync = s.online === false
     ? 'Offline' + (pending ? ' · ' + waiting : s.settings?.trustedDevice ? ' · saved schedule' : '')
-    : pending ? waiting : '';
+    : pending ? waiting : s.showingSavedCalendar ? 'Showing your saved calendar · Waiting to sync' : '';
   const c = (s.conflicts || []).length;
   const zone = otherZone(s.household.timezone);
   return (
@@ -716,6 +716,8 @@ export function onboarding(s, link) {
     card =
       '<h1>Join a household.</h1><p>Accept this invitation to see your shared family schedule.</p>' +
       invitationControls(s, link.invite);
+  else if (s.online === false)
+    card = '<h1>Your calendar is online.</h1><p>Connect once to open your household. In Settings, choose Offline access and trust this device to save your calendar for next time.</p>';
   else
     card =
       '<h1>Set up your household.</h1>' + signedInAs(s.user) +

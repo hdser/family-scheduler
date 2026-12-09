@@ -1,5 +1,6 @@
 import { devices, expect, test } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
 import { button, dialog, openSettings, submitAccount } from './connected-household.js';
 import { origin, ports } from './spark-emulators.js';
 
@@ -96,6 +97,55 @@ test('default local family runs without Firebase and survives closing or clearin
   await expect(page.locator('#content')).toContainText(title);
 });
 
+test('a fresh phone can close Chrome and cold-start its calendar offline even if feature packs never download', async ({ playwright }, testInfo) => {
+  let blocked = 0;
+  const server = createServer(async (req, res) => {
+    const target = new URL(req.url, origin);
+    if (target.origin !== origin || req.method !== 'GET') return res.writeHead(400).end();
+    if (target.pathname.startsWith('/ocr/') || target.pathname.startsWith('/chunks/club-crests-')) {
+      blocked++;
+      return res.writeHead(503).end();
+    }
+    try {
+      const source = await fetch(target);
+      res.writeHead(source.status, {'Content-Type': source.headers.get('content-type'), 'Cache-Control': 'no-store'});
+      res.end(Buffer.from(await source.arrayBuffer()));
+    } catch { res.writeHead(502).end(); }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const baseURL = 'http://127.0.0.1:' + server.address().port;
+  const profile = testInfo.outputPath('chrome-profile');
+  const options = {...devices['Pixel 7'], baseURL, channel:'chromium'};
+  let phone;
+  try {
+    phone = await playwright.chromium.launchPersistentContext(profile, options);
+    const page = await phone.newPage();
+    await newFamily(page, 'Offline fixture home');
+    await addEvent(page, 'Park rehearsal');
+    await button(dialog(page), 'Close').click();
+    await openSettings(page);
+    const status = dialog(page).locator('[data-action=devices]');
+    await expect(status).toContainText('Ready to open offline');
+    await expect.poll(() => blocked).toBeGreaterThan(0);
+    const start = await page.evaluate(async () => (await (await fetch(document.querySelector('link[rel=manifest]').href)).json()).start_url);
+    await phone.close();
+    phone = await playwright.chromium.launchPersistentContext(profile, {...options, offline:true});
+    const cold = await phone.newPage();
+    const result = await cold.goto(start);
+    expect(result.fromServiceWorker()).toBe(true);
+    await expect(cold.locator('.household-name')).toHaveText('Offline fixture home');
+    await expect(cold.locator('main')).toContainText('Park rehearsal');
+    await button(cold, 'Calendar').click();
+    await expect(cold.locator('.planner-agenda')).toContainText('Park rehearsal');
+    await addEvent(cold, 'Offline addition');
+  } finally {
+    try { await phone?.close(); } finally {
+      server.closeAllConnections();
+      await new Promise(resolve => server.close(resolve));
+    }
+  }
+});
+
 test('two phones open a private calendar by link and only the editor can add to it', async ({ page, browser }) => {
   const home = 'Fictional Pine Lanterns', title = 'Night choir fixture';
   const requests = [];
@@ -148,6 +198,22 @@ test('two phones open a private calendar by link and only the editor can add to 
     for (const clear of [home, title, 'Juno Fixture', 'Robin Fixture',
       ...Object.values(links).map(link => new URL(link).hash.slice('#family='.length))])
       expect(wire.includes(clear) || wire.includes(encodeURIComponent(clear))).toBe(false);
+    await button(dialog(viewer), 'Close').click();
+    await button(await accessSettings(viewer), 'Trust this device').click();
+    await expect(button(dialog(viewer), 'Forget saved key')).toBeVisible();
+    await viewer.context().setOffline(true);
+    await viewer.goto(origin);
+    await expect(viewer.locator('.household-name')).toHaveText(home);
+    await button(dialog(page), 'Close').click();
+    await button(await accessSettings(page), 'Revoke viewer link').click();
+    await button(dialog(page), 'Revoke link').click();
+    await expect(page.getByRole('status')).toContainText('Link revoked');
+    await viewer.context().setOffline(false);
+    await expect(button(viewer, 'Open a private household')).toBeVisible({timeout:20000});
+    await viewer.context().setOffline(true);
+    await viewer.goto(origin);
+    await expect(button(viewer, 'Open a private household')).toBeVisible();
+    await expect(viewer.locator('.household-name')).toHaveCount(0);
   } finally { await Promise.all(guests.map(context => context.close())); }
 });
 
@@ -169,6 +235,8 @@ test('a trusted phone reopens a queued private edit offline and delivers it to t
     await page.evaluate(async () => { await navigator.serviceWorker.ready; });
     await context.setOffline(true);
     await addEvent(page, title);
+    // The phone still reports a network interface when Wi-Fi cannot reach Firebase.
+    await context.addInitScript(() => Object.defineProperty(navigator, 'onLine', {get: () => true}));
     await page.goto('/');
     await expect(page.locator('.household-name')).toHaveText(home);
     await expect(page.locator('#content')).toContainText(title);

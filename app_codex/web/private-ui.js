@@ -31,8 +31,8 @@ export function privateAccess(s) {
 }
 function privateTrust(s) {
   const trusted = s.trustedDevice ?? s.settings?.trustedDevice;
-  return '<p>' + (trusted ? 'This device remembers the key so you can reopen the schedule.' :
-    'You’ll need your private link after you close or reload the app. A trusted device remembers your key.') + '</p>' +
+  return '<p>' + (trusted ? 'This device keeps the key and an encrypted copy of your calendar so you can reopen it offline.' :
+    'Trust a phone you control to keep an encrypted offline calendar here. Otherwise, reopen the family with your private link while connected.') + '</p>' +
     btn(trusted ? 'Forget saved key' : 'Trust this device', 'trusted-device', { value: trusted ? 'false' : 'true' });
 }
 

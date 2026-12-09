@@ -32,6 +32,8 @@ The connected edition requires Google Calendar API (`calendar-json.googleapis.co
 
 Open [KinDay staging](https://phoneapp-bf45e.web.app/) in Chrome. Use **Install app** or **Add to Home screen**. The previously distributed standalone demo opens its own local example.
 
+To try an offline launch, open the Chrome-installed app once while connected. In **Settings → This phone → Offline access**, look for **Ready to open offline**. An on-device family saves its calendar automatically. For a shared family, select **Trust this device** while connected and check the status in Settings. Close KinDay, enable airplane mode and reopen it from the home-screen icon. Today and Calendar use the saved schedule. Shared edits wait for a connection and a fresh access check. Clearing KinDay’s site data removes its downloaded app and device calendar.
+
 In **Settings → Club directory → Add club**, start typing a club name and tap its crest. The picker searches the built-in European badges and your device’s symbol library offline. Each public badge includes its source. Use **Search another club name** to keep a custom team name while choosing its parent club’s crest.
 
 The picker loads `web/club-crests.json` on opening the club editor. Each row has a display name and search aliases, sport, country or competition area, a public source, a credit and a small raster image. The repository’s privacy check recognizes the exact reviewed public directory by its SHA-256 digest. If it changes, ordinary privacy checks apply until the new records’ sources and images have been reviewed. Club and league marks belong to their respective owners. The bundled directory uses public sources. Family-specific logos stay in the household’s existing library or club records.

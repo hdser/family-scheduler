@@ -4,6 +4,7 @@ import test from 'node:test';
 test('a complete shell update reaches new navigations while open editors can load their earlier chunks', async (t) => {
   const origin = 'https://schedule.example.test';
   const assets = ['/index.html', '/main.js', '/style.css'];
+  const extras = ['/ocr/eng.traineddata', '/chunks/club-crests-12345678.js'];
   const oldChunk = '/chunks/adapter-DV3WX2NX.js';
   const previous = 'team-sheet-0123456789abcdef';
   const oldBytes = new Map([...assets, oldChunk].map((path) => [path, 'old ' + path]));
@@ -20,7 +21,7 @@ test('a complete shell update reaches new navigations while open editors can loa
   };
   let skips = 0, claims = 0;
   const globals = {
-    __PRECACHE_ASSETS__: assets,
+    __PRECACHE_ASSETS__: [...assets, ...extras],
     __PREVIEW__: false,
     location: new URL(origin),
     Request: class extends NativeRequest {
@@ -37,6 +38,11 @@ test('a complete shell update reaches new navigations while open editors can loa
       async open(name) {
         if (!versions.has(name)) versions.set(name, new Map());
         return {
+          async add(request) {
+            const path = pathOf(request);
+            if (!network.has(path)) throw new TypeError('Network unavailable');
+            versions.get(name).set(path, network.get(path));
+          },
           async addAll(inputs) {
             // Cache.addAll commits only once the complete batch succeeds.
             const batch = inputs.map((req) => {
@@ -99,6 +105,17 @@ test('a complete shell update reaches new navigations while open editors can loa
   assert.equal(versions.get(candidate).has('/.team-sheet-shell-clients'), false);
   assert.equal(claims, 1);
   assert.equal(await (await request('/?invite=abc', 'navigate', 'document')).text(), 'new /index.html');
+  // An unavailable feature pack must not block launch. A later online visit fills the missing files.
+  const warm = () => new Promise(resolve => handlers.get('message')({
+    source: {id:'client'}, data: {type:'warm-offline-extras'}, waitUntil: resolve,
+  }));
+  network.set(extras[1], 'club badges');
+  await warm();
+  assert.equal(versions.get(candidate).has(extras[0]), false);
+  assert.equal(versions.get(candidate).get(extras[1]), 'club badges');
+  network.set(extras[0], 'image reader');
+  await warm();
+  assert.equal(versions.get(candidate).get(extras[0]), 'image reader');
   assert.equal(await (await request('/main.js', 'cors', 'script')).text(), 'new /main.js');
   assert.equal(await (await request(oldChunk, 'cors', 'script')).text(), 'old ' + oldChunk);
   assert.equal((await request('/chunks/unrelated-ABCDEFGH.js', 'cors', 'script')).status, 404);
