@@ -1185,13 +1185,13 @@ function settings(s) {
   body += section(
     'This phone',
     (s.mode === 'firebase' ? rowButton('Schedule updates', 'Recent changes and device notifications.', 'schedule-updates', '', 'bell') : '') +
-    (s.privateFamily ? '' : rowButton(
+    rowButton(
       s.spark ? 'Offline access' : 'Reminders and offline access',
-      s.spark ? 'Choose whether to keep the schedule on this phone.' : 'Manage notifications and what stays on this device.',
+      offlineStatus(s),
       'devices',
       '',
       'bell',
-    )) +
+    ) +
       (s.spark ? '' : rowButton(
         'Home screen widget',
         'Approve an Android widget or revoke its access.',
@@ -1434,7 +1434,17 @@ function feeds(s) {
   );
   return ['Calendar subscriptions', b + exportPossible];
 }
+function offlineStatus(s) {
+  if (s.deviceOnly) return 'Ready to open offline. Your calendar is saved on this device.';
+  if (s.offlineLaunch === 'unavailable') return 'Offline setup is incomplete. Reopen KinDay while connected.';
+  if (s.offlineLaunch !== 'ready') return 'Preparing KinDay for offline use. Keep it open until it is ready.';
+  if (s.localFamily || s.mode === 'demo' || (s.trustedDevice ?? s.settings?.trustedDevice))
+    return 'Ready to open offline. Your calendar is saved on this device.';
+  return 'KinDay can open offline. Trust this device to save your calendar here.';
+}
 function devices(s) {
+  if (s.localFamily) return ['Offline access',
+    '<p role="status">' + H(offlineStatus(s)) + '</p><p>Close KinDay, switch on airplane mode and open the home-screen icon to try it.</p>'];
   const cfg = s.settings || {},
     p = cfg.preferences || cfg,
     trust = s.trustedDevice ?? cfg.trustedDevice,
@@ -1475,7 +1485,7 @@ function devices(s) {
   );
   b += section(
     'Offline access',
-    '<p>Keep this household’s schedule on this phone for offline use. Enable this only on a device you control.</p><div class="actions">' +
+    '<p role="status">' + H(offlineStatus(s)) + '</p><p>Enable this only on a device you control.</p><div class="actions">' +
       btn(trust ? 'Remove saved household data' : 'Trust this device', 'trusted-device', {
         value: trust ? 'false' : 'true',
       }) +

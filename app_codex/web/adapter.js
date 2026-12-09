@@ -8,6 +8,7 @@ import { dayKey } from '../shared/schedule.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
 import { familyMetadata, initialPrivateRows, importPrivateSchedule, migrationMatches, privateData, privateLink, privateRecord, readPrivateLink, scheduleForMigration } from './private-agenda.js';
 import { deviceFamily, forgetTrustedFamily, hasDeviceFamily, logoStorageKey, readDeviceLogoPack, readTrustedFamily, saveTrustedFamily, updateDeviceLogoPack } from './private-device.js';
+import { keepDeviceStorage, prepareOfflineLaunch } from './offline-install.js';
 import { runtime } from './firebase-config.js';
 import { clearLocal, localGet, localSet, localDelete, ownedDraft, saveDraft, listDrafts } from './local.js';
 import { readEmailFile } from './email-file.js';
@@ -147,7 +148,9 @@ function mailCheckScope() {
   return 'gmail-check:' + scope + ':' + address.split('+')[1].split('@')[0];
 }
 const notify = () => {
-  calendarSync && calendarSync.select(state.role === 'owner' && state.household && !state.accountClosing && !state.deletingAccount ? scope : '');
+  state.showingSavedCalendar = Boolean(rememberedAccess);
+  calendarSync && calendarSync.select(state.role === 'owner' && state.household && !state.showingSavedCalendar &&
+    !state.accountClosing && !state.deletingAccount ? scope : '');
   const active = state.household && state.role ? scope : '';
   if (active !== alertScope) {
     alertScope = active; state.updateAlerts = false;
@@ -457,10 +460,12 @@ async function bootLegacy() {
         return;
       }
       const key = 'ts-active:' + user.uid, last = localStorage.getItem(key);
-      // A returning trusted phone can open its local copy offline. Online, wait
-      // for Firestore to confirm this account still has an active household.
-      if (last && (!runtime.spark || !state.online)) await attach(last);
+      // An authenticated, trusted device can display its saved copy while
+      // Firestore checks current membership, even on Wi-Fi without internet.
+      if (last && (!runtime.spark || !state.online || localStorage.getItem('ts-trust:' + user.uid + ':' + last) === 'yes'))
+        await attach(last);
       if (state.user?.uid !== user.uid) return;
+      if (!state.online && !state.household) { state.loading = false; notify(); }
       let profile, checkedClosure = !runtime.spark || !state.online;
       let completedClosure = false, verificationTimer;
       const reportUserError = error => {
@@ -652,6 +657,7 @@ async function action(name, p = {}) {
       localStorage.setItem(key, 'yes');
       state.settings.trustedDevice = true;
       await snapshot();
+      keepDeviceStorage();
     } else {
       localStorage.removeItem(key);
       state.settings.trustedDevice = false;
@@ -862,24 +868,30 @@ function setPrivateRows(rows) {
   state.loading = false;
   project();
 }
-async function enterPrivate(session, uid, stored = null, keepKey = null) {
+async function enterPrivate(session, uid, {keepKey = null, resumeAccess = null} = {}) {
   const rows = await session.getRows();
+  if (resumeAccess && rememberedAccess !== resumeAccess) return;
   const data = privateData(rows, session.access.householdId);
   if (state.household && state.household.id !== data.household.id) {
     await clearLocal(keepKey);
     if (scope) localStorage.removeItem('ts-trust:' + scope);
-  } else if (!stored && !session.local) {
+  } else if (!resumeAccess && !session.local) {
     const previous = await readTrustedFamily();
     if (previous && previous.access.householdId !== data.household.id) await forgetTrustedFamily();
   }
   stopAuth?.(); stopAuth = null; stopUser?.(); stopUser = null;
-  clearView();
+  if (resumeAccess) {
+    rememberedAccess = null;
+    privateSnapshot++;
+  } else clearView();
   privateSession = session; privateUid = uid; privateOnline = true;
   scope = 'private:' + data.household.id;
   Object.assign(state, { privateFamily: true, localFamily: Boolean(session.local), mode: 'firebase', spark: true,
     user: { uid }, role: session.role, household: data.household, error: null, now: null,
     loading: false, accountClosing: false, deletingAccount: false,
-    settings: { trustedDevice: trusted() }, pending: stored?.pending || [], conflicts: stored?.conflicts || [] });
+    settings: { ...(resumeAccess ? state.settings : {}), trustedDevice: trusted() },
+    // Include edits made while the server was checking this device's membership.
+    pending: resumeAccess ? state.pending : [], conflicts: resumeAccess ? state.conflicts : [] });
   if (session.local) state.deviceFamilyAvailable = true;
   await localSet('activeScope', scope);
   setPrivateRows(rows);
@@ -934,6 +946,7 @@ async function createPrivateFamily(name, timezone, people = [], { localOnly = tr
     throw error;
   }
   await enterPrivate(next, client?.uid || 'local');
+  if (localOnly) keepDeviceStorage();
 }
 
 async function copyPrivateFamily(localOnly, fromLocal) {
@@ -984,7 +997,7 @@ async function copyPrivateFamily(localOnly, fromLocal) {
     localStorage.removeItem('ts-active:' + state.user.uid);
     await clearLocal(keepKey);
   }
-  await enterPrivate(target, client?.uid || 'local', null, keepKey);
+  await enterPrivate(target, client?.uid || 'local', {keepKey});
   if (fromLocal) {
     // The device already held the primary copy. Preserve offline access and recovery
     // before retiring it, so a failed copy can always be opened again locally.
@@ -1014,20 +1027,6 @@ async function boot() {
     localStorage.getItem('ts-legacy-login') === 'yes' || Object.keys(localStorage).some(k => k.startsWith('ts-active:'));
   if (!link.has('invite') && !link.has('accountDeletion') && !link.has('household')) {
     const saved = await readTrustedFamily();
-    if (saved && state.online) {
-      try {
-        const client = await privateClient(saved.access.householdId), session = await client.open(saved.access);
-        if (session.deleting) {
-          await session.destroy();
-          await forgetTrustedFamily();
-          throw Error('Deletion finished. This private household has been removed.');
-        }
-        return await enterPrivate(session, client.uid, saved);
-      } catch (error) {
-        if (error.code === 'permission-denied' || [403,404].includes(error.status)) await forgetTrustedFamily();
-        throw error;
-      }
-    }
     if (saved) {
       rememberedAccess = saved.access; privateUid = saved.uid;
       scope = 'private:' + saved.access.householdId;
@@ -1035,7 +1034,9 @@ async function boot() {
       Object.assign(state, { privateFamily: true, localFamily: false, mode: 'firebase', spark: true, user: { uid: saved.uid },
         household: saved.household, role: saved.role, pending: saved.pending || [], conflicts: saved.conflicts || [],
         settings: saved.settings || {}, loading: false, teamSymbolsReady: true });
-      project(); return;
+      project();
+      void reconnectTrustedFamily();
+      return;
     }
     state.deviceFamilyAvailable = await hasDeviceFamily();
     if (state.deviceFamilyAvailable) return enterPrivate(await deviceFamily(), 'local');
@@ -1378,21 +1379,46 @@ export const store = {
   },
   removeDraft: (id) => localDelete('draft:' + id),
 };
+let checkingAccess;
+async function reconnectTrustedFamily() {
+  const access = rememberedAccess;
+  if (!access || !state.online || checkingAccess === access) return;
+  checkingAccess = access;
+  try {
+    const client = await privateClient(access.householdId);
+    if (rememberedAccess !== access) return;
+    const session = await client.open(access);
+    if (rememberedAccess !== access) return;
+    if (session.deleting) {
+      await session.destroy();
+      throw Object.assign(Error('This private household has been removed.'), {status: 404});
+    }
+    await enterPrivate(session, client.uid, {resumeAccess: access});
+  } catch (error) {
+    if (rememberedAccess !== access) return;
+    if (error.code === 'permission-denied' || [403, 404].includes(error.status)) {
+      localStorage.removeItem('ts-trust:' + scope);
+      clearView();
+      state.user = null;
+      await forgetTrustedFamily();
+      errorNotice(error);
+    }
+    // A disconnected or captive network can still report online. Keep the saved schedule usable.
+  } finally {
+    if (checkingAccess === access) checkingAccess = null;
+  }
+}
 window.addEventListener('online', () => {
   state.online = true;
   notify();
   if (calendarSync) calendarSync.resume();
   mailChecks?.resume();
-  if (rememberedAccess) {
-    const expected = epoch, access = rememberedAccess;
-    void (async () => {
-      const client = await privateClient(access.householdId), activeSession = await client.open(access);
-      if (expected === epoch) await enterPrivate(activeSession, client.uid, { pending: state.pending, conflicts: state.conflicts });
-    })().catch(errorNotice);
-  } else void drain();
+  if (rememberedAccess) void reconnectTrustedFamily();
+  else void drain();
 });
 window.addEventListener('offline', () => {
   state.online = false;
+  if (state.user && !state.household) state.loading = false;
   mailChecks?.resume();
   notify();
 });
@@ -1413,8 +1439,15 @@ window.addEventListener('storage', async (e) => {
   }
 });
 setInterval(() => {
-  if (state.pending.length) void drain();
+  if (rememberedAccess && !document.hidden) void reconnectTrustedFamily();
+  else if (state.pending.length) void drain();
 }, 15000);
-if ('serviceWorker' in navigator)
-  navigator.serviceWorker.register('/sw.js', { type: 'module' }).catch(errorNotice);
+prepareOfflineLaunch(status => {
+  if (state.offlineLaunch !== status) {
+    state.offlineLaunch = status;
+    for (const fn of listeners) fn(state);
+  }
+});
+// Returning home-screen installations can qualify for durable storage after their initial visit.
+if (window.matchMedia('(display-mode: standalone)').matches) keepDeviceStorage();
 boot().catch(errorNotice);

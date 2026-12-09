@@ -3,7 +3,22 @@ import { sharedInput } from './email-share.js';
 // Lists and version are generated from the built client on every production build.
 const CACHE = 'team-sheet-__BUILD_ID__';
 const ASSETS = __PRECACHE_ASSETS__;
+// Large feature packs can finish after the calendar is already usable offline.
+const extras = ASSETS.filter(path => path.startsWith('/ocr/') || path === '/club-crests.json' ||
+  path.startsWith('/chunks/club-crests-'));
+const shell = ASSETS.filter(path => !extras.includes(path));
 const SHELL_CLIENTS = '/.team-sheet-shell-clients';
+
+let warming;
+function warmExtras() {
+  if (!warming) warming = (async () => {
+    const cache = await caches.open(CACHE);
+    await Promise.allSettled(extras.map(async path => {
+      if (!await cache.match(path)) await cache.add(new Request(path, {cache: 'reload'}));
+    }));
+  })().finally(() => { warming = null; });
+  return warming;
+}
 
 async function olderShells() {
   return (await caches.keys()).filter((name) => name !== CACHE && /^team-sheet-[a-f0-9]{16}$/.test(name));
@@ -48,7 +63,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
     // Stable URLs such as /main.js can still be fresh in the previous release's HTTP cache.
-    await cache.addAll(ASSETS.map((path) => new Request(path, { cache: 'reload' })));
+    await cache.addAll(shell.map((path) => new Request(path, { cache: 'reload' })));
     await self.skipWaiting();
   })());
 });
@@ -138,6 +153,10 @@ self.addEventListener('push', (event) => {
 });
 self.addEventListener('message', event => {
   const m = event.data;
+  if (m?.type === 'warm-offline-extras' && event.source?.id) {
+    event.waitUntil(warmExtras());
+    return;
+  }
   if (m?.type !== 'schedule-update' || !event.source?.id) return;
   event.waitUntil((async () => {
     const active = await localGet('activeScope');
