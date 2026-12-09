@@ -10,10 +10,13 @@ function storedColor(person) {
   const value = person?.color || person?.colour;
   return /^#[a-f0-9]{6}$/i.test(value || '') ? value.toLowerCase() : '';
 }
+export function memberColorHex(person, index) {
+  return storedColor(person) || colors[index % legacyPaletteSize][1];
+}
 
 export function memberColorPicker(people, person, quick = false) {
   const index = people.findIndex(p => p.id === person.id);
-  const used = new Set(people.map((p, i) => storedColor(p) || colors[i % legacyPaletteSize][1]));
+  const used = new Set(people.map(memberColorHex));
   const proposed = index < 0
     ? (colors.find(([, hex]) => !used.has(hex)) || colors[people.length % colors.length])[1]
     : colors[index % legacyPaletteSize][1];

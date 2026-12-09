@@ -67,9 +67,14 @@ export function schoolScheduleChoice(mode) {
   return selectField('School schedule', 'schoolSchedule',
     options([['slot', 'School-day slot'], ['lessons', 'Individual lessons']], mode));
 }
-const schoolTransport = /^(?:(?:morning|afternoon)\s+)?(?:bus|buss|school bus|skolbuss|transport)(?:$|[\s:–-])/iu;
+export const schoolTransport = /^(?:(?:morning|afternoon)\s+)?(?:bus|buss|school bus|skolbuss|transport)(?:$|[\s:–-])/iu;
+export function isSchoolNotice(row) {
+  // On-device and restored notices retain their import ID even without source metadata.
+  return row.kind === 'school' && row.collection === 'events' &&
+    (row.source === 'email' || /^email-[a-f0-9]{64}$/.test(row.id) || Boolean(row.rsvpBy || row.rsvpUrl));
+}
 function schoolLesson(row) {
-  return row.kind === 'school' && row.personIds.length && row.eligible && !row.allDay &&
+  return row.kind === 'school' && !isSchoolNotice(row) && row.personIds.length && row.eligible && !row.allDay &&
     row.practical === row.start && !row.optional && !row.rsvpBy && !row.rsvpUrl && !row.attend &&
     !Object.keys(row.attendBy || {}).length &&
     row.start.slice(0, 10) === row.end.slice(0, 10) && !schoolTransport.test(row.title.trim());

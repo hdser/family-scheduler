@@ -174,6 +174,7 @@ export function agenda(data, from, to, person = 'all') {
         eligible: false,
         status: 'skipped',
         reason: 'Overlapping weekly practice',
+        yieldedToOccurrenceId: (switched ? r : peer).occurrenceId,
       });
     }
     result.push(...routines);
