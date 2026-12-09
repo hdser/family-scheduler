@@ -116,6 +116,11 @@ test('a fresh phone can close Chrome and cold-start its calendar offline even if
   const baseURL = 'http://127.0.0.1:' + server.address().port;
   const profile = testInfo.outputPath('chrome-profile');
   const options = {...devices['Pixel 7'], baseURL, channel:'chromium'};
+  async function stopOrigin() {
+    if (!server.listening) return;
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
   let phone;
   try {
     phone = await playwright.chromium.launchPersistentContext(profile, options);
@@ -129,6 +134,7 @@ test('a fresh phone can close Chrome and cold-start its calendar offline even if
     await expect.poll(() => blocked).toBeGreaterThan(0);
     const start = await page.evaluate(async () => (await (await fetch(document.querySelector('link[rel=manifest]').href)).json()).start_url);
     await phone.close();
+    await stopOrigin();
     phone = await playwright.chromium.launchPersistentContext(profile, {...options, offline:true});
     const cold = await phone.newPage();
     const result = await cold.goto(start);
@@ -139,10 +145,7 @@ test('a fresh phone can close Chrome and cold-start its calendar offline even if
     await expect(cold.locator('.planner-agenda')).toContainText('Park rehearsal');
     await addEvent(cold, 'Offline addition');
   } finally {
-    try { await phone?.close(); } finally {
-      server.closeAllConnections();
-      await new Promise(resolve => server.close(resolve));
-    }
+    try { await phone?.close(); } finally { await stopOrigin(); }
   }
 });
 
