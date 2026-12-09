@@ -201,3 +201,18 @@ test('a family morning features the next activity with kit, exceptional transpor
   records.routine = [];
   assert.ok(card(today(date+'T05:16:00Z',records)).includes('Bus to school'));
 });
+
+test('a forwarded school concert keeps its name, venue and place on Today in both school views', () => {
+  const date = '2026-12-09', data = familyMorning(date);
+  for (const identity of [{ id: 'notice', source: 'email' }, { id: 'email-' + 'a'.repeat(64), source: 'manual' }]) {
+    data.events = [{ ...identity, kind: 'school', personIds: ['kid'], title: 'School concert', place: 'Maple Hall',
+      start: date + 'T13:00', end: date + 'T14:00' }];
+    for (const schoolSchedule of ['slot', 'lessons']) {
+      const page = shell({...data, now: date + 'T05:30:00Z'},
+        { view: 'today', person: 'all', calendarPreferences: { schoolSchedule } });
+      assert.match(card(page), /School concert/);
+      assert.match(card(page), /Maple Hall/);
+      assert.match(section(page, 'Later today'), /Handball/);
+    }
+  }
+});
