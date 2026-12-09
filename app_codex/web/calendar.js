@@ -67,7 +67,7 @@ export function schoolScheduleChoice(mode) {
   return selectField('School schedule', 'schoolSchedule',
     options([['slot', 'School-day slot'], ['lessons', 'Individual lessons']], mode));
 }
-const schoolTransport = /^(?:(?:morning|afternoon)\s+)?(?:bus|buss|school bus|skolbuss|transport)(?:$|[\s:–-])/iu;
+export const schoolTransport = /^(?:(?:morning|afternoon)\s+)?(?:bus|buss|school bus|skolbuss|transport)(?:$|[\s:–-])/iu;
 function schoolLesson(row) {
   return row.kind === 'school' && row.personIds.length && row.eligible && !row.allDay &&
     row.practical === row.start && !row.optional && !row.rsvpBy && !row.rsvpUrl && !row.attend &&

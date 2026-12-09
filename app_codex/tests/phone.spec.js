@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { verifyWeeklyTraining } from './weekly-journey.js';
+import { familyMorning } from './fixtures/family-morning.js';
 const cup = 'ev-20261017-northside-cup';
 const partyDescription = 'Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik';
 async function openCalendarSettings(page) {
@@ -1228,7 +1229,7 @@ for (const clock of [
       await page.goto('/');
       const hero = page.locator('.hero');
       await expect(hero.locator('.hero-time')).toContainText(clock.meet);
-      await expect(hero).toContainText('Finishes ' + clock.finish);
+      await expect(hero.locator('.hero-until')).toHaveText('until ' + clock.finish);
       if (clock.zone !== 'Europe/Stockholm')
         await expect(page.locator('.zone-note')).toContainText('Europe/Stockholm');
       else await expect(page.locator('.zone-note')).toHaveCount(0);
@@ -1672,13 +1673,14 @@ test('Today and the day agenda share the school view, including dated lessons an
   const agenda = page.locator('.planner-agenda');
   const hero = today.locator('.hero');
   await expect(choice).toHaveValue('slot');
-  await expect(hero).toContainText('In progress');
-  await expect(hero.locator('h2')).toHaveText('School');
+  await expect(hero.locator('h2')).toHaveText('Swimming');
+  const activeSchool = today.locator('[data-ongoing] .event-row[data-id^="school-day:"]');
+  await expect(activeSchool).toContainText('School');
   await expect(today.locator('.day-overview h2')).toHaveText('4 commitments today');
-  await expect(today.locator('.next-panel')).toContainText('Bus home');
+  await expect(today).toContainText('Bus home');
   await expect(today).toContainText('Bus to school');
   await expect(today).not.toContainText('Math workshop');
-  await hero.getByRole('button',{name:'Details',exact:true}).click();
+  await activeSchool.click();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading',{name:'School day'})).toBeVisible();
   await expect(sheet.locator('[data-action="event"] strong')).toHaveText(['Art','Choir','Math workshop']);
@@ -1691,7 +1693,7 @@ test('Today and the day agenda share the school view, including dated lessons an
   await choice.selectOption('lessons');
   await expect(choice).toBeFocused();
   await expect(secondChoice).toHaveValue('lessons');
-  await expect(hero.locator('h2')).toHaveText('Choir');
+  await expect(today.locator('.event-row[data-id="s:choir:' + date + '"]')).toContainText('Choir');
   await expect(today.locator('.day-overview h2')).toHaveText('6 commitments today');
   await today.locator('.day-overview [data-action="planner-day"]').click();
   await expect(choice).toHaveValue('lessons');
@@ -1708,11 +1710,11 @@ test('Today and the day agenda share the school view, including dated lessons an
   await expect(settings.getByLabel('School schedule')).toHaveValue('slot');
   await closeSheet(page);
   await page.locator('[data-action="nav"][data-id="today"]:visible').click();
-  await expect(hero.locator('h2')).toHaveText('School');
+  await expect(activeSchool).toContainText('School');
   await choice.selectOption('lessons');
   await page.reload(); await enter();
   await expect(choice).toHaveValue('lessons');
-  await expect(hero.locator('h2')).toHaveText('Choir');
+  await expect(today.locator('.event-row[data-id="s:choir:' + date + '"]')).toContainText('Choir');
 });
 
 test('a school holiday entered with the same form pauses lessons only for the selected child @description', async ({ page }) => {
@@ -2096,6 +2098,37 @@ test('calendar slots omit work-overlap boxes and agenda rows put the information
   await expect(page.getByRole('dialog')).toContainText('Work overlap');
 });
 
+test('the overview features the family activity with its time, school kit and work context @description', async ({page}) => {
+  await page.addInitScript(data => localStorage.setItem('teamsheet-demo-v1', JSON.stringify(data)),
+    familyMorning('2026-10-17'));
+  await page.goto('/');
+  const demo = page.getByRole('button', {name:'Explore the demo'}), hero = page.locator('.hero');
+  await expect(demo.or(hero)).toBeVisible();
+  if (await demo.isVisible()) await demo.click();
+  await expect(hero.getByRole('heading', {name:/Handball/})).toBeVisible();
+  await expect(hero).toHaveCSS('background-color', 'rgb(138, 28, 63)');
+  await expect(hero.locator('.hero-meta')).toContainText('Alva · North Arena');
+  await expect(hero.locator('.hero-hints')).toContainText('Gym clothes');
+  await expect(hero.locator('.hint-skipped')).toHaveText('Volleyball skipped');
+  await expect(hero.locator('.hint-bus')).toContainText('Alva · Bus home');
+  await expect(hero.locator('.hint-work')).toContainText('Robin · Work');
+  await expect(hero.locator('.hero-countdown')).toHaveText('in 10 h');
+  await expect(page.locator('.event-row[data-id="s:out:2026-10-17"]')).toContainText('Bus to school');
+  for (const width of [320, 393, 1280]) {
+    await page.setViewportSize({width, height:850});
+    const card = await hero.boundingBox(), overview = await page.locator('.day-overview').boundingBox();
+    expect(card.y + card.height).toBeLessThanOrEqual(overview.y + 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect((await hero.getByRole('button', {name:'Details'}).boundingBox()).height).toBeGreaterThanOrEqual(48);
+  }
+  await hero.getByRole('button', {name:'Details'}).click();
+  await expect(page.getByRole('dialog').getByRole('heading', {name:'Handball'})).toBeVisible();
+  await closeSheet(page);
+  await page.getByRole('button', {name:'Robin', exact:true}).click();
+  await expect(hero.getByRole('heading', {name:'Reception'})).toBeVisible();
+  await expect(hero).not.toContainText('Gym clothes');
+});
+
 test('today distinguishes cancellation, clash and possible with readable text in each theme', async ({
   page,
 }) => {
@@ -2106,9 +2139,9 @@ test('today distinguishes cancellation, clash and possible with readable text in
   await expect(hero.locator('.state-word')).toHaveText([
     'Clash',
     'Confirmed',
-    'Work overlap · Robin',
     'Going',
   ]);
+  await expect(page.locator('.hero .hint-work')).toContainText('Robin · Work');
   await expect(page.locator('.event-row[data-id="cancel"] .state-word')).toHaveText(['Cancelled']);
   await expect(page.locator('.event-row[data-id="maybe"] .state-word')).toHaveText([
     'Possible',

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { agenda, nextCommitment } from '../shared/schedule.js';
 import { shell } from '../web/screens.js';
+import { familyMorning } from './fixtures/family-morning.js';
 import { displayTime, heroClock } from '../web/ui.js';
 
 const timezone = 'Europe/Stockholm';
@@ -10,7 +11,7 @@ function today(now, records, person = 'all') {
   return shell({ household: { timezone }, people, now, ...records }, { view: 'today', person, calendarPreferences: { schoolSchedule: 'lessons' } });
 }
 function section(page, title) {
-  return [...page.matchAll(/<section class="schedule-list">([\s\S]*?)<\/section>/g)]
+  return [...page.matchAll(/<section class="schedule-list"[^>]*>([\s\S]*?)<\/section>/g)]
     .map((match) => match[1])
     .find((html) => html.includes('<h2>' + title + '</h2>')) || '';
 }
@@ -58,7 +59,8 @@ test('a school day keeps the selected child’s lessons and household items, inc
   };
   const page = today('2026-10-19T05:30:00Z', records, 'kid');
   assert.equal((page.match(/Science/g) || []).length, 1);
-  assert.ok(page.includes('Alva · School · Finishes ' + displayTime('09:00')));
+  assert.ok(card(page).includes('Alva · School'));
+  assert.ok(card(page).includes('until ' + displayTime('09:00')));
   assert.ok(section(page, 'Later today').includes('Art'));
   assert.ok(section(page, 'All day').includes('Library due date'));
   assert.ok(page.includes('Answer the school'));
@@ -171,4 +173,31 @@ test('an active shift and tomorrow’s all-day event lead Today ahead of a later
   assert.match(next, /School outing/);
   assert.match(next, /Tomorrow/);
   assert.equal(page.match(/School outing/g).length, 1);
+});
+
+test('a family morning features the next activity with kit, exceptional transport, the skipped practice and the booked work block', () => {
+  const date = '2026-12-09';
+  const records = familyMorning(date);
+  const morning = today(date+'T05:16:00Z',records);
+  const featured = card(morning);
+  for (const text of ['Next activity','in 11 h','Handball','North Arena','Alva · PE · Gym clothes',
+    'Alva · Bus home '+displayTime('15:30'),'Volleyball skipped','Robin · Work '+displayTime('14:00')+'–'+displayTime('21:15')])
+    assert.ok(featured.includes(text),text);
+  assert.ok(!featured.includes('Bus to school') && !featured.includes('Work overlap'));
+  assert.ok(section(morning,'Later today').includes('Bus to school'));
+  assert.ok(!card(today(date+'T05:16:00Z',records,'adult')).includes('Gym clothes'));
+  assert.ok(card(today(date+'T05:16:00Z',records,'kid')).includes('Robin · Work'));
+  const atSchool = today(date+'T08:30:00Z',records);
+  assert.ok(card(atSchool).includes('Handball') && section(atSchool,'In progress').includes('PE'));
+  const practice = card(today(date+'T16:30:00Z',records));
+  assert.ok(practice.includes('Handball') && practice.includes('In progress') && practice.includes('1 h left'));
+  assert.ok(practice.includes('Robin · At work until '+displayTime('21:15')));
+  assert.ok(!practice.includes('Gym clothes') && !practice.includes('Bus home'));
+  const ordinaryBus = structuredClone(records);
+  ordinaryBus.timetable.find(row => row.id === 'return').start = '14:30';
+  assert.ok(!card(today(date+'T05:16:00Z',ordinaryBus)).includes('Bus home'));
+  const shortShift = {...records, timetable: records.timetable.filter(row => row.id !== 'handover')};
+  assert.ok(!card(today(date+'T17:10:00Z',shortShift)).includes('Robin'));
+  records.routine = [];
+  assert.ok(card(today(date+'T05:16:00Z',records)).includes('Bus to school'));
 });

@@ -1,4 +1,6 @@
 import { eventStates, stateChips } from './event-states.js';
+import { cardColor, cardContext, countdown, isFeaturedActivity } from './overview-card.js';
+import { memberColorHex } from './member-colors.js';
 import { privateWelcome } from './private-ui.js';
 import { activityBadge, opponents } from './club-symbols.js';
 import { timePlanner, calendarCategories, calendarCategory, normalizeCalendarPreferences, personColor, schoolScheduleView } from './calendar.js';
@@ -216,13 +218,14 @@ function sectionHead(title, extra = '') {
 function calendarArt() {
   return '<div class="pitch-art" aria-hidden="true"><i></i><b></b><em></em><span></span></div>';
 }
-function hero(s, r, selectedPerson, local) {
+function hero(s, r, selectedPerson, local, now, activityFirst) {
   const today = dateOf(local), date = r.occurrenceDate || r.date;
   const meet = r.practical < r.start;
   const hasStarted = !r.allDay && r.start <= local && local < r.end;
-  const when = r.date === addDays(today, 1) ? 'Tomorrow' : shortDate(r.date);
+  const relativeDay = r.date === today ? 'Today' : r.date === addDays(today, 1) ? 'Tomorrow' : '';
+  const when = [relativeDay, dateLabel(r.date,{weekday:'short',day:'numeric',month:'short'})].filter(Boolean).join(' · ');
   const change = changeLabel(r);
-  let status = r.allDay && r.date === today ? 'In progress' : 'Up next';
+  let status = r.allDay && r.date === today ? 'In progress' : activityFirst ? 'Next activity' : 'Up next';
   let clock = r.practical, clockLabel = meet ? 'Meet' : '';
   let startNote = meet ? 'Starts ' + displayTime(r.start) : '';
   if (hasStarted) {
@@ -237,21 +240,23 @@ function hero(s, r, selectedPerson, local) {
     startNote = '';
   }
   const people = ids(r);
-  const person = people.length === 1 ? s.people.find((p) => p.id === people[0]) : null;
-  const color = person?.color || person?.colour;
-  const edge = /^#[\da-f]{6}$/i.test(color || '') ? ' style="--person-color:' + color + '"' : '';
+  const index = people.length === 1 ? s.people.findIndex(p => p.id === people[0]) : -1;
+  const background = cardColor(index < 0 ? null : memberColorHex(s.people[index], index));
+  const monday = weekStart(r.date);
+  const context = cardContext(s,r,selectedPerson,local,entries(s,monday,addDays(monday,6)));
+  const states = eventStates(s,{...r,workOverlap:context.remainingWork},selectedPerson);
+  const badge = r.allDay ? '' : countdown(clock, now, s.household.timezone, hasStarted);
+  const finish = dateOf(r.end) === r.date ? displayTime(r.end) : displayDateTime(r.end);
   return (
-    '<section class="hero"' +
-    edge +
-    '>' +
-    calendarArt() +
-    '<div class="hero-copy"><div class="hero-top"><span class="eyebrow">' +
-    icon('flag') +
-    status + '</span>' +
-    (r.date === today ? '<span class="hero-date">Today</span>' : openCalendarDay(r.date, when)) +
+    '<section class="hero" style="--card-color:' + background + '">' +
+    '<div class="hero-copy"><div class="hero-top"><div class="hero-dateline"><span class="eyebrow">' +
+    status + '</span><span aria-hidden="true">·</span>' +
+    (r.date === today ? '<span class="hero-date">' + H(when) + '</span>' : openCalendarDay(r.date, when)) + '</div>' +
+    (badge ? '<span class="hero-countdown">' + H(badge) + '</span>' : '') +
     '</div><div class="hero-time">' +
     heroClock(clock) +
     (clockLabel ? ' <small>' + H(clockLabel) + '</small>' : '') +
+    (!r.allDay && !hasStarted ? ' <span class="hero-until">until ' + H(finish) + '</span>' : '') +
     '</div><h2><button data-action="event" data-id="' +
     H(itemKey(r)) +
     '" data-value="' +
@@ -265,9 +270,6 @@ function hero(s, r, selectedPerson, local) {
         who(s, r),
         timetableLabel(r),
         startNote,
-        !r.allDay && !hasStarted && r.end
-          ? 'Finishes ' + (dateOf(r.end) === r.date ? displayTime(r.end) : displayDateTime(r.end))
-          : '',
         r.allDay && r.end > addDays(r.date, 1) ? 'Through ' + shortDate(addDays(r.end, -1)) : '',
         r.place,
       ]
@@ -276,9 +278,10 @@ function hero(s, r, selectedPerson, local) {
     ) +
     '</div>' +
     opponents(s, r) +
-    stateChips(eventStates(s, r, selectedPerson), 'hero-states') +
+    stateChips(states, 'hero-states') +
     (r.notes ? '<p class="hero-note">' + H(r.notes) + '</p>' : '') +
     (change ? '<p class="hero-change">' + icon('clock') + H(change) + '</p>' : '') +
+    context.html +
     '<div class="hero-actions">' +
     btn('Details', 'event', { cls: 'button on-hero', id: itemKey(r), value: date, glyph: 'arrow' }) +
     external('Directions', mapLink(r.place), 'location', 'button ghost-hero') +
@@ -337,8 +340,11 @@ function today(s, u) {
   const futureAllDay = all.find(r => r.eligible && r.allDay && !r.continuation && r.date > t);
   const upcomingItem = futureAllDay && (!upcomingTimed || futureAllDay.date < upcomingTimed.date) ? futureAllDay : upcomingTimed;
   const activeAllDay = dayRows.find(r => r.eligible && r.allDay);
-  const featured = current[0] || (upcomingItem?.date !== t && activeAllDay) || upcomingItem;
-  const next = featured !== upcomingItem ? upcomingItem : null;
+  const nextActivity = dayRows.find(r => isFeaturedActivity(r) && r.eligible && r.practical > local);
+  const featured = current.find(isFeaturedActivity) || nextActivity || current[0] ||
+    (upcomingItem?.date !== t && activeAllDay) || upcomingItem;
+  const following = nextActivity || upcomingItem;
+  const next = featured !== following ? following : null;
   const nextPanel = next ? '<section class="panel next-panel">' + sectionHead('Up next',
     openCalendarDay(next.date, next.date === t ? 'Today' : next.date === addDays(t, 1) ? 'Tomorrow' : shortDate(next.date))) +
     eventRow(s, next, u.person, false, true) + '</section>' : '';
@@ -361,7 +367,8 @@ function today(s, u) {
     .map(([title, rows]) => {
       if (!rows.length) return title === 'In progress' ? nextPanel : '';
       const body = rows.map(r => eventRow(s, r, u.person, title === 'In progress', true)).join('');
-      return '<section class="schedule-list">' + sectionHead(title) + body + '</section>' + (title === 'In progress' ? nextPanel : '');
+      return '<section class="schedule-list"' + (title === 'In progress' ? ' data-ongoing' : '') + '>' +
+        sectionHead(title) + body + '</section>' + (title === 'In progress' ? nextPanel : '');
     })
     .join('');
   const urgent = tasks.filter(task => ['Overdue', 'Due today'].includes(taskGroup(task, local, t)));
@@ -377,8 +384,9 @@ function today(s, u) {
     header('Today', date, canEdit(s) ? 'add' : '') +
     filters(s, u) +
     '<div class="dashboard today-dashboard"><div class="main-col">' +
+    (featured ? hero(s, featured, u.person, local, now, featured === nextActivity && featured !== upcomingItem) : '') +
     '<div class="day-overview"><h2>' + H(overview) + '</h2>' + openCalendarDay(t, 'Open day') + choice + '</div>' +
-    (featured ? hero(s, featured, u.person, local) : '') + sections + (quietDay ? upcoming : '') +
+    sections + (quietDay ? upcoming : '') +
     '</div><aside class="right-col"><section class="panel attention-panel">' +
     sectionHead(urgent.length || alerts.length ? 'Needs attention' : 'To-dos',
       btn('View to-dos', 'nav', { cls: 'text-button', id: 'tasks', value: 'open' })) +
