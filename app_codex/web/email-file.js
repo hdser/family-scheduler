@@ -40,6 +40,7 @@ export async function readEmailFile(file) {
   const body = mail.text?.trim() || (mail.html && plainBody(mail.html));
   if (!body) throw Error('This email has no readable message text. If the schedule is in an image, import the image.');
   const date = mail.headers.find(header => header.key === 'date')?.value;
-  const headers = [mail.subject && 'Subject: ' + mail.subject, date && 'Date: ' + date].filter(Boolean);
+  const from = mail.from?.address && (mail.from.name ? mail.from.name + ' <' + mail.from.address + '>' : mail.from.address);
+  const headers = [from && 'From: ' + from.replace(/[\r\n]+/g, ' '), mail.subject && 'Subject: ' + mail.subject, date && 'Date: ' + date].filter(Boolean);
   return [...headers, '', body].join('\n').trim();
 }

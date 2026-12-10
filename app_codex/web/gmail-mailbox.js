@@ -145,7 +145,12 @@ export async function readGmailMessage(token, value, id, sources = []) {
   if (!summary) throw Error('This email is no longer available to this household.');
   const text = messageText(message);
   if (!text) throw Error('This email has no readable message text. If the schedule is in an image, import the image.');
-  return { ...summary, text };
+  return { ...summary, text, sender:messageSender(message) };
+}
+
+function messageSender(message) {
+  const from = (message.payload?.headers || []).filter(h => h.name.toLowerCase() === 'from');
+  return from.length === 1 ? decodeWords(from[0].value).replace(/[\r\n]+/g,' ').slice(0,300) : '';
 }
 
 function messageText(message) {
@@ -186,9 +191,9 @@ export async function readAutomaticPage(token, address, {from, end, pageToken}, 
       const mail = await gmailGet(token,path,new URLSearchParams({format:'full',fields:'id,internalDate,labelIds,payload'}),signal);
       if (mail.id !== id || (!approvedDirectNotice(mail,sources) && !approvedForward(mail,address,approvedLabel,isMember))) continue;
       let text;
-      try { text = messageText(mail); } catch { continue; } // Leave unreadable or oversized messages for review.
-      if (text) candidate = {id, text, receivedAt:new Date(received).toISOString(),
-        subject:decodeWords(mail.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '')};
+      try { text = messageText(mail); } catch { /* Leave unreadable or oversized notices in review. */ }
+      candidate = text ? {id, text, sender:messageSender(mail), receivedAt:new Date(received).toISOString(),
+        subject:decodeWords(mail.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '')} : {id,needsReview:true};
     } catch (error) {
       if (error.status !== 404) throw error;
     }

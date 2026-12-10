@@ -1,3 +1,4 @@
+import { mailChangeView, saveMailChange } from './mail-change.js';
 import { aiReviewView, imageReaderFor, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview, selectReader } from './import-reader.js';
 import { eventStates, stateChips } from './event-states.js';
 import { privateAccess, privatePanel } from './private-ui.js';
@@ -1586,6 +1587,7 @@ export function modalContent(s, u, m) {
     case 'describe':
       return m.value === 'email' ? emailEntry(s, m) : describeEvent(s, m);
     case 'import-reader': return readerOptionsView(s, m);
+    case 'mail-change': return mailChangeView(s,m);
     case 'ai-review': return aiReviewView(s, m);
     case 'email-review':
       return emailReviewView(s, m);
@@ -1844,7 +1846,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
   if (type === 'google-calendar') {
     const includeWork = f.has('includeWork');
     if (includeWork && !v('work')) throw Error('Choose a Google calendar for the work shifts.');
-    await store.startGoogleCalendar({family:v('family'),work:includeWork ? v('work') : '',person:includeWork ? v('person') : ''});
+    await store.startGoogleCalendar({family:v('family'),reminders:v('reminders'),work:includeWork ? v('work') : '',person:includeWork ? v('person') : ''});
     return;
   }
   if (type === 'connect-family-mail') {
@@ -1870,6 +1872,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
   if (type === 'reader-settings') {
     const model = v('modelChoice') === 'custom' ? v('customModel') : v('modelChoice');
     selectReader(s, v('reader'), v('apiKey'), f.has('automatic'), model);
+    await store.rememberMailReader();
     form.reset();
     if (submitter?.name === 'openEmailChecks' && s.spark && !s.deviceOnly && s.gmailAvailable && isOwner(s))
       open({ name: 'forwarding' }, true);
@@ -1877,6 +1880,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     notify('Import reader updated for this session.');
     return;
   }
+  if (type === 'mail-change') return saveMailChange({s,m,store,open,notify}, f);
   if (type === 'ai-selection') return saveAiReview({s,m,store,close,notify}, f);
   if (readerFor(s).mode !== 'rules') {
     if (type === 'email-message' || type === 'description')

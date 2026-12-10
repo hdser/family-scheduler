@@ -1,6 +1,7 @@
-import { parseImageNotice } from '../shared/image-notice.js';
-import { emailItemId } from '../shared/mail-import.js';
-import { parseEmailEvents } from '../shared/email-events.js';
+import { changeAction, isMailChange } from './mail-change.js';
+import { parseClubNotice } from '../shared/club-notice.js';
+import { clubField, publicSenderTeam } from './club-symbols.js';
+import { emailItemId, mailChangesSchedule } from '../shared/mail-import.js';
 import { canUseFamilyGmail } from './gmail-forwarding-ui.js';
 import { cleanFields, complete } from '../shared/records.js';
 import { dayKey } from '../shared/schedule.js';
@@ -31,7 +32,7 @@ function itemDate(row) {
 async function reviewRows(candidates) {
   const rows = await Promise.all(candidates.map(async candidate => ({
     ...candidate, id: await emailItemId(candidate),
-    selected: !candidate.needsReview.length && Boolean(itemDate(candidate)) &&
+    selected: !candidate.intent && !candidate.needsReview.length && Boolean(itemDate(candidate)) &&
       !candidate.fields.optional && candidate.fields.status !== 'tentative',
   })));
   for (const row of rows.filter(candidate => candidate.relatedTitle)) {
@@ -48,7 +49,7 @@ async function reviewRows(candidates) {
 
 function markSaved(s, rows) {
   for (const row of rows) {
-    if (s[row.collection]?.some(record => record.id === row.id)) {
+    if (!isMailChange(row) && s[row.collection]?.some(record => record.id === row.id)) {
       row.saved = true;
       row.selected = false;
     }
@@ -59,8 +60,8 @@ export async function openImageReview(s, entry, texts, files, open) {
   const household = s.household.id, user = s.user?.uid;
   const timezone = s.household.timezone;
   const places = [...new Set([...(s.events || []), ...(s.routine || [])].map(record => record.place).filter(Boolean))];
-  const context = { today: dayKey(s.now || new Date(), timezone), people: s.people, places, timezone };
-  const perImage = texts.map(text => parseImageNotice(text, context));
+  const context = { today: dayKey(s.now || new Date(), timezone), people: s.people, clubs:s.clubs, places, timezone };
+  const perImage = texts.map(text => parseClubNotice(text, context));
   const rows = await reviewRows(perImage.flat());
   markSaved(s, rows);
   if (!rows.length) throw Error('No calendar item found. Try a closer crop of the notice, or tap Enter details myself.');
@@ -79,7 +80,12 @@ export async function openEmailReview(s, entry, text, open) {
   if (!entry.forwardedId) entry.text = original;
   if (entry.emailReview?.text !== original) {
     const timezone = s.household.timezone;
-    const candidates = parseEmailEvents(original, { today: dayKey(entry.receivedAt || s.now || new Date(), timezone), people: s.people, timezone });
+    const publicTeam = await publicSenderTeam(original,entry.sender);
+    const candidates = parseClubNotice(original, { today: dayKey(entry.receivedAt || s.now || new Date(), timezone), people: s.people, clubs:s.clubs, sender:entry.sender, publicTeam, timezone });
+    if (mailChangesSchedule(original) && candidates.filter(row => row.collection === 'events').length === 1 && s.events?.length) {
+      const row = candidates.find(row => row.collection === 'events');
+      row.intent = row.fields.status === 'cancelled' ? 'cancel' : 'update';
+    }
     const rows = await reviewRows(candidates);
     if (s.household?.id !== household || s.user?.uid !== user) return;
     entry.emailReview = { name: 'email-review', household, user, rows,
@@ -101,6 +107,8 @@ function summary(row) {
 }
 
 function reviewRow(row, i, s) {
+  const action = changeAction(row,i);
+  if (action) return '<section class="email-item"><h3>' + H(row.fields.title) + '</h3>' + (row.saved ? '<p>Updated</p>' : action) + '</section>';
   const { fields, selected, saved } = row, task = row.collection === 'todos';
   const start = itemDate(row) || '', end = fields.end || '';
   const input = (label, key, type, value) => field(label, key + '-' + i, { type, value });
@@ -129,7 +137,7 @@ function reviewRow(row, i, s) {
         input('Place', 'place', 'text', fields.place || '') +
         (fields.meet ? input('Meeting time', 'meet', 'time', fields.meet) : '') +
         (fields.rsvpUrl ? input('Club reply link', 'rsvp', 'url', fields.rsvpUrl) : '')) +
-      people + (row.source ? '<blockquote>' + H(row.source) + '</blockquote>' : '') + '</div></section>') + '</section>';
+      (s.clubs?.length ? clubField(s,fields.club,'club-' + i) : '') + people + (row.source ? '<blockquote>' + H(row.source) + '</blockquote>' : '') + '</div></section>') + '</section>';
 }
 
 export function emailReviewView(s, m) {
@@ -141,16 +149,20 @@ export function emailReviewView(s, m) {
   return [m.imageReview ? 'Review image' : 'Review email', '<form data-form="email-selection"><p>Choose what to add to your household schedule.</p>' +
     (m.unreadImages ? '<p class="hint">Images with no recognized calendar items: ' + m.unreadImages + '.</p>' : '') +
     m.rows.map((row, i) => reviewRow(row, i, s)).join('') +
-    '<div class="form-footer"><button class="button primary" type="submit"' +
-    (m.rows.some(row => row.selected && !row.saved) ? '' : ' disabled') + '>Add selected</button></div></form>' + hide];
+    (m.rows.some(row => !row.saved && !isMailChange(row)) ? '<div class="form-footer"><button class="button primary" type="submit"' +
+    (m.rows.some(row => row.selected && !row.saved) ? '' : ' disabled') + '>Add selected</button></div>' : '') + '</form>' + hide];
 }
 
 function readRow(item, row) {
+  if (!item.hasAttribute('data-index')) return;
   const i = item.dataset.index;
   const val = key => item.querySelector('[name="' + key + '-' + i + '"]')?.value.trim() || '';
   row.selected = item.querySelector('[name="pick-' + i + '"]').checked;
   if (row.saved) return;
   row.fields.title = val('title');
+  if (item.querySelector('[name="club-' + i + '"]')) {
+    if (val('club')) row.fields.club = val('club'); else delete row.fields.club;
+  }
   row.fields.personIds = [...item.querySelectorAll('[name="people-' + i + '"]:checked')].map(input => input.value);
   const date = val('date'), time = val('start');
   row.startTime = time;
@@ -174,7 +186,7 @@ function itemMeta(s, { fields }) {
 }
 
 export function updateEmailSelection(s, form, m, target) {
-  const item = target.closest('.email-item');
+  const item = target.closest('.email-item[data-index]');
   if (!item) return;
   const row = m.rows[Number(item.dataset.index)];
   if (target.hasAttribute('data-email-date-choice') && target.value) {
@@ -193,7 +205,7 @@ export async function saveEmailSelection({ s, m, u, store, form, open, close, no
     (!m.forwardedId || canReadForwardedMail(s));
   if (!inHousehold()) throw Error('Open the email again in the household where you want to save it.');
   const chosen = [];
-  for (const item of form.querySelectorAll('.email-item')) {
+  for (const item of form.querySelectorAll('.email-item[data-index]')) {
     const i = Number(item.dataset.index), row = m.rows[i];
     readRow(item, row);
     if (row.saved || !row.selected) continue;
@@ -219,7 +231,7 @@ export async function saveEmailSelection({ s, m, u, store, form, open, close, no
     await store.saveForwardedMail(m.forwardedId, chosen.map(({ row, fields, i }) => ({
       id: row.id, index: i, collection: row.collection,
       fields: row.relatedEventId && included.has(row.relatedEventId) ? { ...fields, eventId: row.relatedEventId } : fields,
-    })));
+    })), !m.rows.some(row => !row.saved && isMailChange(row)));
     if (!inHousehold()) return;
     m.rows = null;
   } else for (const { row, fields, item, i } of chosen) {

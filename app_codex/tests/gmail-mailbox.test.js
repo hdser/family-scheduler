@@ -153,6 +153,7 @@ test('a selected message is checked before any body request and rechecked after 
 test('only the selected message body is decoded, preserving charset and excluding unrelated attachments', async t => {
   const calls = mockApi(t, () => {
     const message = envelope('selected');
+    message.payload.headers.push({name:'From', value:'Birch Juniors <club@example.org>'});
     Object.assign(message.payload, { mimeType: 'multipart/mixed', parts: [
       { mimeType:'multipart/alternative', parts: [
         { mimeType:'text/html', body:body('<p>Repeated version</p>') },
@@ -166,7 +167,7 @@ test('only the selected message body is decoded, preserving charset and excludin
     return message;
   });
   assert.deepEqual(await readGmailMessage('simulated-token', alias, 'selected'), {
-    id:'selected', receivedAt:sent, subject:'Game day', text:'Träning på fredag',
+    id:'selected', receivedAt:sent, subject:'Game day', text:'Träning på fredag', sender:'Birch Juniors <club@example.org>',
   });
   assert.deepEqual(calls.map(url => url.searchParams.get('format')), ['metadata', 'full']);
 });

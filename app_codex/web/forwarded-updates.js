@@ -1,5 +1,5 @@
 import { emailItemId, requiresMailReview } from '../shared/mail-import.js';
-import { parseEmailEvents } from '../shared/email-events.js';
+import { assignNoticeClubs, parseClubNotice } from '../shared/club-notice.js';
 import { cleanFields, complete } from '../shared/records.js';
 import { addDays, agenda } from '../shared/schedule.js';
 
@@ -8,8 +8,11 @@ const peopleKey = ids => [...(ids || [])].sort().join('|');
 
 // Plan the whole notice before writing anything. A correction or an uncertain link stays in review.
 export async function planForward(text, context, schedule, aiRows) {
-  if (requiresMailReview(text)) return null;
-  const candidates = aiRows ?? parseEmailEvents(text,context);
+  if (aiRows) {
+    if (aiRows.some(row => row.intent === 'update' || row.intent === 'cancel')) return null;
+    if (aiRows.some(row => row.intent !== 'add') && requiresMailReview(text)) return null;
+  } else if (requiresMailReview(text)) return null;
+  const candidates = aiRows ? assignNoticeClubs(structuredClone(aiRows),schedule.clubs,text,context.sender,context.publicTeam) : parseClubNotice(text,{...context,clubs:schedule.clubs});
   if (!candidates.length) return [];
   if (candidates.some(row => (row.warnings || row.needsReview)?.length ||
       !['events','todos'].includes(row.collection) || (row.fields.status && row.fields.status !== 'confirmed'))) return null;
@@ -45,13 +48,14 @@ export async function planForward(text, context, schedule, aiRows) {
     const parent = eventIndex != null ? rows[eventIndex] : matches.length === 1 ? matches[0] : null;
     if (parent?.collection !== 'events') return null;
     task.fields.eventId = parent.id;
+    if (parent.fields.club) task.fields.club = parent.fields.club;
     if (!task.fields.personIds?.length) task.fields.personIds = parent.fields.personIds || [];
     task.id = await emailItemId(task);
   }
   for (const e of events) {
     if (!e.fields.rsvpBy || rows.some(r => r.collection === 'todos' && r.fields.eventId === e.id && r.fields.due === e.fields.rsvpBy)) continue;
     const task = {collection:'todos', fields:{title:'Reply · ' + e.fields.title,due:e.fields.rsvpBy,
-      personIds:e.fields.personIds || [],eventId:e.id}};
+      personIds:e.fields.personIds || [],eventId:e.id,...(e.fields.rsvpUrl ? {url:e.fields.rsvpUrl} : {}),...(e.fields.club ? {club:e.fields.club} : {})}};
     task.id = await emailItemId(task); rows.push(task);
   }
   const tasks = rows.filter(row => row.collection === 'todos');

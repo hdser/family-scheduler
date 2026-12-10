@@ -245,3 +245,31 @@ test('a personal model applies to foreground mail and clears with the key', asyn
   assert.equal(readerFor(family).model, undefined);
   assert.equal(readerFor(family).key, undefined);
 });
+
+test('Claude receives the sender and whole selected email and resolves the issuing club on this device', async () => {
+  const clubs = ['50','59'].map(n => ({id:'club-' + n, short:'BB' + n, name:'Birch Basketball ' + n, sport:'Basketball'}));
+  const state = {...family, clubs};
+  const subject = 'Subject: Training', body = 'Ava, meet at 16:45 for training at 17:00.\nBring a water bottle.';
+  const issuer = 'BB 59 – Juniors <notices@platform.example>';
+  const cases = [
+    {sender:issuer, text:subject + '\n\n' + body},
+    {sender:'Parent <parent@example.org>', text:'Subject: Fwd: Training\n\n---------- Forwarded message ----------\nFrom: ' + issuer + '\n' + subject + '\n\n' + body},
+  ];
+  try {
+    selectReader(state,'personal-anthropic','fictional-test-key',true);
+    for (const {sender,text} of cases) {
+      let received;
+      const [row] = await personalRows(state,{text},null,(_url, init) => {
+        received = JSON.parse(JSON.parse(init.body).messages[0].content[0].text);
+        return response('anthropic',[{collection:'events', intent:'add', certain:true, issuingClub:'BB 59', fields:{
+          title:'Training',start:'2026-12-15T17:00',meet:'16:45',personIds:['p1'],
+        }}]);
+      },sender);
+      assert.equal(received.mailSender,sender);
+      assert.equal(received.notice,text);
+      assert.equal(row.fields.club,'club-59');
+      assert.equal(row.fields.meet,'16:45');
+      assert.doesNotMatch(JSON.stringify(row.fields),/platform\.example|parent@example|fictional-test-key/);
+    }
+  } finally { clearReader(); }
+});

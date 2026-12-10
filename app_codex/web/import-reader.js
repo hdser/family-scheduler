@@ -1,3 +1,6 @@
+import { changeAction, isMailChange } from './mail-change.js';
+import { assignNoticeClubs } from '../shared/club-notice.js';
+import { clubField, publicSenderTeam } from './club-symbols.js';
 import { aiModels, aiNames, extractForPeople, reviewIssues } from '../shared/ai-extract.js';
 import { cleanFields, complete } from '../shared/records.js';
 import { dayKey } from '../shared/schedule.js';
@@ -19,10 +22,25 @@ function modelFields(provider, chosen) {
       attrs: 'autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="128"' }) +
     '<small class="hint">Use an ID from your account that supports images and tool use.</small></div>';
 }
+const preferenceKey = 'kinday-reader-session';
+function forgetPreference() {
+  try { globalThis.sessionStorage?.removeItem(preferenceKey); } catch { /* Storage is optional. */ }
+}
 export function clearReader() {
+  if (session) forgetPreference();
   session = undefined;
 }
 export function readerFor(s) {
+  if (!session && s.household) {
+    try {
+      const preference = JSON.parse(globalThis.sessionStorage?.getItem(preferenceKey) || 'null');
+      if (preference?.household === s.household.id && preference.user === s.user?.uid &&
+          preference.mode === 'personal' && Object.hasOwn(aiNames,preference.provider)) {
+        const {household,user,provider,model,automatic} = preference;
+        session = {mode:'personal', household,user,provider,model,automatic,needsKey:true};
+      }
+    } catch { /* Browser storage can be disabled. */ }
+  }
   return session && session.household === s.household?.id && session.user === s.user?.uid
     ? session
     : { mode: 'rules' };
@@ -41,11 +59,11 @@ export function imageReaderFor(s) {
     : choice;
 }
 export function readerLabel(s) {
-  const { mode, provider, model } = readerFor(s);
+  const { mode, provider, model, needsKey } = readerFor(s);
   return mode === 'rules'
     ? 'On-device rules'
     : mode === 'hosted' ? aiNames[provider] + ' · KinDay API' :
-      (personalModels[provider].find(([id]) => id === model)?.[1] || model) + ' · personal key';
+      (personalModels[provider].find(([id]) => id === model)?.[1] || model) + (needsKey ? ' · enter key' : ' · personal key');
 }
 export function readerButton(s) {
   return s.deviceOnly && !s.personalAi
@@ -70,7 +88,7 @@ export function readerOptionsView(s, m) {
         ' the selected message or image, your optional instructions, each profile’s first name and type, the reference date and your time zone to ' +
         (provider === 'anthropic' ? 'Anthropic (Claude)' : H(aiNames[provider])) +
         (mode === 'hosted' ? ' (' + H(s.settings?.aiModels?.[provider] || aiModels[provider]) + ')' : '') + '. ' +
-        'The provider can read personal details visible in the original. ' +
+        'For email, this includes the sender’s name and address, subject and message body. ' +
         (mode === 'personal'
           ? 'Only the provider receives your key to authorize the request. Your API account pays. KinDay keeps the key in memory until you reload or leave the family.'
           : 'KinDay pays for up to 40 imports per household per month.') +
@@ -84,16 +102,16 @@ export function readerOptionsView(s, m) {
         ? modelFields(provider, same ? current.model : aiModels[provider]) +
           field(aiNames[provider] + ' API key', 'apiKey', {
             type: 'password',
-            required: !same,
+            required: !same || current.needsKey,
             attrs: 'autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="512"',
           }) +
-          (same ? '<small class="hint">Leave blank to keep the key for this session.</small>' : '') +
+          (same && !current.needsKey ? '<small class="hint">Leave blank to keep the key for this session.</small>' : '') +
           (s.gmailAvailable && s.role === 'owner'
             ? '<section class="form-section"><h3>Scheduled email checks</h3>' +
               '<p>In Settings → Email forwarding, connect the receiving Gmail account and turn on checks. KinDay checks every five minutes while open and online.</p>' +
               '<label class="check-row"><input type="checkbox" name="automatic"' +
               (same && current.automatic ? ' checked' : '') +
-              '>Also send approved Gmail notices (forwards and selected direct senders) to this reader during automatic checks</label></section>'
+              '>Also send approved Gmail notices (forwards and selected direct senders) to this reader during automatic checks</label><p class="hint">After a reload, checks using your AI key pause until you enter it again.</p></section>'
             : s.deviceOnly ? '<p class="hint">This Android edition imports photos, pasted emails and email files manually. The web edition can connect Gmail for scheduled checks.</p>' : '')
         : '') +
       '<div class="form-footer">' +
@@ -107,6 +125,7 @@ export function selectReader(s, choice, key, automatic, model) {
   if (!canEdit(s) || !s.household) throw Error('Open a family with editing access.');
   const [mode, provider] = choice.split('-');
   if (mode === 'rules') {
+    forgetPreference();
     session = { mode, household: s.household.id, user: s.user?.uid };
     return;
   }
@@ -131,6 +150,11 @@ export function selectReader(s, choice, key, automatic, model) {
     user: s.user?.uid,
     ...(mode === 'personal' ? { key, model, automatic: Boolean(automatic) } : {}),
   };
+  if (mode === 'personal') {
+    // A tab reload can remember the choice without persisting the provider credential.
+    const {mode,provider,model,household,user,automatic} = session;
+    try { globalThis.sessionStorage?.setItem(preferenceKey,JSON.stringify({mode,provider,model,household,user,automatic})); } catch {}
+  } else forgetPreference();
 }
 
 const fieldSpecs = {
@@ -187,9 +211,10 @@ const types = {
   breaks: 'School holiday',
 };
 
-export async function personalRows(s, input, reference, request) {
+export async function personalRows(s, input, reference, request, sender) {
   const reader = readerFor(s);
   if (reader.mode !== 'personal' || !canEdit(s)) throw Error('Choose a personal AI reader first.');
+  if (reader.needsKey) throw Error('Open Import reader and enter your API key to resume.');
   const context = {
     today: dayKey(reference || s.now || new Date(), s.household.timezone),
     timezone: s.household.timezone,
@@ -200,13 +225,13 @@ export async function personalRows(s, input, reference, request) {
     key: reader.key,
     model: reader.model,
     personal: true,
-    input,
+    input: sender ? { ...input, mailSender: sender } : input,
     context,
     request,
   });
   if (readerFor(s) !== reader || !canEdit(s))
     throw Error('The active reader or family changed. Reopen this import.');
-  return Promise.all(
+  const rows = await Promise.all(
     candidates.map(async (candidate) => {
       const { collection, fields: values } = candidate;
       const fields = {},
@@ -248,9 +273,13 @@ export async function personalRows(s, input, reference, request) {
         warnings,
         selected: !warnings.length,
         eventIndex: candidate.eventIndex,
+        intent: candidate.intent,
+        issuingClub: typeof candidate.issuingClub === 'string' ? candidate.issuingClub.slice(0,120) : '',
       };
     }),
   );
+  const text = input.text || input.imageDescription || '';
+  return assignNoticeClubs(rows,s.clubs,text,sender,await publicSenderTeam(text,sender));
 }
 
 export async function readWithAi({ s, store, m, open }, input) {
@@ -260,17 +289,18 @@ export async function readWithAi({ s, store, m, open }, input) {
   const active = () => household === s.household?.id && user === s.user?.uid && canEdit(s) &&
     reader.mode === lookup(s).mode && reader.provider === lookup(s).provider;
   if (!canEdit(s)) throw Error('Open this import with family editing access.');
+  if (reader.needsKey) { open({name:'import-reader'}); return; }
   if (s.online === false) throw Error('Reconnect to use the AI reader. Your input is still here.');
   if (reader.mode === 'hosted') {
-    const result = await store.action('submitImport', { ...input, provider: reader.provider });
+    const result = await store.action('submitImport', { ...input, ...(m.sender ? { mailSender: m.sender } : {}), provider: reader.provider });
     if (!active()) return;
     if (m.shareId) await store.removeDraft(m.shareId);
     if (active()) open({ name: 'review', id: result.id || result.inboxId });
     return;
   }
-  const rows = await personalRows(s, input, m.receivedAt);
+  const rows = await personalRows(s, input, m.receivedAt, undefined, m.sender);
   if (reader !== readerFor(s)) return;
-  for (const row of rows) if (s[row.collection]?.some((record) => record.id === row.id)) row.saved = true;
+  for (const row of rows) if (!isMailChange(row) && s[row.collection]?.some((record) => record.id === row.id)) row.saved = true;
   open({
     name: 'ai-review',
     household: s.household.id,
@@ -307,6 +337,7 @@ function rowInputs(s, row, i) {
         });
       })
       .join('') +
+    (['events','routine','todos'].includes(row.collection) && s.clubs?.length ? clubField(s,f.club,'club-' + i) : '') +
     '<fieldset class="people-field"><legend>Who</legend>' +
     s.people
       .map(
@@ -330,7 +361,7 @@ export function aiReviewView(s, m) {
   if (!m.rows?.length)
     return [
       title,
-      '<p>No schedule items found. Try a clearer crop or enter the details.</p>' +
+      '<p>The reader found no schedule items in this notice.</p>' +
         btn('Back to import', 'back'),
     ];
   if (m.household !== s.household?.id || m.user !== s.user?.uid || !canEdit(s))
@@ -341,6 +372,9 @@ export function aiReviewView(s, m) {
       m.rows
         .map((row, i) => {
           const f = row.fields;
+          const action = changeAction(row,i);
+          if (action) return '<section class="email-item"><h3>' + H(f.title || 'Event change') + '</h3>' +
+            (row.saved ? '<p>Updated</p>' : action) + '</section>';
           const weekly = f.day && ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][f.day];
           const when = [weekly, f.date || f.from, f.start || f.due, f.end, f.to]
             .filter(Boolean)
@@ -376,7 +410,7 @@ export function aiReviewView(s, m) {
         })
         .join('') +
       '<div class="form-footer">' +
-      submit('Add selected') +
+      (m.rows.some(row => !row.saved && !isMailChange(row)) ? submit('Add selected') : '') +
       '</div></form>',
   ];
 }
@@ -385,7 +419,7 @@ export async function saveAiReview({ s, m, store, close, notify }, data) {
   if (!active()) throw Error('Reopen the import in the correct household.');
   const chosen = [];
   for (const [i, row] of m.rows.entries()) {
-    if (row.saved || !data.has('pick-' + i)) continue;
+    if (row.saved || isMailChange(row) || !data.has('pick-' + i)) continue;
     const f = { ...row.fields };
     for (const [key, , type] of fieldSpecs[row.collection]) {
       const value = String(data.get('field-' + i + '-' + key) || '').trim();
@@ -393,6 +427,10 @@ export async function saveAiReview({ s, m, store, close, notify }, data) {
       if (time && !value) throw Error('Choose a date for the selected time.');
       if (value) f[key] = time ? value + 'T' + time : type === 'number' ? Number(value) : value;
       else delete f[key];
+    }
+    if (data.has('club-' + i)) {
+      const club = data.get('club-' + i);
+      if (s.clubs.some(c => c.id === club)) f.club = club; else delete f.club;
     }
     f.personIds = data.getAll('who-' + i).filter((id) => s.people.some((p) => p.id === id));
     if (row.collection === 'breaks') f.who = f.personIds;
@@ -412,7 +450,7 @@ export async function saveAiReview({ s, m, store, close, notify }, data) {
     )
       row.fields.eventId = event.id;
   }
-  if (m.forwardedId) await store.saveForwardedMail(m.forwardedId, chosen);
+  if (m.forwardedId) await store.saveForwardedMail(m.forwardedId, chosen, !m.rows.some(r => !r.saved && isMailChange(r)));
   else
     for (const row of chosen) {
       if (!active()) throw Error('The family changed before the import finished.');

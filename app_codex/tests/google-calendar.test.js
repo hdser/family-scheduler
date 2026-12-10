@@ -196,3 +196,20 @@ test('update summaries coalesce the event and reply, report changed fields and i
   tracker.reset();
   tracker.observe('events',[event],data.people); t.mock.timers.tick(500); assert.equal(batches.length,1);
 });
+
+test('opted-in Google reminders follow a corrected meeting on the same event, restore defaults and disappear on cancellation',async () => {
+  const data = household(), api = fixtureApi();
+  const sync = reminderChoice => syncCalendar(api,data,{...calendar,reminderChoice},now);
+  await sync();
+  const [id] = api.rows.keys();
+  assert.equal(api.rows.get(id).reminders,undefined);
+  await sync('kinday');
+  const times = () => api.rows.get(id).reminders.overrides.map(r=>r.minutes);
+  assert.deepEqual(times(),[810,60]);
+  await sync('kinday'); assert.equal(api.writes.length,2);
+  data.events[0].meet = '08:15';
+  await sync('kinday'); assert.deepEqual(times(),[795,60]); assert.equal(api.rows.size,1);
+  await sync('defaults'); assert.deepEqual(api.rows.get(id).reminders,{useDefault:true});
+  data.events[0].status = 'cancelled';
+  await sync('kinday'); assert.equal(api.rows.get(id).status,'cancelled');
+});

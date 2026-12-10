@@ -9,7 +9,7 @@ test('an original email preserves the sender’s calendar date, decoded subject 
   const file = mailFile(['From: Sender <sender@example.org>', 'Subject: =?UTF-8?Q?H=C3=B6stcupen?=',
     'Date: ' + sent, 'Content-Type: text/plain; charset=utf-8', 'Content-Transfer-Encoding: quoted-printable',
     '', 'Hej f=C3=B6r=C3=A4ldrar!', 'Samling i morgon kl. 12:=', '30.']);
-  assert.equal(await readEmailFile(file), 'Subject: Höstcupen\nDate: ' + sent + '\n\nHej föräldrar!\nSamling i morgon kl. 12:30.');
+  assert.equal(await readEmailFile(file), 'From: Sender <sender@example.org>\nSubject: Höstcupen\nDate: ' + sent + '\n\nHej föräldrar!\nSamling i morgon kl. 12:30.');
 });
 
 test('multipart mail uses the original plain message, excluding alternative HTML and attachments', async () => {

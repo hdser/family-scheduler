@@ -1,4 +1,4 @@
-import { addDays, agenda, calendarFeedRows, dayKey, instant } from '../shared/schedule.js';
+import { addDays, agenda, calendarFeedRows, dayKey, instant, remindersFor } from '../shared/schedule.js';
 import { loadGmailConsent } from './gmail-session.js';
 import { boardPalette, familyCalendarStyle } from './google-calendar-style.js';
 
@@ -55,27 +55,41 @@ export async function opaqueCalendarId(value) {
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
 }
 export async function writableCalendars(api) {
-  const rows = await api.list('users/me/calendarList', {minAccessRole:'writer', fields:'nextPageToken,items(id,summary,summaryOverride,accessRole)'});
+  const rows = await api.list('users/me/calendarList', {minAccessRole:'writer', fields:'nextPageToken,items(id,summary,summaryOverride,accessRole,timeZone)'});
   return Promise.all(rows.filter(row => row.accessRole === 'writer' || row.accessRole === 'owner').map(async row =>
-    ({id:row.id, value:await opaqueCalendarId(row.id), name:row.summaryOverride || row.summary || row.id})));
+    ({id:row.id, value:await opaqueCalendarId(row.id), name:row.summaryOverride || row.summary || row.id,...(row.timeZone ? {timezone:row.timeZone} : {})})));
 }
 
 function sameWhen(a, b) {
   return a.date ? a.date === b?.date : Date.parse(a.dateTime) === Date.parse(b?.dateTime);
 }
-function payload(row, style, zone, stream, item) {
+function eventReminders(row, zone, choice, calendarZone) {
+  if (choice === 'defaults') return {useDefault:true};
+  if (choice !== 'kinday') return undefined;
+  const start = instant(row.practical,row.allDay && calendarZone ? calendarZone : zone);
+  const minutes = remindersFor(row,zone).map(time => Math.round((start - time) / 60000))
+    .filter(n => n >= 0 && n <= 40320);
+  return {useDefault:false,overrides:[...new Set(minutes)].map(minutes => ({method:'popup',minutes}))};
+}
+function sameReminders(a,b) {
+  if (!b) return a.useDefault;
+  if (a.useDefault !== b.useDefault) return false;
+  const keys = r => (r.overrides || []).map(x => x.method + ':' + x.minutes).sort().join('|');
+  return a.useDefault || keys(a) === keys(b);
+}
+function payload(row, style, zone, stream, item, reminders) {
   const when = value => row.allDay ? {date:value} : {dateTime:instant(value,zone).toISOString(), timeZone:zone};
   const description = !row.allDay && row.practical < row.start ? 'Meet ' + row.practical.slice(11,16) + ' · Starts ' + row.start.slice(11,16) : '';
-  return {...style(row), location:row.place || '', description,
+  return {...style(row), ...(reminders ? {reminders} : {}), location:row.place || '', description,
     start:when(row.practical), end:when(row.end), extendedProperties:{private:{kindayStream:stream,kindayItem:item}}};
 }
-export async function syncCalendar(api, data, {calendarId, type, personId = '', styleCache = {}}, now = new Date()) {
+export async function syncCalendar(api, data, {calendarId, type, personId = '', styleCache = {}, reminderChoice, calendarZone}, now = new Date()) {
   const zone = data.household.timezone;
   const from = dayKey(now,zone), to = addDays(from,29);
   const stream = await opaqueCalendarId(JSON.stringify(['KinDay calendar v1',data.household.id,type,personId]));
   const path = 'calendars/' + encodeURIComponent(calendarId) + '/events';
   const window = {timeMin:now.toISOString(),timeMax:instant(addDays(to,1),zone).toISOString()};
-  const fields = 'id,etag,status,summary,colorId,location,description,start,end,extendedProperties/private';
+  const fields = 'id,etag,status,summary,colorId,location,description,start,end,reminders,extendedProperties/private';
   const boardFields = 'nextPageToken,items(description,colorId)';
   const [ours, board] = await Promise.all([
     api.list(path,{...window, privateExtendedProperty:'kindayStream=' + stream, fields:'nextPageToken,items(' + fields + ')'}),
@@ -112,7 +126,7 @@ export async function syncCalendar(api, data, {calendarId, type, personId = '', 
     // Send only changed fields. A color repair should be a color-only patch.
     const {extendedProperties, ...changes} = body;
     for (const key of Object.keys(changes)) {
-      const equal = key === 'start' || key === 'end' ? sameWhen(changes[key],row[key]) : changes[key] === (row[key] ?? '');
+      const equal = key === 'start' || key === 'end' ? sameWhen(changes[key],row[key]) : key === 'reminders' ? sameReminders(changes[key],row[key]) : changes[key] === (row[key] ?? '');
       if (equal) delete changes[key];
     }
     if (!Object.keys(changes).length) return;
@@ -124,7 +138,8 @@ export async function syncCalendar(api, data, {calendarId, type, personId = '', 
     const key = row.collection === 'events' ? 'ev:' + row.id : row.occurrenceId;
     if (legacyKeys.has(key)) { stats.board++; continue; }
     const item = await opaqueCalendarId(JSON.stringify([stream,key]));
-    const body = payload(row,style,zone,stream,item);
+    const reminders = type === 'family' ? eventReminders(row,zone,reminderChoice,calendarZone) : undefined;
+    const body = payload(row,style,zone,stream,item,reminders);
     const prior = existing.get(item);
     if (prior) {
       await update(prior,body);

@@ -44,6 +44,8 @@ export function calendarConnectionView(s) {
   } else {
     body += (status.calendars.length ? '' : '<p>This Google account has no writable calendars. Open Google Calendar and check which account can edit the family calendar.</p>') + '<form data-form="google-calendar">' +
       selectField('Family activities calendar','family',options([['','Off'],...calendars],saved.family || '')) +
+      selectField('Family event reminders','reminders',options([['','Keep current Google settings'],['kinday','Use KinDay reminder times'],['defaults','Restore calendar defaults']],saved.reminders || '')) +
+      '<p class="hint">Google Calendar can alert this account after KinDay closes. Matches use the evening before and one hour before meeting. All-day events use the previous evening.</p>' +
       workChoices(s,calendars,saved) +
       submit(status.enabled ? 'Save and sync now' : 'Start sync') + '</form>';
   }

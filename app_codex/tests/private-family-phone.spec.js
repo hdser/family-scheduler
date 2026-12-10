@@ -259,7 +259,17 @@ test('a trusted phone reopens a queued private edit offline and delivers it to t
 
 test('a forward from an unlisted sender can be reviewed and saved to the family calendar', async ({ page }) => {
   const inbox = 'fictional.parent@gmail.com', subject = 'School concert', expectedScope = 'https://www.googleapis.com/auth/gmail.readonly';
-  let chooserLoads = 0, address = '', loadedBodies = 0;
+  let chooserLoads = 0, address = '', loadedBodies = 0, correction = false;
+  const clubSender = 'BB 59 Juniors <notices@club.example>';
+  const updatedVenue = 'Juniper Hall';
+  const correctionBody = 'For the school concert, use Juniper Hall. All times stay the same.';
+  const requests = [];
+  await page.route('https://api.anthropic.com/v1/messages', async route => {
+    requests.push(JSON.parse(route.request().postDataJSON().messages[0].content[0].text));
+    await route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:'suggest_schedule',input:{
+      candidates:[{collection:'events',intent:'update',certain:true,fields:{title:subject,place:updatedVenue}}],
+    }}]}});
+  });
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'share', { configurable: true, value: async ({ text }) => { window.fixtureShared = text; } });
   });
@@ -282,14 +292,14 @@ test('a forward from an unlisted sender can be reviewed and saved to the family 
     if (path.endsWith('/profile')) data = { emailAddress: inbox };
     else if (path.endsWith('/messages')) {
       expect(url.searchParams.get('q')).toContain('to:' + address);
-      data = { messages: [{ id: 'notice' }, { id: 'unrelated' }] };
+      data = { messages: [{ id: correction ? 'correction' : 'notice' }, { id: 'unrelated' }] };
     } else {
       const id = path.split('/').pop();
-      const headers = [{ name: 'To', value: id === 'notice' ? address : inbox }, {name:'From', value:'Another Adult <adult@example.org>'}, { name: 'Subject', value: id === 'notice' ? subject : 'Private unrelated message' }];
+      const headers = [{ name: 'To', value: id !== 'unrelated' ? address : inbox }, {name:'From', value:correction ? clubSender : 'Another Adult <adult@example.org>'}, { name: 'Subject', value: id === 'correction' ? 'Concert venue' : id === 'notice' ? subject : 'Private unrelated message' }];
       data = { id, labelIds: ['INBOX'], internalDate: String(Date.UTC(2031, 1, 1)), payload: { headers } };
       if (url.searchParams.get('format') === 'full') {
-        expect(id).toBe('notice'); loadedBodies++;
-        const content = Buffer.from('Hello parents,\nSchool concert for Mira on 15 December 2026 from 15:00 to 16:00 at Maple Hall.\nBest regards,\nFictional confidential footer');
+        expect(id).toBe(correction ? 'correction' : 'notice'); loadedBodies++;
+        const content = Buffer.from(correction ? correctionBody : 'Hello parents,\nSchool concert for Mira on 15 December 2026 from 15:00 to 16:00 at Maple Hall.\nBest regards,\nFictional confidential footer');
         Object.assign(data.payload, { mimeType: 'text/plain', body: { data: content.toString('base64url'), size: content.length } });
       }
     }
@@ -334,6 +344,29 @@ test('a forward from an unlisted sender can be reviewed and saved to the family 
   await button(sheet, 'Add selected').click();
   await expect(sheet.getByRole('heading', { name: new RegExp(subject) })).toBeVisible();
   expect(loadedBodies).toBe(1);
+  expect(requests).toHaveLength(0);
+  correction = true;
+  await openSettings(page);
+  await sheet.getByRole('button',{name:/^Import reader/}).click();
+  await sheet.getByLabel('Read emails, descriptions and images with').selectOption('personal-anthropic');
+  await sheet.getByLabel('Anthropic API key').fill('fictional-test-key');
+  await button(sheet,'Use this reader').click();
+  await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await sheet.getByRole('button',{name:/^Review forwarded mail/}).click();
+  await sheet.getByRole('button',{name:/Concert venue/}).click();
+  await button(sheet,'Update an existing event').click();
+  const select = sheet.getByLabel('Existing event');
+  const target = await select.locator('option').filter({hasText:subject}).getAttribute('value');
+  await select.selectOption(target);
+  await expect(sheet).toContainText('Maple Hall → Juniper Hall');
+  await button(sheet,'Apply to this event').click();
+  await expect(sheet.getByRole('heading',{name:subject,exact:true})).toBeVisible();
+  await expect(sheet).toContainText(updatedVenue);
+  expect(requests).toHaveLength(1);
+  expect(requests[0].mailSender).toBe(clubSender);
+  expect(requests[0].notice).toContain('Subject: Concert venue');
+  expect(requests[0].notice).toContain(correctionBody);
+  expect(await storedRecords(page)).not.toContain('notices@club.example');
   await openSettings(page);
   await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
   await expect(field).toHaveValue(address);

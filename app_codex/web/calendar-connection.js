@@ -30,7 +30,7 @@ export function calendarConnection({clientId, readAgenda, visible, changed}) {
       const calendar = calendars.find(c => c.value === choice[type]);
       if (!calendar) throw Error('The saved calendar is unavailable in this account. Choose a writable calendar.');
       if (!styleCaches.has(calendar.value)) styleCaches.set(calendar.value,{});
-      targets.push({type,calendarId:calendar.id,personId:type === 'work' ? choice.person : '',styleCache:styleCaches.get(calendar.value)});
+      targets.push({type,calendarId:calendar.id,calendarZone:calendar.timezone,reminderChoice:choice.reminders,personId:type === 'work' ? choice.person : '',styleCache:styleCaches.get(calendar.value)});
     }
     if (!targets.length) throw Error('Choose a family or work calendar.');
     if (choice.work && !choice.person) throw Error('Choose the person whose work shifts to sync.');

@@ -134,7 +134,7 @@ function rememberEntryDraft() {
     (m.entryDrafts ||= {})[form.dataset.collection] = editData(s, form, false);
 }
 function clearForwardedReview(m) {
-  if (m?.forwardedId) m.rows = null;
+  if (m?.forwardedId) { m.rows = null; delete m.proposal; delete m.original; }
 }
 function forgetListedMail(id) {
   for (const modal of stack) {
@@ -215,6 +215,7 @@ function forgetEmailInputs() {
   let clearedEmail = false;
   for (const trail of historyModals.values()) {
     for (const modal of trail) {
+      if (modal.name === 'mail-change') { delete modal.proposal; delete modal.original; }
       if (modal.emailReview || (modal.name === 'describe' && modal.value === 'email') ||
           (['email-review','ai-review'].includes(modal.name) && !modal.forwardedId)) {
         delete modal.text;
@@ -713,13 +714,21 @@ async function handle(t) {
     if (!canReadForwardedMail(s) || !message) throw Error('Refresh your forwarded emails and open the message again.');
     const active = () => stack.at(-1) === list && canReadForwardedMail(s) &&
       s.user?.uid === list.user && s.household?.id === list.household;
-    const source = await store.readForwardedMail(id);
+    const {text:source,sender} = await store.readForwardedMail(id);
     if (active() && readerFor(s).mode !== 'rules') {
-      return readWithAi({s,store,m:{forwardedId:id,receivedAt:message.receivedAt},open:next => { if (active()) open(next); }}, {text:source});
+      return readWithAi({s,store,m:{forwardedId:id,sender,receivedAt:message.receivedAt},open:next => { if (active()) open(next); }}, {text:source});
     }
-    if (active()) await openEmailReview(s, { forwardedId: id, receivedAt: message.receivedAt }, source, review => {
+    if (active()) await openEmailReview(s, { forwardedId: id, sender, receivedAt: message.receivedAt }, source, review => {
       if (active()) open(review);
     });
+    return;
+  }
+  if (a === 'choose-mail-change') {
+    const review = stack.at(-1), row = review?.rows?.[Number(id)];
+    if (!canEdit(s) || !row || row.saved || review.household !== s.household?.id || review.user !== s.user?.uid)
+      throw Error('Reopen the email in its family.');
+    open({name:'mail-change',proposal:row,household:review.household,user:review.user,
+      forwardedId:review.forwardedId,onlyRow:review.rows.length === 1});
     return;
   }
   if (a === 'hide-forwarded-mail') {
@@ -1357,6 +1366,11 @@ document.addEventListener('change', async (e) => {
   if (el.name === 'includeWork' && el.form?.dataset.form === 'google-calendar') {
     const fields = el.form.querySelector('#work-destination');
     fields.hidden = fields.disabled = !el.checked;
+    return;
+  }
+  if (el.name === 'mailChangeTarget' && el.form?.dataset.form === 'mail-change') {
+    stack.at(-1).original = structuredClone(s.events.find(event => event.id === el.value));
+    drawSheet(true);
     return;
   }
   if (el.name === 'modelChoice' && el.form?.dataset.form === 'reader-settings') {

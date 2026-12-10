@@ -1,8 +1,8 @@
+import { publicSenderTeam } from './club-symbols.js';
 import { clearReader, personalRows, readerFor } from './import-reader.js';
 import { foregroundMail } from './foreground-mail.js';
 import { calendarConnection } from './calendar-connection.js';
 import { updateTracker } from './schedule-updates.js';
-import { requiresMailReview } from '../shared/mail-import.js';
 import { planForward } from './forwarded-updates.js';
 import { dayKey } from '../shared/schedule.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
@@ -83,7 +83,7 @@ const calendarSync = state.googleCalendarAvailable && calendarConnection({
   },
   changed(status) { state.googleCalendar = status; for (const fn of listeners) fn(state); },
 });
-const changes = updateTracker(batch => {
+function reportScheduleUpdate(batch) {
   if (!scope || !state.household || !state.role || state.accountClosing || state.deletingAccount) return;
   batch.id = crypto.randomUUID();
   state.recentUpdates = [batch,...(state.recentUpdates || [])].slice(0,8);
@@ -98,7 +98,8 @@ const changes = updateTracker(batch => {
         });
     }).catch(() => {});
   }
-});
+}
+const changes = updateTracker(reportScheduleUpdate);
 const mailChecks = state.gmailAvailable ? foregroundMail({
   gmail, online:() => state.online, visible:() => document.visibilityState === 'visible',
   changed(status) {
@@ -106,18 +107,30 @@ const mailChecks = state.gmailAvailable ? foregroundMail({
     if (status.reconnect && state.online && !document.hidden) void loadGmailConsent().catch(() => {});
     for (const callback of listeners) callback(state);
   },
+  async waitingForReader() {
+    const expected = await localGet('gmail-reader:' + scope);
+    const reader = readerFor(state);
+    return expected && !(reader.automatic && reader.key && reader.provider === expected) ? expected : '';
+  },
+  reviewed(count) {
+    reportScheduleUpdate({count:1, at:Date.now(), lines:[{title:count === 1 ? 'One email needs review' : count + ' emails need review',
+      detail:'Open Email forwarding → Review forwarded mail.'}]});
+  },
   async receive(message,active) {
     const generation = epoch, address = gmail.settings?.address;
     if (!active() || !address || state.role !== 'owner') return;
+    if (message.needsReview) return {review:1};
     const context = {today:dayKey(message.receivedAt,state.household.timezone),timezone:state.household.timezone,people:state.people};
     const text = 'Subject: ' + message.subject + '\nDate: ' + context.today + '\n\n' + message.text;
+    context.sender = message.sender;
+    context.publicTeam = await publicSenderTeam(text,message.sender);
+    if (!active() || epoch !== generation || gmail.settings?.address !== address || state.role !== 'owner') return;
     let proposed;
     const reader = readerFor(state);
     if (reader.mode === 'personal' && reader.automatic) {
       // Only already-approved senders reach receive(). Leave corrections and uncertain items for review.
-      if (requiresMailReview(text)) return {review:1};
       try {
-        proposed = await personalRows(state,{text},message.receivedAt);
+        proposed = await personalRows(state,{text},message.receivedAt,undefined,message.sender);
       } catch {
         // Preserve the original in Review forwarded mail; repeated Gmail checks must not repeatedly bill for a rejected import.
         return {review:1};
@@ -1146,6 +1159,13 @@ export const store = {
       return {...current, gmailSources:[...sources].sort()};
     });
   },
+  async rememberMailReader() {
+    if (!scope || !state.gmailAvailable || state.role !== 'owner') return;
+    const reader = readerFor(state);
+    const key = 'gmail-reader:' + scope;
+    if (reader.automatic) await localSet(key, reader.provider); else await localDelete(key);
+    mailChecks?.resume();
+  },
   async disableForegroundMail() { gmailHousehold(false); await mailChecks.disable(); },
   async googleMailStatus() {
     gmailHousehold();
@@ -1189,14 +1209,21 @@ export const store = {
   listForwardedMail: pageToken => gmail.list(gmailHousehold(), pageToken),
   readForwardedMail: id => gmail.read(gmailHousehold(), id),
   finishForwardedMail(id) { gmailHousehold(); gmail.hide(id); },
-  async saveForwardedMail(id, rows) {
+  async patchFromMail(mailId,eventId,fields,base,finish) {
+    const active = epoch;
+    gmailHousehold();
+    if (!gmail.hasRead(mailId)) throw Error('Open the email again before saving.');
+    await live('records/events/' + encode(eventId),{fields,base,create:false,idempotencyKey:idOf()},'POST');
+    if (finish && active === epoch) gmail.hide(mailId);
+  },
+  async saveForwardedMail(id, rows, finish = true) {
     const active = epoch;
     for (const row of rows) {
       gmailHousehold();
       if (active !== epoch || !gmail.hasRead(id)) throw Error('Open the forwarded message again before saving.');
       await store.addEmailItem(row.collection, row.id, row.fields);
     }
-    if (active === epoch) gmail.hide(id);
+    if (finish && active === epoch) gmail.hide(id);
   },
   state,
   subscribe(fn) {

@@ -208,11 +208,12 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
     await sheet.getByRole('button',{name:/^Google Calendar sync/}).click();
     await sheet.getByRole('button',{name:'Connect Google Calendar',exact:true}).click();
     await sheet.getByLabel('Family activities calendar').selectOption({label:'Test Family'});
+    await sheet.getByLabel('Family event reminders').selectOption('kinday');
     await expect(sheet.getByRole('checkbox',{name:/work shifts/})).toHaveCount(0);
     expect(writes).toHaveLength(0);
     await sheet.getByRole('button',{name:'Start sync',exact:true}).click();
     await expect(sheet.getByRole('status')).toContainText('1 added');
-    expect(writes[0]).toMatchObject({summary:'Family · Library meetup',colorId:'8'});
+    expect(writes[0]).toMatchObject({summary:'Family · Library meetup',colorId:'8',reminders:{useDefault:false,overrides:[{method:'popup',minutes:360}]}});
     await sheet.getByRole('button',{name:'Save and sync now',exact:true}).click();
     await expect(sheet.getByRole('status')).toContainText('0 added');
     await sheet.getByRole('button',{name:'Stop Google Calendar sync',exact:true}).click();
@@ -352,8 +353,8 @@ test('a Gmail owner reviews one forwarded message, retries an edited selection a
     });
     store.readForwardedMail = async id => {
       calls.read.push(id);
-      return id === 'two' ? 'Subject: Thank you\n\nThanks for helping us.' :
-        'Subject: School update\n\nBasketball practice for Alva on 2031-02-04 from 16:00 to 18:00 at Maple Hall.\nThanks, the coach.';
+      return {sender:'Club <club@example.org>',text:id === 'two' ? 'Subject: Thank you\n\nThanks for helping us.' :
+        'Subject: School update\n\nBasketball practice for Alva on 2031-02-04 from 16:00 to 18:00 at Maple Hall.\nThanks, the coach.'};
     };
     store.saveForwardedMail = async (id, rows) => {
       calls.saved.push(rows.map(row => ({ ...row })));
@@ -2431,7 +2432,10 @@ test('a parent reads a photographed timetable with a session key, edits one slot
   await expect(page.locator('.planner-agenda')).toContainText('Painting workshop');
   await expect(page.locator('.planner-agenda')).not.toContainText('Music');
   await openDescription(page);
-  await expect(sheet.getByRole('button',{name:'Reader · On-device rules'})).toBeVisible();
+  await sheet.getByRole('button',{name:'Reader · GPT-4.1 · enter key'}).click();
+  await expect(sheet.getByLabel('OpenAI API key')).toHaveValue('');
+  await expect(sheet.getByLabel('OpenAI API key')).toHaveAttribute('required', '');
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('fixture-key');
   expect(calls).toHaveLength(1);
 });
 

@@ -122,7 +122,7 @@ export function gmailSession(clientId, isMember) {
       const row = await gmailRequest(() => readGmailMessage(value, address, id, sources), current);
       ensure(current);
       reviewed.add(row.id);
-      return 'Subject: ' + row.subject + '\nDate: ' + row.receivedAt + '\n\n' + row.text;
+      return {text:'Subject: ' + row.subject + '\nDate: ' + row.receivedAt + '\n\n' + row.text,sender:row.sender};
     },
     hasRead(id) { return reviewed.has(id); },
     hide(id) { hidden.add(id); reviewed.delete(id); },

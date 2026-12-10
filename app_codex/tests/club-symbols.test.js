@@ -28,6 +28,15 @@ test('original three-field and inlined four-field logo packs preserve aliases, s
   assert.equal(match('Fjäll IF', 'basketball').sport, 'basketball');
   assert.equal(match('Missing name', 'basketball'), undefined);
 });
+test('the calendar uses the requested sport for a shared name and leaves unmatched badges empty', () => {
+  const hand = {sport:'Handball', names:['Birch HK'],image};
+  const hoops = {sport:'Basketball', names:['Birch Basket'],image:rows[1].image};
+  const match = symbolIndex([hand,hoops],{strict:true});
+  assert.equal(match('Birch', 'basketboll'),hoops);
+  assert.equal(match('Birch', 'handboll'),hand);
+  assert.equal(match('Birch', 'volleyboll'),undefined);
+  assert.equal(match('Birch'),undefined);
+});
 test('age groups can precede a squad nickname, with exact and unambiguous club names taking priority', () => {
   const cove = { sport: 'basketball', names: ['Cove Basket'], image };
   const coveHandball = { sport: 'handball', names: ['Cove HK'], image };

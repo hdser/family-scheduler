@@ -25,9 +25,9 @@ export function gmailForwardingStatus(s) {
 export function deviceChecks(s) {
   const check = s.foregroundMail || {};
   const reader = readerFor(s);
-  const model = reader.mode === 'personal' && reader.automatic ? reader.model : 'On-device rules';
+  const model = check.waitingForReader ? (check.waitingForReader === 'anthropic' ? 'Claude' : 'OpenAI') : reader.mode === 'personal' && reader.automatic ? reader.model : 'On-device rules';
   const status = !check.enabled ? 'Off' : s.online === false ? 'Waiting for internet' : check.reconnect ? 'Reconnect Gmail to resume'
-    : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() : 'On · Waiting for new forwards');
+    : check.waitingForReader ? 'Checks paused. Re-enter your API key in Import reader to resume.' : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() : 'On · Waiting for new forwards');
   const b = check.lastBatch;
   const summary = b ? '<p><strong>Last email check with activity</strong><br>' + H(new Date(b.at).toLocaleString()) +
     ' · ' + H(b.checked) + ' checked · ' + H(b.added) + ' calendar items added · ' + H(b.unchanged) +
@@ -37,6 +37,7 @@ export function deviceChecks(s) {
     '<p>Checks every five minutes and when you come back. Clear events and deadlines from family senders go straight onto the calendar. Unclear notices stay available for review.</p>' +
     '<div class="actions">' + btn(check.enabled ? (check.reconnect ? 'Reconnect Gmail' : 'Check now') : 'Turn on checks',
       'gmail-check-enable',{cls:'button primary',disabled:!s.online || check.running}) +
+    (check.waitingForReader ? btn('Open import reader','import-reader') : '') +
     (check.enabled ? btn('Turn off checks','gmail-check-disable') : '') + '</div>');
 }
 

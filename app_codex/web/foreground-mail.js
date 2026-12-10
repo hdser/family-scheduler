@@ -4,7 +4,7 @@ const interval = 5 * 60 * 1000;
 
 // The only saved state is the opt-in and its search window. Gmail tokens stay in the
 // session. An interrupted page can replay because calendar rows have stable IDs.
-export function foregroundMail({ gmail, online, visible, receive, changed }) {
+export function foregroundMail({ gmail, online, visible, receive, changed, waitingForReader, reviewed }) {
   const tabs = new BroadcastChannel('kinday-foreground-mail');
   let key = '', saved, timer, run, loading, readVersion = 0;
   let status = {};
@@ -56,10 +56,13 @@ export function foregroundMail({ gmail, online, visible, receive, changed }) {
       const latest = await localGet(current);
       if (!active()) return;
       if (!latest || latest.id !== before.id) { saved = latest; return; }
+      const waiting = await waitingForReader?.();
+      if (!active()) return;
+      if (waiting) { publish({waitingForReader:waiting}); return; }
       const end = latest.end || Math.floor(Date.now()/1000)*1000;
       if (end <= latest.from) return;
       const window = {from:latest.from,end,pageToken:latest.pageToken || ''};
-      let checkpoint;
+      let checkpoint, reviewBatch;
       try {
         const batch = {checked:0,added:0,unchanged:0,review:0,noItems:0,...latest.batch};
         const pageToken = await gmail.poll(window, async (message, authorized = () => true) => {
@@ -70,6 +73,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed }) {
           batch.checked++;
           for (const field of ['added','unchanged','review','noItems']) batch[field] += result[field] || 0;
         },control.signal);
+        if (!pageToken && batch.review) reviewBatch = batch;
         checkpoint = pageToken ? {...latest,end,pageToken,batch} : {id:latest.id,from:end,lastChecked:Date.now(),
           lastBatch:batch.checked ? {...batch,at:Date.now()} : latest.lastBatch};
       } catch (error) {
@@ -81,10 +85,11 @@ export function foregroundMail({ gmail, online, visible, receive, changed }) {
       const outcome = await updateLocal(current, record => {
         if (!active() || !record || record.id !== latest.id) throw new DOMException('Check stopped','AbortError');
         const samePage = record.from === latest.from && record.pageToken === latest.pageToken && record.end === latest.end;
-        return {data:samePage ? checkpoint : record};
+        return {data:samePage ? checkpoint : record, result:samePage};
       });
       if (!active()) return;
       saved = outcome.data;
+      if (outcome.result && reviewBatch) reviewed?.(reviewBatch.review);
       if (saved.end) delay = 1000;
     } catch (error) {
       if (active() && error.name !== 'AbortError' && error.status !== 401) {
@@ -94,7 +99,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed }) {
     } finally {
       if (run === control) {
         run = null;
-        if (!status.error || status.running) publish();
+        if ((!status.error && !status.waitingForReader) || status.running) publish();
         schedule(delay);
       }
     }
