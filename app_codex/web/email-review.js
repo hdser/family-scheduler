@@ -1,5 +1,5 @@
 import { emailCopies, matchNoticeEvent, pairKey } from './notice-matches.js';
-import { eligiblePair, reviewDifference } from './mail-reconciliation.js';
+import { eligiblePair, keptSeparate, reviewDifference } from './mail-reconciliation.js';
 import { readerFor } from './import-reader.js';
 import { changeAction, isMailChange } from './mail-change.js';
 import { parseClubNotice } from '../shared/club-notice.js';
@@ -95,30 +95,32 @@ function weekScanView(s,m) {
   return [title,summary + saved + error + review];
 }
 
-export function emailCopiesView(s) {
+export function emailCopiesView(s, eventId, date) {
   const status = s.mailComparisons || {};
   const reader = readerFor(s);
   const waiting = s.foregroundMail?.waitingForReader;
   const automatic = s.foregroundMail?.enabled && (reader.automatic || waiting);
-  const pairs = emailCopies(s).filter(pair => status.classifications?.[pairKey(pair)] !== 'separate' || pair.copy.hidden != null);
+  const pairs = emailCopies(s, undefined, date, true).filter(({copy,original}) =>
+    (!eventId || copy.id === eventId || original?.occurrenceId === eventId) &&
+    (status.classifications?.[pairKey({copy,original})] !== 'separate' || copy.hidden || keptSeparate(copy)));
   const message = waiting ? btn(waiting === 'anthropic' ? 'Connect Claude' : 'Connect OpenAI','import-reader',{cls:'button primary'}) :
     status.running ? '<p role="status">Your reader is matching invitations to the schedule…</p>' :
     status.error ? '<p role="status">' + H(status.error) + ' KinDay will retry.</p>' : '';
-  return ['Matched invitations', message + (pairs.length ? pairs.map(({copy,original}) => {
+  return ['Matched invitations', message + (pairs.length ? pairs.map(({copy,original,unattributed}) => {
     const result = status.classifications?.[pairKey({copy,original})];
-    const pending = automatic && eligiblePair({copy,original}) && !result;
-    const label = copy.hidden ? 'Invitation saved with this activity' : copy.hidden === false ? 'Kept as a separate event' :
+    const pending = !unattributed && automatic && eligiblePair({copy,original}) && !result;
+    const label = copy.hidden ? 'Invitation saved with this activity' : keptSeparate(copy) ? 'Kept as a separate event' :
       pending ? (waiting ? 'Waiting for your reader' : 'Matching automatically') :
-      reviewDifference({copy,original}) || (result === 'ambiguous' ? 'More than one scheduled activity could match.' :
+      reviewDifference({copy,original}) || (unattributed ? 'Both entries came from your calendar. Choose whether to keep them together.' : result === 'ambiguous' ? 'More than one scheduled activity could match.' :
         result === 'uncertain' ? 'The reader could not confirm these are the same activity.' : 'Possible match');
     return '<section class="form-section"><h3>' + H(original?.title || copy.title) + '</h3><p>' + H(label) + '</p><p>' +
       H([copy.title,dateLabel(copy.start,{month:'short',day:'numeric'}),[displayTime(copy.start),displayTime(copy.end)].filter(Boolean).join('–'),who(s,copy),copy.place].filter(Boolean).join(' · ')) +
       '</p>' + (original && !copy.hidden ? '<p>' + H([who(s,original),original.place,
         original.estimatedEnd ? '' : original.end && 'Ends ' + displayTime(original.end)].filter(Boolean).join(' · ')) + '</p>' : '') +
       (original ? rowButton('Open scheduled activity',original.title,'event',original.occurrenceId,'calendar',original.date) : '') +
-      (!pending ? btn(copy.hidden ? 'Show email copy again' : 'Hide email copy','toggle-email-copy',
+      (original || copy.hidden ? btn(copy.hidden ? 'Show as separate event' : 'Keep one calendar entry','toggle-email-copy',
         {id:copy.id,value:copy.hidden ? 'show' : original.occurrenceId}) : '') + '</section>';
-  }).join('') : empty('No matching email copies','Invitations that match an existing calendar slot will appear here.'))];
+  }).join('') : empty('No matching invitations','Invitations that match an existing calendar slot will appear here.'))];
 }
 
 function itemDate(row) {

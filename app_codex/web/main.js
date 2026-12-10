@@ -158,7 +158,7 @@ function open(m, replace = false, writeRoute = true) {
     m = { name: 'unavailable', message: 'A caregiver with edit access can add or change household items.' };
   }
   const parent = stack.at(-1);
-  if (m.name === 'import-reader') m.fromSettings = parent?.name === 'settings';
+  if (m.name === 'import-reader') m.fromSettings = parent?.name === 'settings-group' && parent.id === 'connections';
   if (replace && parent?.forwardedId && !parent.rows) {
     const applied = store.forwardedMailOutcome(parent.forwardedId);
     forgetListedMail(parent.forwardedId, Boolean(applied));
@@ -683,17 +683,17 @@ async function handle(t) {
     }
     return;
   }
-  if (a === 'email-copies') return open({name:'email-copies'});
+  if (a === 'email-copies') return open({name:'email-copies',id,value});
   if (a === 'toggle-email-copy') {
     const hide = value !== 'show';
-    const pair = canEdit(s) && emailCopies(s,id).find(p => !hide || p.original?.occurrenceId === value);
-    if (!pair || (hide && pair.original?.occurrenceId !== value) || Boolean(pair.copy.hidden) === hide)
-      throw Error('The calendar changed. Reopen Duplicate events.');
+    const pair = canEdit(s) && emailCopies(s,id,undefined,true).find(p => !hide || p.original?.occurrenceId === value);
+    if (!pair || (hide && (pair.original?.occurrenceId !== value || s.events.some(e => e.hidden && e.mailDuplicateOf === id))) || Boolean(pair.copy.hidden) === hide)
+      throw Error('The calendar changed. Reopen Matched invitations.');
     const fields = hide ? {hidden:true,mailDuplicateOf:value} : {hidden:false};
     const base = hide ? {hidden:pair.copy.hidden ?? null,mailDuplicateOf:pair.copy.mailDuplicateOf ?? null} : {hidden:true};
     await store.patch('events',id,fields,base);
     drawSheet(true);
-    notify(hide ? 'Email copy hidden.' : 'Email copy is visible again.');
+    notify(hide ? 'Invitations linked in the calendar.' : 'Both entries are visible again.');
     return;
   }
   if (a === 'forget-reader-key') {

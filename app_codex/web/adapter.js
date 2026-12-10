@@ -243,7 +243,7 @@ const reconciler = mailReconciliation({
   }),
   archive({copy,original}) {
     return live('records/events/' + encode(copy.id),{revision:copy.revision || 0,create:false,
-      fields:{hidden:true,mailDuplicateOf:original.occurrenceId},base:{hidden:null,mailDuplicateOf:copy.mailDuplicateOf ?? null},
+      fields:{hidden:true,mailDuplicateOf:original.occurrenceId},base:{hidden:copy.hidden ?? null,mailDuplicateOf:copy.mailDuplicateOf ?? null},
       idempotencyKey:idOf()},'POST');
   },
   changed(status) {

@@ -24,7 +24,7 @@ async function createHousehold(page, name) {
 test('a parent can read a whole forwarded email and cancel before saving in the free household', async ({ page }) => {
   await signUp(page, 'paste-' + randomUUID() + '@example.com');
   await createHousehold(page, 'Fictional mail family');
-  await openSettings(page);
+  await openSettings(page, 'connections');
   const sheet = dialog(page);
   await page.route('https://accounts.google.com/gsi/client', route => route.fulfill({ contentType: 'text/javascript', body: '/* fixture */' }));
   await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
@@ -86,7 +86,7 @@ test('an account household combines club senders and remembers their domain on t
   await createHousehold(page,'Club mail household');
   const sheet = dialog(page);
   const openMail = async () => {
-    await openSettings(page);
+    await openSettings(page, 'connections');
     await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   };
   await openMail(); await button(sheet,'Connect family Gmail').click();
@@ -179,7 +179,7 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
   await button(sheet,'Create household').click();
   await expect(page.locator('.household-name')).toHaveText('Week scan family');
   const settings = async () => {
-    await openSettings(page);
+    await openSettings(page, 'connections');
     await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   };
   const scan = () => sheet.getByRole('button',{name:/^Scan last 7 days/}).click();
@@ -256,7 +256,7 @@ test('Google on a phone returns to the invitation and reopens the exact event on
   await expect(page).toHaveURL(/[?&]event=/);
   const eventLink = page.url();
   const invite = await inviteCaregiver(page, guest);
-  await openSettings(page);
+  await openSettings(page, 'family');
   await sheet.locator('[data-action=signout]').click();
   await expect(button(page, 'Continue with email')).toBeVisible();
 
@@ -277,7 +277,7 @@ test('Google on a phone returns to the invitation and reopens the exact event on
   await expect(page.locator('main')).toContainText(guest);
   await button(page, 'Accept invitation').click();
   await expect(page.locator('.household-name')).toHaveText(home);
-  await openSettings(page);
+  await openSettings(page, 'family');
   await sheet.locator('[data-action=signout]').click();
   await expect(google).toBeVisible();
   await page.goto(eventLink);
@@ -301,6 +301,7 @@ test('Google on desktop opens the household of an existing verified email user',
     expect(localId).toBeTruthy();
     await createHousehold(page, home);
     await page.locator('.household-name').click();
+    await dialog(page).locator('[data-action=settings-group][data-id=family]').click();
     await dialog(page).locator('[data-action=signout]').click();
     await button(page, 'Continue with email').click();
     const google = button(dialog(page), 'Continue with Google');
@@ -322,7 +323,7 @@ test('a Google account requiring a link cannot enter the existing household with
   const home = 'Birch family ' + run.slice(0, 6);
   await signUp(page, email);
   await createHousehold(page, home);
-  await openSettings(page);
+  await openSettings(page, 'family');
   await dialog(page).locator('[data-action=signout]').click();
 
   // The Auth emulator's Google chooser always marks its fictional email verified.
@@ -352,7 +353,7 @@ test('a Google account requiring a link cannot enter the existing household with
   await expect(page.locator('.household-name')).toHaveText(home);
   await page.reload();
   await expect(page.locator('.household-name')).toHaveText(home);
-  await openSettings(page);
+  await openSettings(page, 'family');
   await dialog(page).locator('[data-action=signout]').click();
   await button(page, 'Continue with Google').click();
   await googleChooserReady(page);
@@ -419,7 +420,7 @@ test('two signed-in phones share an event and resolve offline edits on the free 
     await expect(first).toContainText('West Arena');
     await expect(button(first, 'Going')).toHaveAttribute('aria-pressed', 'true');
 
-    await openSettings(other);
+    await openSettings(other, 'device');
     await second.locator('[data-action=devices]').click();
     await button(second, 'Trust this device').click();
     await expect(button(second, 'Remove saved household data')).toBeVisible();
@@ -450,7 +451,7 @@ test('two signed-in phones share an event and resolve offline edits on the free 
     await expect(first).toContainText('East Arena');
     await expect(button(first, 'Maybe')).toHaveAttribute('aria-pressed', 'true');
 
-    await openSettings(page);
+    await openSettings(page, 'family');
     await first.locator('[data-action=people]').click();
     await button(first, 'Manage').click();
     await button(first, 'Set read-only access').click();
@@ -461,7 +462,7 @@ test('two signed-in phones share an event and resolve offline edits on the free 
     await expect(button(other, 'Add to the schedule')).toHaveCount(0);
     await expect(other.locator('main')).toContainText(title);
 
-    await openSettings(other);
+    await openSettings(other, 'family');
     await second.locator('[data-action=signout]').click();
     await expect(button(other, 'Continue with email')).toBeVisible();
     await other.goto(eventLink);
@@ -469,7 +470,7 @@ test('two signed-in phones share an event and resolve offline edits on the free 
     await submitAccount(other, guestEmail, 'signin');
     await expect(second.getByRole('heading', { name: title })).toBeVisible();
     await expect(second).toContainText('East Arena');
-    await openSettings(other);
+    await openSettings(other, 'family');
     await second.locator('[data-action=signout]').click();
     await expect(button(other, 'Continue with email')).toBeVisible();
     await signUp(other, 'outside-' + run + '@example.com');
@@ -527,12 +528,12 @@ test('deleting a sole-owner Google account removes its family and signs the phon
     return hid;
   }).toBeTruthy();
   const homeUrl = firestoreDocuments + 'households/' + hid;
-  await openSettings(page);
+  await openSettings(page, 'device');
   const sheet = dialog(page);
   await sheet.locator('[data-action=devices]').click();
   await button(sheet, 'Trust this device').click();
   await expect.poll(() => savedHomes(page)).toEqual(['Fictional deletion family']);
-  await openSettings(page);
+  await openSettings(page, 'family');
   await sheet.locator('[data-action=account]').click();
   await button(sheet, 'Delete my account').click();
   await button(sheet, 'Cancel').click();
@@ -573,12 +574,12 @@ test('a second trusted phone clears the deleted family and signs out when it rec
     await button(other, 'Continue with email').click();
     await submitAccount(other, email, 'signin');
     await expect(other.locator('.household-name')).toHaveText(name);
-    await openSettings(other);
+    await openSettings(other, 'device');
     await dialog(other).locator('[data-action=devices]').click();
     await button(dialog(other), 'Trust this device').click();
     await expect.poll(() => savedHomes(other)).toEqual([name]);
     await second.setOffline(true);
-    await openSettings(page);
+    await openSettings(page, 'family');
     await dialog(page).locator('[data-action=account]').click();
     await button(dialog(page), 'Delete my account').click();
     await button(dialog(page), 'Delete account').click();
@@ -654,7 +655,7 @@ test('a board import reaches an invited phone with its club logo and preserves a
     await signUp(viewer, email, invite);
     await button(viewer, 'Accept invitation').click();
     await expect(viewer.locator('.household-name')).toHaveText(home);
-    await openSettings(viewer);
+    await openSettings(viewer, 'family');
     await expect(dialog(viewer).locator('[data-action=schedule-import]')).toHaveCount(0);
     await expect(dialog(viewer).locator('[data-action=review-schedule-reset]')).toHaveCount(0);
     await dialog(viewer).locator('[data-action=clubs]').click();
@@ -670,7 +671,7 @@ test('a board import reaches an invited phone with its club logo and preserves a
         ['Handball', ['Unused HK'], pack.l[2][2]],
       ] } };
     const review = async () => {
-      await openSettings(page);
+      await openSettings(page, 'files');
       await ownerSheet.locator('[data-action=schedule-import]').click();
       await ownerSheet.getByLabel('Schedule or logo file').setInputFiles({
         name: 'board.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(board)),
@@ -697,14 +698,14 @@ test('a board import reaches an invited phone with its club logo and preserves a
     await expect(button(ownerSheet, 'Import')).toHaveCount(0);
     await expect(dialog(viewer)).toContainText('Updated hall');
     await button(ownerSheet, 'Close').click();
-    await openSettings(page);
+    await openSettings(page, 'files');
     await ownerSheet.locator('[data-action=review-schedule-reset]').click();
     await expect(ownerSheet).toContainText(home);
     await button(ownerSheet, 'Reset schedule').click();
     await expect(dialog(viewer).getByRole('heading', { name:'Family handball' })).not.toBeVisible();
     await expect(viewer.locator('.household-name')).toHaveText(home);
     await button(dialog(viewer), 'Close').click();
-    await openSettings(viewer);
+    await openSettings(viewer, 'family');
     await dialog(viewer).locator('[data-action=clubs]').click();
     await expect(viewerClub.locator('img')).toHaveAttribute('src', crest);
   } finally { await second.close(); }
@@ -728,18 +729,19 @@ test('a caregiver can return to their original household and clear its trusted o
     if (await button(sheet, 'I verified my email').isVisible()) await button(sheet, 'I verified my email').click();
     await button(sheet, 'Accept invitation').click();
     await expect(page.locator('.household-name')).toHaveText(otherHome);
-    await openSettings(page);
+    await openSettings(page, 'family');
     await expect(sheet.getByText('Switch household', { exact: true })).toBeVisible();
     await sheet.getByRole('button', { name: new RegExp(home) }).click();
     await expect(page.locator('.household-name')).toHaveText(home);
     await page.reload();
     await expect(page.locator('.household-name')).toHaveText(home);
-    await openSettings(page);
+    await openSettings(page, 'family');
     await expect(sheet.getByRole('button', { name: new RegExp(otherHome) })).toBeVisible();
+    await openSettings(page, 'device');
     await sheet.locator('[data-action=devices]').click();
     await button(sheet, 'Trust this device').click();
     await expect.poll(() => savedHomes(page)).toEqual([home]);
-    await openSettings(page);
+    await openSettings(page, 'family');
     await sheet.locator('[data-action=signout]').click();
     await expect(button(page, 'Continue with email')).toBeVisible();
     await expect.poll(() => savedHomes(page)).toEqual([]);
@@ -805,7 +807,7 @@ test('the remembered Claude reader compares two differently worded notices after
   await sheet.getByLabel('Children’s names').fill('Robin');
   await button(sheet,'Create household').click();
   await expect(page.locator('.household-name')).toHaveText('Reader fixture family');
-  await openSettings(page);
+  await openSettings(page, 'connections');
   await sheet.locator('[data-action=import-reader]').click();
   await sheet.locator('[name=reader]').selectOption('personal-anthropic');
   const remember = sheet.getByLabel('Remember API key on this device');
@@ -850,7 +852,7 @@ test('the remembered Claude reader compares two differently worded notices after
   await reopened.goto('/');
   await expect(reopened.locator('.household-name')).toHaveText('Reader fixture family');
   await expect.poll(() => calls.some(call => call.notice.includes(notices.fresh))).toBe(true);
-  await openSettings(reopened); sheet = dialog(reopened);
+  await openSettings(reopened, 'connections'); sheet = dialog(reopened);
   await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   if (await button(sheet,'Reconnect Gmail').isVisible()) await button(sheet,'Reconnect Gmail').click();
   await sheet.getByRole('button',{name:/Scan last 7 days/}).click();
@@ -881,11 +883,11 @@ test('the remembered Claude reader compares two differently worded notices after
   await reopened.goto('/?calendar=day&date=2026-12-12');
   await expect(reopened.locator('.planner-agenda')).toContainText('Volleyball from family schedule');
   await expect(reopened.locator('.planner-agenda')).not.toContainText(notices.one);
-  await openSettings(reopened);
+  await openSettings(reopened, 'connections');
   await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await sheet.getByRole('button',{name:/Matched invitations/}).click();
   await expect(sheet.getByRole('heading',{name:'Volleyball from family schedule',exact:true})).toBeVisible();
-  await button(sheet,'Show email copy again').click();
+  await button(sheet,'Show as separate event').click();
   await expect(sheet.getByText('Kept as a separate event',{exact:true})).toBeVisible();
   await reopened.goto('/?calendar=day&date=2026-12-12');
   await expect(reopened.locator('.planner-agenda')).toContainText(notices.one);
@@ -895,11 +897,13 @@ test('the remembered Claude reader compares two differently worded notices after
   const records = {
     people:{robin:{name:'Robin',kind:'child'},alex:{name:'Alex',kind:'adult'}},
     clubs:{birch:{name:'Birch HC',sport:'Handball'}},
-    events:{meeting:{title:'Club volunteer training',start,kind:'fan',optional:true,club:'birch',personIds:['robin']},
+    events:{meeting:{title:'Club volunteer training',start,end:day+'T20:30',kind:'fan',optional:true,club:'birch',personIds:['robin']},
       practice:{title:'Goalkeeper practice',start,club:'birch',personIds:['robin']},
-      ['email-'+'4'.repeat(64)]:{title:invitation,start,club:'birch',personIds:['alex']}},
+      ['email-'+'4'.repeat(64)]:{title:invitation,start,end:day+'T19:30',hidden:false,club:'birch',personIds:['alex']},
+      'ev-20261216-birch-volunteers':{title:'Club volunteer training',start:'2026-12-16T18:00',end:'2026-12-16T20:30',optional:true,club:'birch',personIds:['robin']},
+      'board-copy':{title:invitation,start:'2026-12-16T18:00',end:'2026-12-16T19:30',club:'birch',personIds:['alex']}},
   };
-  await openSettings(reopened);
+  await openSettings(reopened, 'files');
   await sheet.locator('[data-action=schedule-import]').click();
   await sheet.getByLabel('Schedule or logo file').setInputFiles({name:'fictional.json',mimeType:'application/json',
     buffer:Buffer.from(JSON.stringify({format:'family-team-sheet',version:1,records}))});
@@ -907,7 +911,7 @@ test('the remembered Claude reader compares two differently worded notices after
   await button(sheet,'Import').click();
   await button(sheet,'Done').click();
   await reopened.goto('/?calendar=day&date='+day);
-  await expect.poll(()=>comparisons.flat().filter(p=>p.differentProfiles).map(p=>p.scheduled.title).sort())
+  await expect.poll(()=>comparisons.flat().filter(p=>p.differentProfiles && p.scheduled.start === start).map(p=>p.scheduled.title).sort())
     .toEqual(['Club volunteer training','Goalkeeper practice']);
   await expect(reopened.locator('.planner-agenda')).toContainText('Club volunteer training');
   await expect(reopened.locator('.planner-agenda')).toContainText('Goalkeeper practice');
@@ -915,17 +919,65 @@ test('the remembered Claude reader compares two differently worded notices after
   await reopened.goto('/?event=meeting');
   await expect(sheet.getByRole('heading',{name:'Club invitations'})).toBeVisible();
   await expect(sheet).toContainText(invitation);
-  await openSettings(reopened); await sheet.locator('[data-action=import-reader]').click();
+  await expect(sheet).toContainText('Invitation ends');
+  await reopened.goto('/?event=board-copy');
+  await expect(sheet.getByRole('heading',{name:'Club volunteer training',exact:true})).toBeVisible();
+  await expect(sheet).toContainText('Invitation ends');
+  await openSettings(reopened, 'connections'); await sheet.locator('[data-action=import-reader]').click();
   await expect(sheet.getByLabel('Remember API key on this device')).toBeChecked();
   await expect(sheet.getByLabel('Anthropic API key')).toHaveValue('');
   await button(sheet,'Forget saved key').click();
   await expect(button(sheet,'Forget saved key')).toHaveCount(0);
   expect(await readStored(reopened)).toBeNull();
   await reopened.reload();
-  await openSettings(reopened);
+  await openSettings(reopened, 'connections');
   await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await button(sheet,'Connect Claude').click();
   await expect(sheet.locator('[name=reader]')).toHaveValue('personal-anthropic');
   await expect(sheet.getByLabel(/Use Claude for Gmail checks/)).toBeChecked();
   await expect(sheet.getByLabel('Remember API key on this device')).not.toBeChecked();
+});
+
+test('a family can link two board entries from the calendar and see both stated finish times', async ({page}) => {
+  const day = '2026-12-14', start = day+'T18:00', notice = 'Utbildningsmötet för Birch HC-föräldrar';
+  const records = {
+    people:{robin:{name:'Robin',kind:'child'},alex:{name:'Alex',kind:'adult'}},
+    clubs:{birch:{name:'Birch HC',sport:'Handball'}},
+    events:{meeting:{title:'Birch HC volunteer training',start,end:day+'T20:30',optional:true,club:'birch',personIds:['robin']},
+      letter:{title:notice,start,end:day+'T19:30',club:'birch',personIds:['alex']},
+      keepers:{title:'Goalkeeper practice',start,club:'birch',personIds:['robin']}}
+  };
+  await page.goto('/');
+  await button(page,'Create a private household').click();
+  const sheet = dialog(page);
+  await sheet.getByLabel('Household name').fill('Club fixture family');
+  await button(sheet,'Create household').click();
+  await expect(sheet).toBeHidden();
+  await openSettings(page);
+  const index = sheet.getByRole('navigation',{name:'Settings categories'});
+  await expect(index.getByRole('button')).toHaveCount(4);
+  await expect(index).toBeInViewport();
+  await index.getByRole('button',{name:/Schedule files/}).click();
+  await sheet.locator('[data-action=schedule-import]').click();
+  await sheet.getByLabel('Schedule or logo file').setInputFiles({name:'fixture.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({format:'family-team-sheet',version:1,records}))});
+  await button(sheet,'Preview import').click();
+  await button(sheet,'Import').click();
+  await button(sheet,'Done').click();
+  await page.goto('/?event=meeting');
+  await sheet.getByRole('button',{name:/Matched invitations/}).click();
+  await expect(sheet).toContainText(notice);
+  await button(sheet,'Keep one calendar entry').click();
+  await expect(button(sheet,'Show as separate event')).toBeVisible();
+  await page.goto('/?calendar=day&date='+day);
+  await expect(page.locator('.planner-agenda')).not.toContainText(notice);
+  await expect(page.locator('.planner-agenda')).toContainText('Goalkeeper practice');
+  await page.goto('/?event=letter');
+  await expect(sheet.getByRole('heading',{name:'Birch HC volunteer training'})).toBeVisible();
+  await expect(sheet).toContainText('Invitation ends');
+  await sheet.getByRole('button',{name:/Matched invitations/}).click();
+  await button(sheet,'Show as separate event').click();
+  await expect(sheet).toContainText('Kept as a separate event');
+  await page.goto('/?calendar=day&date='+day);
+  await expect(page.locator('.planner-agenda')).toContainText(notice);
 });

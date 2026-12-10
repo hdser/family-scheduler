@@ -17,7 +17,7 @@ async function newFamily(page, name, shared = false, childName = 'Juno Fixture')
   await expect(page.locator('.household-name')).toHaveText(name);
 }
 async function accessSettings(page) {
-  await openSettings(page);
+  await openSettings(page, 'family');
   await dialog(page).locator('[data-action=private-access]').click();
   return dialog(page);
 }
@@ -49,7 +49,7 @@ test('a schedule reset can be cancelled, then confirmed offline while keeping th
   await addEvent(page, 'Reset fixture event');
   await button(sheet, 'Close').click();
   await context.setOffline(true);
-  await openSettings(page);
+  await openSettings(page, 'files');
   const reset = sheet.locator('[data-action="review-schedule-reset"]');
   await reset.click();
   await expect(sheet.getByRole('heading', { name:'Reset schedule?' })).toBeVisible();
@@ -59,10 +59,11 @@ test('a schedule reset can be cancelled, then confirmed offline while keeping th
   await button(sheet, 'Reset schedule').click();
   await expect(sheet).not.toBeVisible();
   await expect(page.locator('.household-name')).toHaveText(name);
-  await openSettings(page);
+  await openSettings(page, 'files');
   await reset.click();
   await expect(sheet.getByText(/already empty/)).toBeVisible();
   await button(sheet, 'Go back').click();
+  await openSettings(page, 'family');
   await sheet.locator('[data-action="people"]').click();
   await expect(sheet.getByText('Juno Fixture', { exact:true })).toBeVisible();
 });
@@ -128,7 +129,7 @@ test('a fresh phone can close Chrome and cold-start its calendar offline even if
     await newFamily(page, 'Offline fixture home');
     await addEvent(page, 'Park rehearsal');
     await button(dialog(page), 'Close').click();
-    await openSettings(page);
+    await openSettings(page, 'device');
     const status = dialog(page).locator('[data-action=devices]');
     await expect(status).toContainText('Ready to open offline');
     await expect.poll(() => blocked).toBeGreaterThan(0);
@@ -189,13 +190,13 @@ test('two phones open a private calendar by link and only the editor can add to 
     }
     await button(dialog(page), 'Close').click();
     await expect(page.locator('#content')).toContainText(title);
-    await openSettings(page);
+    await openSettings(page, 'family');
     await dialog(page).locator('[data-action="people"]').click();
     await button(dialog(page), 'Change color for Juno Fixture').click();
     await button(dialog(page), 'Teal').click();
     const viewer = guests[1].pages()[0];
     await expect(button(viewer, 'Juno Fixture').locator('.filter-dot')).toHaveCSS('background-color', 'rgb(8, 127, 130)');
-    await openSettings(viewer);
+    await openSettings(viewer, 'family');
     await dialog(viewer).locator('[data-action="people"]').click();
     await expect(button(dialog(viewer), 'Change color for Juno Fixture')).toHaveCount(0);
     const wire = requests.join('\n');
@@ -306,7 +307,7 @@ test('a forward from an unlisted sender can be reviewed and saved to the family 
     await route.fulfill({ json: data });
   });
   await newFamily(page, 'Gmail local fixture', false, 'Mira');
-  await openSettings(page);
+  await openSettings(page, 'connections');
   const sheet = dialog(page);
   expect(chooserLoads).toBe(0);
   await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
@@ -346,7 +347,7 @@ test('a forward from an unlisted sender can be reviewed and saved to the family 
   expect(loadedBodies).toBe(1);
   expect(requests).toHaveLength(0);
   correction = true;
-  await openSettings(page);
+  await openSettings(page, 'connections');
   await sheet.getByRole('button',{name:/^Import reader/}).click();
   await sheet.getByLabel('Read emails, descriptions and images with').selectOption('personal-anthropic');
   await sheet.getByLabel('Anthropic API key').fill('fictional-test-key');
@@ -367,7 +368,7 @@ test('a forward from an unlisted sender can be reviewed and saved to the family 
   expect(requests[0].notice).toContain('Subject: Concert venue');
   expect(requests[0].notice).toContain(correctionBody);
   expect(await storedRecords(page)).not.toContain('notices@club.example');
-  await openSettings(page);
+  await openSettings(page, 'connections');
   await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
   await expect(field).toHaveValue(address);
   await button(sheet, 'Disconnect Gmail').click();
@@ -396,7 +397,7 @@ test('independent encrypted households import the same source ID and compare onl
       await button(sheet,'Preview import').click();
       await button(sheet,'Import').click();
       await button(sheet,'Done').click();
-      await openSettings(tab);
+      await openSettings(tab, 'files');
       await sheet.getByRole('button',{name:/^Compare schedules/}).click();
       await sheet.locator('input[type=file]').setInputFiles(board('Choir recital'));
       await button(sheet,'Compare schedules').click();
@@ -433,7 +434,7 @@ test('fresh setup from an empty browser to the first shared event on a second ph
       body:"window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken:()=>callback({access_token:'test',expires_in:3600})})}}};"}));
     await page.route('https://gmail.googleapis.com/gmail/v1/users/me/profile?**', route => route.fulfill({json:{emailAddress:'fixture.parent@gmail.com'}}));
     await page.evaluate(() => { Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text => { window.fixtureCopy=text; }}}); });
-    await openSettings(page);
+    await openSettings(page, 'connections');
     await dialog(page).getByRole('button',{name:/^Email forwarding/}).click();
     await button(dialog(page),'Connect family Gmail').click();
     await page.context().route('https://script.google.com/**',route=>route.fulfill({body:'Fictional Google approval'}));
@@ -496,11 +497,11 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await page.clock.install({time:new Date(base)});
   await newFamily(page,'Practice family',false,'Mira');
   const sheet = dialog(page);
-  await openSettings(page); await sheet.getByRole('button',{name:/^Family members/}).click();
+  await openSettings(page, 'family'); await sheet.getByRole('button',{name:/^Family members/}).click();
   await sheet.getByRole('button',{name:/^Robin Fixture/}).click();
   await sheet.getByLabel('Forwarding email (optional)').fill('Robin@Example.org');
   await button(sheet,'Save changes').click();
-  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await openSettings(page, 'connections'); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   const guideLink = sheet.getByRole('link',{name:'Try your first family email'});
   const [guide] = await Promise.all([page.waitForEvent('popup'), guideLink.click()]);
   await expect(guide.getByRole('heading',{name:'Try your first family email'})).toBeVisible();
@@ -579,7 +580,7 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await expect(page.locator('.planner-agenda').getByRole('button',{name:/Piano lesson.*Mira.*School Hall/})).toHaveCount(1);
   await page.getByLabel('Go to date').fill('2026-12-14');
   await expect(page.locator('.planner-agenda').getByRole('button',{name:/School concert/})).toHaveCount(0);
-  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await openSettings(page, 'connections'); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await sheet.getByRole('button',{name:/^Review emails/}).click();
   await expect(sheet.locator('[data-action="review-forwarded-mail"][data-id="guest"]')).toBeVisible();
   await expect(sheet.locator('[data-action="review-forwarded-mail"][data-id="one"]')).toHaveCount(0);
@@ -589,10 +590,10 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await expect(sheet.getByText('No matching emails to review')).toHaveCount(0);
   onlyApplied = false;
   await button(sheet,'Close').click();
-  await openSettings(page); await sheet.locator('[data-action="review-schedule-reset"]').click();
+  await openSettings(page, 'files'); await sheet.locator('[data-action="review-schedule-reset"]').click();
   await button(sheet,'Reset schedule').click();
   await expect(sheet).not.toBeVisible();
-  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await openSettings(page, 'connections'); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await expect(sheet.getByLabel('Household forwarding address')).toHaveValue(address);
   const readsBeforeResetCheck = full.length;
   await page.clock.setSystemTime(new Date(base+900000));
@@ -611,7 +612,7 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await visibility(true); await visibility(false);
   await expect(page.locator('.gmail-connection-banner')).toContainText('Allow pop-ups for KinDay');
   expect(selections).toBe(1);
-  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await openSettings(page, 'connections'); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await expect(sheet.getByRole('status').filter({hasText:'Allow pop-ups'})).toBeVisible();
   await button(sheet,'Close').click();
   readDenied = true;
@@ -623,7 +624,7 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await button(page,'Reconnect Gmail').click();
   await expect(page.locator('.gmail-connection-banner')).toHaveCount(0);
   expect(await page.evaluate(() => window.chooserPrompt)).toBe('consent');
-  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await openSettings(page, 'connections'); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await expect(sheet.getByText(/^Last checked/)).toBeVisible();
   await expect(button(sheet,'Turn off checks')).toBeVisible(); expect(selections).toBe(3);
   const checkedBeforeResume = searches;
@@ -646,14 +647,14 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await expect(page.locator('.gmail-connection-banner')).toHaveCount(0);
   expect(selections).toBe(3);
   expect(await storedRecords(page)).not.toContain('foreground-fixture');
-  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await openSettings(page, 'connections'); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await expect(remember).toBeChecked();
   await page.clock.setSystemTime(new Date(base+4800000));
   await page.reload();
   await expect(button(page,'Reconnect Gmail')).toBeVisible();
   expect(selections).toBe(3);
   await button(page,'Reconnect Gmail').click();
-  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await openSettings(page, 'connections'); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await expect(button(sheet,'Check now')).toBeEnabled();
   await expect(remember).toBeChecked();
   expect(selections).toBe(4);
@@ -667,14 +668,14 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   expect(searches).toBe(deniedSearches);
   readDenied = false;
   await button(page,'Reconnect Gmail').click();
-  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await openSettings(page, 'connections'); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await expect(button(sheet,'Check now')).toBeEnabled();
   await remember.uncheck();
   await expect(remember).toBeEnabled();
   await page.reload();
   await expect(button(page,'Reconnect Gmail')).toBeVisible();
   await button(page,'Reconnect Gmail').click();
-  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await openSettings(page, 'connections'); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await expect(remember).not.toBeChecked();
   await expect(button(sheet,'Check now')).toBeEnabled();
   const senderRow = sheet.locator('.mail-sender-row').filter({hasText:'office@school.example'});

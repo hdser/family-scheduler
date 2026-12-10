@@ -9,9 +9,12 @@ const mentionsAdults = text => /\b(?:parent(?:s|al)?|volunteer\w*|foraldr\w*|fun
 const isTraining = f => f.kind === 'training' || /\b(training|practice|traning)\b/u.test(name(f.title || f.label));
 const eventRows = (s,d) => agenda(s,d,d).filter(r => ['events','routine'].includes(r.collection));
 const imported = id => /^email-[a-f0-9]{64}$/.test(id);
+const mailEntry = row => imported(row.id) || row.source === 'email' || row.source === 'forward' || /^fw-[a-f0-9]{12,}$/i.test(row.id);
+// Old board imports kept their record IDs even when they lost the source field.
+const boardNoticeId = row => /^ev-\d{8}-[\w-]+$/u.test(row.id);
 function origin(row) {
   if (row.collection === 'routine') return 'weekly practice';
-  return imported(row.id) ? 'email invitation' : 'family calendar event';
+  return mailEntry(row) ? 'email invitation' : 'family calendar event';
 }
 
 function mentionsClub(text,club) {
@@ -28,6 +31,10 @@ function sameOrganizer(s,a,b) {
 }
 function clubMeetingCandidate(s,fields,row) {
   return row.collection === 'events' && row.start === fields.start && !row.allDay && sameOrganizer(s,fields,row);
+}
+
+export function mayShareMeeting(s, {copy, original}) {
+  return clubMeetingCandidate(s, copy, original) && (mentionsAdults(copy.title) || mentionsAdults(original.title));
 }
 
 export const pairKey = ({copy,original}) => JSON.stringify([copy.id,original?.occurrenceId]);
@@ -102,11 +109,20 @@ export function matchNoticeEvent(s,event) {
   return r;
 }
 
+function preferredKeeper(a, b) {
+  // Keep the family's response, then the more complete schedule. IDs break ties consistently.
+  const rank = r => [r.attend || Object.keys(r.attendBy || {}).length || r.games?.length ? 1 : 0,
+    r.optional ? 1 : 0, r.end && !r.estimatedEnd ? 1 : 0, r.rsvpUrl ? 1 : 0, r.place ? 1 : 0].join('');
+  return rank(a) > rank(b) || (rank(a) === rank(b) && a.id < b.id);
+}
+
 // Only propose hiding an imported copy. An existing family record or weekly occurrence is the keeper.
-export function emailCopies(s, onlyId) {
+export function emailCopies(s, onlyId, dayFilter, includeUnattributed = false) {
   const copies = [], days = new Map();
   for (const copy of s.events || []) {
-    if ((onlyId && onlyId !== copy.id) || !imported(copy.id) || !copy.start?.includes('T')) continue;
+    if ((onlyId && onlyId !== copy.id) || (dayFilter && copy.start?.slice(0,10) !== dayFilter) || !copy.start?.includes('T')) continue;
+    const unattributed = !mailEntry(copy);
+    if (unattributed && !copy.mailDuplicateOf && !mentionsAdults(copy.title)) continue;
     const date = copy.start.slice(0,10);
     if (!days.has(date)) days.set(date,eventRows(s,date));
     if (copy.hidden && copy.mailDuplicateOf) {
@@ -117,12 +133,20 @@ export function emailCopies(s, onlyId) {
       continue;
     }
     const participants = persons(copy);
-    for (const original of days.get(date)) {
-      if (imported(original.id) || original.start !== copy.start || (copy.club && original.club && copy.club !== original.club)) continue;
+    const candidates = days.get(date).filter(original => {
+      if (original.id === copy.id || original.start !== copy.start || (copy.club && original.club && copy.club !== original.club)) return false;
+      if (unattributed) return (includeUnattributed || boardNoticeId(copy) || boardNoticeId(original)) && !mailEntry(original) && !copy.attend &&
+        !Object.keys(copy.attendBy || {}).length && !copy.statusByHand && !copy.games?.length &&
+        clubMeetingCandidate(s,copy,original) && mentionsAdults(original.title) && preferredKeeper(original,copy);
       const sameProfiles = samePeople(original.personIds,participants);
       const comparableSlot = sameProfiles && participants.length > 0 &&
         (same(copy.place,original.place) || sameOrganizer(s,copy,original) || !copy.place || !original.place);
-      if (comparableSlot || clubMeetingCandidate(s,copy,original)) copies.push({copy,original});
+      return comparableSlot || clubMeetingCandidate(s,copy,original);
+    });
+    for (const original of candidates) {
+      const emailPeer = original.collection === 'events' && mailEntry(original);
+      if (emailPeer && !preferredKeeper(original,copy)) continue;
+      copies.push({copy,original,unattributed,emailPeer});
     }
   }
   return copies;
@@ -137,6 +161,9 @@ export function invitationPair(s,{copy,original}) {
       meeting:row.meet,optional:row.optional,status:row.status || 'confirmed'};
   };
   const pair = {invitation:describe(copy),scheduled:describe(original)};
+  for (const [summary,record] of [[pair.invitation,copy],[pair.scheduled,original]]) {
+    if (record.short && record.short !== record.title) summary.shortTitle = record.short;
+  }
   if (!samePeople(persons(copy),original.personIds)) {
     const roles = ids => ids.length ? ids.map(id => {
       const kind = s.people?.find(p => p.id === id)?.kind;

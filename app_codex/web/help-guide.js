@@ -27,7 +27,7 @@ function privacyGuide(s) {
 
 function phoneSteps(s) {
   if (s.deviceOnly || s.mode === 'demo') return [
-    ['upload', 'Export on the first phone', 'In Settings, choose “Export schedule and logos.”'],
+    ['upload', 'Export on the first phone', 'In Settings, open Schedule files and choose “Export schedule and logos.”'],
     ['note', 'Transfer the file privately', 'Anyone with the exported JSON file can read the schedule.'],
     ['calendar', 'Import on the other phone', 'In the destination household, open “Import schedule or logos” and check the preview. The two copies change independently.'],
   ];
@@ -50,7 +50,7 @@ function emailSteps(s) {
     steps: [
       ['inbox', 'Connect one family inbox', 'In Email forwarding, the owner chooses “Connect family Gmail.” Google grants read-only access to the whole selected mailbox. Your existing Gmail address works. Reuse your existing plus tag or let KinDay create one. Add a club email address or domain to read its original notices while the app is open. A domain includes all of its sending addresses and subdomains.'],
       ['mail', 'Forward the whole message', 'Copy the family address. Everyone can forward to it from their own email app, even while the calendar is closed.'],
-      ['tasks', 'Turn on checks', 'KinDay checks about every five minutes while open. Clear notices from recognized family emails are added automatically. Use “Review forwarded mail” for other notices. In Settings, Import reader lets you choose on-device rules or use your own AI key for approved forwards.'],
+      ['tasks', 'Turn on checks', 'KinDay checks about every five minutes while open. Clear notices from recognized family emails are added automatically. Use “Review forwarded mail” for other notices. Under Email & calendars, Import reader lets you choose on-device rules or use your own AI key for approved forwards.'],
     ], action: btn('Email forwarding', 'forwarding') + (isOwner(s) ? firstEmailGuide : '') + (canEdit(s) ? paste : ''),
   };
   if (s.mode === 'firebase' && !s.spark && s.settings?.forwardingAvailable !== false && canEdit(s)) return {

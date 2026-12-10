@@ -1,3 +1,4 @@
+import { openSettings } from './connected-household.js';
 import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -70,7 +71,7 @@ async function readCalendarDownload(page, button) {
   return { filename: download.suggestedFilename(), ics: Buffer.concat(chunks).toString('utf8') };
 }
 async function openEmailEntry(page) {
-  await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+  await openSettings(page, 'connections');
   const sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: /^Add from email/ }).click();
   await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
@@ -82,7 +83,7 @@ test('the Settings guide opens offline, shows the guide sections and returns to 
   await waitForOfflineShell(page);
   await context.setOffline(true);
   await page.reload();
-  await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+  await openSettings(page, 'device');
   const sheet = page.getByRole('dialog');
   const guideEntry = sheet.getByRole('button', { name: /^How .+ works/ });
   await guideEntry.click();
@@ -102,7 +103,7 @@ test.describe('Privacy notice appearance', { tag: '@description' }, () => {
   for (const destination of ['privacy notice', 'deletion instructions']) {
     test(`use the saved appearance on the ${destination} page, including offline`, async ({ page, context }) => {
       await page.goto('/');
-      await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+      await openSettings(page, 'device');
       const sheet = page.getByRole('dialog');
       const appearance = sheet.getByLabel('Appearance');
       await appearance.selectOption('light');
@@ -151,7 +152,7 @@ test('a change from another tab produces one opted-in device update @description
   await waitForOfflineShell(page);
   const other = await context.newPage(); await other.goto('/');
   await expect(other.locator('.household-name')).toHaveText('Updates test family');
-  await page.getByRole('button',{name:'Household settings',exact:true}).click();
+  await openSettings(page, 'device');
   await sheet.getByRole('button',{name:/^Schedule updates/}).click();
   await sheet.getByRole('button',{name:'Enable update notifications'}).click();
   await expect(sheet.getByRole('button',{name:'Turn off update notifications'})).toBeVisible();
@@ -203,10 +204,10 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
     await sheet.getByRole('button',{name:'Add event',exact:true}).click();
     await expect(sheet.getByRole('heading',{name:'Library meetup'})).toBeVisible();
     await closeSheet(page);
-    await page.getByRole('button',{name:'Household settings',exact:true}).click();
+    await openSettings(page, 'device');
     await sheet.getByRole('button',{name:/^Schedule updates/}).click();
     await expect(sheet.getByText('Added event · Library meetup',{exact:true})).toBeVisible();
-    await sheet.getByRole('button',{name:'Back',exact:true}).click();
+    await openSettings(page, 'connections');
     await sheet.getByRole('button',{name:/^Google Calendar sync/}).click();
     await sheet.getByRole('button',{name:'Connect Google Calendar',exact:true}).click();
     await sheet.getByLabel('Family activities calendar').selectOption({label:'Test Family'});
@@ -234,7 +235,7 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
     await sheet.getByLabel('Place',{exact:true}).fill('Central Library');
     await sheet.locator('button[type=submit]').click();
     await expect(sheet).toBeHidden();
-    await page.getByRole('button',{name:'Household settings',exact:true}).click();
+    await openSettings(page, 'connections');
     await sheet.getByRole('button',{name:/^Google Calendar sync/}).click();
     await sheet.getByRole('button',{name:'Connect Google Calendar',exact:true}).click();
     const shifts = sheet.getByRole('checkbox',{name:'Include work shifts for Sam'});
@@ -317,7 +318,7 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
     await expect(sheet.getByRole('heading', { name: 'Library visit' })).toBeVisible();
     await closeSheet(page);
     const access = async () => {
-      await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+      await openSettings(page, 'family');
       await sheet.getByRole('button', { name: /^Private household access/ }).click();
     };
     await access();
@@ -368,7 +369,7 @@ test('a Gmail owner reviews one forwarded message, retries an edited selection a
   });
   const sheet = page.getByRole('dialog');
   const openMail = async () => {
-    await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+    await openSettings(page, 'connections');
     await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
     await sheet.getByRole('button', { name: /^Review forwarded mail/ }).click();
   };
@@ -1087,7 +1088,7 @@ test('a parent can add and edit child and adult profiles and their colors @descr
     if (await demo.isVisible()) await demo.click();
   }
   await enterDemo();
-  await page.getByRole('button', { name: 'Household settings' }).click();
+  await openSettings(page, 'family');
   const sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: /Family members/ }).click();
   await expect(sheet.getByRole('button', { name: /Invite an adult/ })).toHaveCount(0);
@@ -1126,6 +1127,7 @@ test('a parent can add and edit child and adult profiles and their colors @descr
   await page.setViewportSize({width:1280,height:800});
   await page.emulateMedia({colorScheme:'dark'});
   await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await sheet.locator('[data-id=family][data-action=settings-group]').click();
   await sheet.getByRole('button', {name:/Family members/}).click();
   const lee = sheet.getByRole('button',{name:'Lee Adult'});
   const shortcut = sheet.getByRole('button',{name:'Change color for Lee',exact:true});
@@ -1595,7 +1597,7 @@ test('a new family imports its baseline and compares a later board export withou
   await expect(sheet.getByRole('button',{name:/^Email forwarding/})).toBeVisible();
   await expect(sheet.getByRole('button',{name:/^Google Calendar sync/})).toBeVisible();
   await sheet.getByRole('button',{name:'Done'}).click();
-  await page.getByRole('button',{name:'Household settings'}).click();
+  await openSettings(page, 'files');
   await sheet.getByRole('button',{name:/^Compare schedules/}).click();
   board.records.events.cup.meet = '08:45';
   await upload();
@@ -1623,13 +1625,14 @@ test('a private household owner backs up, resets and restores a full artifact sc
   const sheet = page.getByRole('dialog');
   await sheet.getByLabel('Household name').fill('Pine trial home');
   await sheet.getByRole('button',{name:'Create household',exact:true}).click();
+  await expect(sheet).toBeHidden();
   const file = async path => JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
   const [family,records,logos] = await Promise.all(['./fixtures/family.json','./fixtures/autumn-cup.json',
     '../web/icons/fictional-clubs.json'].map(file));
   records.events[cup].attend = 'going';
   records.todos['t-northside-cup-rsvp'].done = true;
   const board = {format:'family-team-sheet',version:1,family,records,logos};
-  const settings = () => page.getByRole('button',{name:'Household settings'}).click();
+  const settings = () => openSettings(page, 'files');
   async function restore() {
     await sheet.getByRole('button',{name:/^Import schedule or logos/}).click();
     const request = sheet.getByRole('button',{name:'Copy request for Claude'});
@@ -1642,6 +1645,7 @@ test('a private household owner backs up, resets and restores a full artifact sc
     await sheet.getByRole('button',{name:'Import',exact:true}).click();
     await expect(sheet.getByRole('heading',{name:'Import complete'})).toBeVisible();
     await sheet.getByRole('button',{name:'Done'}).click();
+    await expect(sheet).toBeHidden();
   }
   async function backup() {
     const {ics} = await readCalendarDownload(page,sheet.getByRole('button',{name:/^Export schedule and logos/}));
@@ -2017,7 +2021,7 @@ test('importing then exporting a board schedule and logos on a phone preserves t
   };
   await page.goto('/');
   const sheet = page.getByRole('dialog');
-  await page.getByRole('button', { name: 'Household settings' }).click();
+  await openSettings(page, 'files');
   const review = async data => {
     await sheet.locator('[data-action=schedule-import]').click();
     await sheet.getByLabel('Schedule or logo file').setInputFiles({
@@ -2036,7 +2040,7 @@ test('importing then exporting a board schedule and logos on a phone preserves t
   await expect(sheet.getByRole('heading', { name: 'Afternoon training' })).toBeVisible();
   await expect(sheet.locator('img.club-crest').first()).toHaveAttribute('src', symbol[2]);
   await closeSheet(page);
-  await page.getByRole('button', { name: 'Household settings' }).click();
+  await openSettings(page, 'files');
   const [download] = await Promise.all([page.waitForEvent('download'), sheet.locator('[data-action=schedule-export]').click()]);
   expect(download.suggestedFilename()).toMatch(/schedule-.*\.json$/);
   const chunks = [];
@@ -2051,7 +2055,7 @@ test('importing then exporting a board schedule and logos on a phone preserves t
   await expect(sheet).toContainText('0 schedule items added');
   await expect(sheet).toContainText('3 existing clubs received logos');
   await closeSheet(page);
-  await page.getByRole('button', { name: 'Household settings' }).click();
+  await openSettings(page, 'files');
   await review(exported);
   await expect(sheet.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
   await expect(sheet).toContainText('already exist');
@@ -2069,7 +2073,7 @@ test('choose a built-in club crest while adding a team offline @club-crest', asy
   await context.setOffline(true);
   const sheet = page.getByRole('dialog');
   const directory = async () => {
-    await page.getByRole('button', {name:'Household settings'}).click();
+    await openSettings(page, 'family');
     await sheet.getByRole('button', {name:/Club directory/}).click();
   };
   await directory();
@@ -2116,7 +2120,7 @@ test('browse, assign, upload and export a complete club symbol library on a phon
   const pack = await (await request.get('/icons/fictional-clubs.json')).json();
   const own = () => sheet.getByRole('button', { name: /Northside HK/ }).first();
   const directory = async () => {
-    await settings.click();
+    await openSettings(page, 'family');
     await sheet.getByRole('button', { name: /Club directory/ }).click();
   };
   await expect(cupRow(page).locator('.club-crest')).toBeVisible();
@@ -2469,7 +2473,7 @@ test('a parent reviews a team fixture, saves a portable copy and adds a possible
     {key:'maple:other',title:'City – Oak',start:'2027-01-09T15:00',home:'City',away:'Oak'},
   ]};
   await page.goto('/');
-  await page.getByRole('button',{name:'Household settings',exact:true}).click();
+  await openSettings(page, 'files');
   const sheet=page.getByRole('dialog');
   async function review() {
     await sheet.getByRole('button',{name:/^Import team fixtures/}).click();
@@ -2488,12 +2492,12 @@ test('a parent reviews a team fixture, saves a portable copy and adds a possible
   await sheet.getByRole('button',{name:'Save crests only'}).click();
   await expect(sheet.getByRole('heading',{name:'Crests saved'})).toBeVisible();
   await sheet.getByRole('button',{name:'Done',exact:true}).click();
-  await page.getByRole('button',{name:'Household settings',exact:true}).click();
+  await openSettings(page, 'files');
   await review();
   await sheet.getByRole('button',{name:'Add selected fixtures'}).click();
   await expect(sheet.getByText('1 possible fixture added.',{exact:true})).toBeVisible();
   await sheet.getByRole('button',{name:'Done',exact:true}).click();
-  await page.getByRole('button',{name:'Household settings',exact:true}).click();
+  await openSettings(page, 'files');
   await review();
   await expect(sheet.getByText(/Already on calendar/)).toBeVisible();
   await sheet.getByRole('button',{name:'Keep fixtures and save available crests'}).click();
@@ -2692,7 +2696,7 @@ test('save a personal reader and open scheduled Gmail checks in the same flow', 
     store.state.settings.gmailForwarding = {status:'connected',address:'family+example@gmail.com'};
   });
   const sheet = page.getByRole('dialog');
-  await page.getByRole('button', {name:'Household settings',exact:true}).click();
+  await openSettings(page, 'connections');
   await sheet.getByRole('button', {name:/^Import reader/}).click();
   await sheet.getByLabel('Read emails, descriptions and images with').selectOption('personal-anthropic');
   await expect(sheet.getByLabel('Model', {exact:true})).toHaveValue('claude-haiku-5-5');

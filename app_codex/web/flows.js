@@ -1,5 +1,5 @@
 import { mailChangeView, saveMailChange } from './mail-change.js';
-import { emailCopies } from './notice-matches.js';
+import { emailCopies, pairKey } from './notice-matches.js';
 import { aiReviewView, imageReaderFor, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview } from './import-reader.js';
 import { eventStates, stateChips } from './event-states.js';
 import { privateAccess, privatePanel } from './private-ui.js';
@@ -159,7 +159,7 @@ export function itemFor(s, id, date) {
   }
   const dated = id.match(/^[rsb]:.+:(\d{4}-\d{2}-\d{2})$/);
   const ev = s.events.find((e) => e.id === id);
-  if (ev?.hidden && id.startsWith('email-'))
+  if (ev?.hidden && (ev.mailDuplicateOf || id.startsWith('email-') || ev.source === 'email'))
     return emailCopies(s,id)[0]?.original;
   const d = dated?.[1] || ev?.start?.slice(0, 10) || date || todayOf(s);
   return entries(s, d, d).find((r) => itemKey(r) === id || r.id === id);
@@ -261,13 +261,15 @@ function eventDetail(s, id, date) {
       ['Invitation ends',e.end && (r.estimatedEnd || e.end !== r.end) ? displayDateTime(e.end) : ''],
       ['Place',e.place !== r.place && e.place],['Notes',e.notes],['Reply by',displayDateTime(e.rsvpBy)]]) +
     external('Answer the club',e.rsvpUrl) + external('Open email',e.sourceUrl,'mail')).join(''));
+  if (can && ['events','routine'].includes(r.collection) && emailCopies(s, undefined, r.date, true).some(pair =>
+    (pair.copy.id === r.id || pair.original?.occurrenceId === r.occurrenceId) &&
+    s.mailComparisons?.classifications?.[pairKey(pair)] !== 'separate'))
+    b += rowButton('Matched invitations', 'Compare both entries or undo a match.', 'email-copies', r.occurrenceId, 'calendar', r.date);
   if (!['cancelled', 'skipped'].includes(r.status)) {
     b += section('Add to your calendar', personalCalendarActions(r, s.household.timezone));
     if (can && isEvent && possibleEvent(r))
       b += btn('Confirm in household schedule', 'confirm-event', { id: r.id, cls: 'button primary' });
   }
-  if (can && isEvent && r.id.startsWith('email-') && emailCopies(s,r.id).length)
-    b += rowButton('Matched invitations','See the scheduled activity for this invitation.', 'email-copies','','calendar');
   if (r.clashes?.length)
     b += section(
       'Overlapping commitments',
@@ -1147,113 +1149,65 @@ function reviewView(s, id) {
       '</form>',
   ];
 }
-function settings(s) {
-  const cfg = s.settings || {};
-  const usage = cfg.usage;
-  let body = section(
-    'Household',
-    verificationControls(s) +
-      attrs([
-        ['Name', s.household.name],
-        ['Time zone', s.household.timezone],
-        ['Edition', s.deviceOnly ? (s.personalAi ? 'Android · on-device calendar with optional AI' : 'Android · fully offline') : ''],
-        ['Your role', s.role],
-        ['Account', s.user?.email],
-      ]) +
-      rowButton(
-        'Family members',
-        s.mode === 'demo' ? 'Schedule profiles on this device' : 'Schedule profiles and household access',
-        'people',
-        '',
-        'users',
-      ),
-  );
-  if (!s.privateFamily && s.spark && s.households?.length > 1)
-    body += section('Switch household', s.households.filter(h => h.id !== s.household.id)
-      .map(h => rowButton(h.name, h.role, 'select-household', h.id, 'users')).join(''));
-  if (s.mode === 'demo')
-    body = '<p class="demo-info">This is a fictional household. Demo edits stay in this browser.</p>' + body;
-  if (isOwner(s))
-    body += section('Schedule files',
-      rowButton('Import team fixtures', s.deviceOnly ? 'Choose a saved fixture file.' : 'Use a competition link or a fixture file.', 'fixture-import', '', 'flag') +
-      rowButton('Import schedule or logos', 'Add items from a board, calendar, or logo file.', 'schedule-import', '', 'upload') +
-      rowButton('Compare schedules', 'Check this household against a fresh board export.', 'schedule-compare', '', 'calendar') +
-      rowButton('Export schedule and logos', 'Save a file to import into another KinDay household.', 'schedule-export', '', 'calendar') +
-      (s.role === 'owner' ? rowButton('Reset schedule', 'Clear calendar items and to-dos while keeping this family.', 'review-schedule-reset', '', 'repeat') : ''));
-  body += section(
-    'Clubs',
-    rowButton('Club directory', s.clubs.length + ' clubs and organisations', 'clubs', '', 'flag'),
-  );
-  body += section(
-    'Imports and calendars',
-    (canEdit(s) ? rowButton('Import reader', readerLabel(s), 'import-reader', '', 'note') : '') +
-    (canEdit(s) ? rowButton('Add from email', 'Paste a whole email or open an email file.', 'describe', '', 'mail', 'email') : '') +
-    (!s.deviceOnly && (canEdit(s) || canUseFamilyGmail(s))
-      ? rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail') : '') +
-      googleCalendarLink(s) + (s.spark ? rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar')
-        : rowButton('Calendar subscriptions', 'Subscribe on another calendar app.', 'feeds', '', 'calendar')) +
-      (!s.spark && usage
-        ? '<p>' + H(usage.count || 0) + ' of ' + H(usage.limit || 40) + ' monthly imports used.</p>'
-        : ''),
-  );
-  body += section(
-    'This phone',
-    (s.mode === 'firebase' ? rowButton('Schedule updates', 'Recent changes and device notifications.', 'schedule-updates', '', 'bell') : '') +
-    rowButton(
-      s.spark ? 'Offline access' : 'Reminders and offline access',
-      offlineStatus(s),
-      'devices',
-      '',
-      'bell',
-    ) +
-      (s.spark ? '' : rowButton(
-        'Home screen widget',
-        'Approve an Android widget or revoke its access.',
-        'widgets',
-        '',
-        'layers',
-      )) +
-      selectField(
-        'Appearance',
-        'theme',
-        options(
-          [
-            ['auto', 'Match device'],
-            ['light', 'Light'],
-            ['dark', 'Dark'],
-          ],
-          globalThis.document?.documentElement.dataset.theme || 'auto',
-        ),
-      ),
-  );
-  const conflicts = s.conflicts || [];
-  if (conflicts.length)
-    body += section(
-      'Conflicting changes',
-      rowButton(conflicts.length + ' to review', 'Choose which edit to keep.', 'conflicts', '', 'alert'),
-    );
-  body += s.privateFamily ? section('Access',
-    rowButton('Private household access', s.deviceOnly ? 'Backup, close or delete this family.' : s.localFamily ? 'Back up this device or share across phones.' :
-      isOwner(s) ? 'Sharing, recovery and deletion.' : 'Manage access on this device.', 'private-access', '', 'users')) : section(
-    'Account',
-    (isOwner(s) ? rowButton('Export household data', 'Download a JSON copy.', 'export', '', 'upload') : '') +
-      (s.mode === 'demo' ? '' : rowButton('Sign out', s.user?.email, 'signout') + rowButton(
-        'Account and membership',
-        'Manage your membership or delete your account.',
-        'account',
-        '',
-        'settings',
-      )) +
-      (s.spark && s.mode === 'firebase' && isOwner(s) ? rowButton('Copy to a private household', 'Save a copy of your schedule on this device.', 'private-migrate') : ''),
-  );
+const settingsGroups = {
+  family: ['Family & clubs', 'People, team logos and household access', 'users'],
+  connections: ['Email & calendars', 'Email forwarding, import reader and calendar sync', 'calendar'],
+  files: ['Schedule files', 'Import, export or reset your schedule', 'upload'],
+  device: ['App & privacy', 'Notifications, appearance, offline access and help', 'settings'],
+};
+function settings(s, group) {
+  const owner = isOwner(s);
+  if (!Object.hasOwn(settingsGroups, group) || (group === 'files' && !owner)) {
+    const groups = Object.entries(settingsGroups).filter(([id]) => id !== 'files' || owner);
+    const conflicts = s.conflicts || [];
+    return ['Settings', '<nav aria-label="Settings categories">' + groups.map(([id, [title, hint, glyph]]) =>
+      rowButton(title, hint, 'settings-group', id, glyph)).join('') + '</nav>' +
+      (conflicts.length ? rowButton(conflicts.length + ' conflicting changes', 'Choose which edit to keep.', 'conflicts', '', 'alert') : '')];
+  }
+  const [title] = settingsGroups[group];
+  if (group === 'family') {
+    const switches = !s.privateFamily && s.spark && s.households?.length > 1 ? section('Switch household',
+      s.households.filter(h => h.id !== s.household.id).map(h => rowButton(h.name, h.role, 'select-household', h.id, 'users')).join('')) : '';
+    return [title, rowButton('Family members', 'Profiles, colors and invitations', 'people', '', 'users') +
+      rowButton('Club directory', s.clubs.length + ' clubs and organisations', 'clubs', '', 'flag') +
+      (s.privateFamily ? rowButton('Private household access', s.deviceOnly ? 'Backup, close or delete this family.' :
+        s.localFamily ? 'Back up this device or share across phones.' : 'Sharing and access on this device.', 'private-access', '', 'users') : '') +
+      section(s.household.name, verificationControls(s) + attrs([['Time zone', s.household.timezone], ['Your role', s.role], ['Account', s.user?.email]])) +
+      switches + (!s.privateFamily && s.mode !== 'demo' ? section('Account',
+        rowButton('Account and membership', 'Manage your membership or delete your account.', 'account') +
+        (s.spark && owner ? rowButton('Copy to a private household', 'Save a copy of the schedule on this device.', 'private-migrate') : '') +
+        rowButton('Sign out', '', 'signout')) : '')];
+  }
+  if (group === 'files') return [title,
+    rowButton('Import schedule or logos', 'Add items from a board, calendar, or logo file.', 'schedule-import', '', 'upload') +
+    rowButton('Import team fixtures', s.deviceOnly ? 'Choose a saved fixture file.' : 'Use a competition link or a fixture file.', 'fixture-import', '', 'flag') +
+    rowButton('Export schedule and logos', 'Save a file to use on another device.', 'schedule-export') +
+    rowButton('Compare schedules', 'Check this household against a board export.', 'schedule-compare') +
+    (!s.privateFamily ? rowButton('Export household data', 'Download a JSON copy.', 'export') : '') +
+    (s.role === 'owner' ? rowButton('Reset schedule', 'Clear calendar items and to-dos while keeping this family.', 'review-schedule-reset', '', 'repeat') : '')];
+  if (group === 'connections') {
+    const usage = !s.spark && s.settings?.usage;
+    return [title, (!s.deviceOnly && (canEdit(s) || canUseFamilyGmail(s)) ?
+      rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail') : '') +
+      (canEdit(s) ? rowButton('Import reader', readerLabel(s), 'import-reader', '', 'note') +
+        rowButton('Add from email', 'Paste a message or open an email file.', 'describe', '', 'mail', 'email') : '') +
+      googleCalendarLink(s) + (s.spark ? rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar') :
+        rowButton('Calendar subscriptions', 'Subscribe from another calendar app.', 'feeds', '', 'calendar')) +
+      (usage ? '<p>' + H(usage.count || 0) + ' of ' + H(usage.limit || 40) + ' monthly imports used.</p>' : '')];
+  }
   const storage = s.mode === 'demo' ? 'Fictional calendar on this device' :
     s.localFamily ? 'Encrypted on this device' : s.privateFamily ? 'Encrypted sync across family devices' : 'Account-based shared calendar';
   const photoReader = imageReaderFor(s);
-  return ['Settings', section('Your privacy',
-    attrs([['Calendar storage', storage], ['Import reader', readerLabel(s)],
+  return [title, selectField('Appearance', 'theme', options([['auto','Match device'],['light','Light'],['dark','Dark']],
+    globalThis.document?.documentElement.dataset.theme || 'auto')) +
+    (s.mode === 'firebase' ? rowButton('Schedule updates', 'Recent changes and device notifications.', 'schedule-updates', '', 'bell') : '') +
+    rowButton(s.spark ? 'Offline access' : 'Reminders and offline access', offlineStatus(s), 'devices', '', 'bell') +
+    (s.spark ? '' : rowButton('Home screen widget', 'Approve or disconnect a widget.', 'widgets', '', 'layers')) +
+    rowButton(guideTitle, 'Events, a second phone and email.', 'help-guide', '', 'note') +
+    section('Your privacy', attrs([['Calendar storage', storage], ['Import reader', readerLabel(s)],
+      ['Edition', s.deviceOnly ? (s.personalAi ? 'Android · on-device calendar with optional AI' : 'Android · fully offline') : ''],
       ['Photo reader', photoReader.mode === 'hosted' && readerFor(s).mode === 'rules' ?
-        (photoReader.provider === 'anthropic' ? 'Claude' : 'OpenAI') + ' · paid by KinDay' : '']]) +
-    privacyLink) + rowButton(guideTitle, 'Events, a second phone and email.', 'help-guide', '', 'note') + body];
+        (photoReader.provider === 'anthropic' ? 'Claude' : 'OpenAI') + ' · paid by KinDay' : '']]) + privacyLink)];
 }
 function members(s) {
   const owner = isOwner(s);
@@ -1603,7 +1557,7 @@ export function modalContent(s, u, m) {
     case 'ai-review': return aiReviewView(s, m);
     case 'email-review':
       return emailReviewView(s, m);
-    case 'email-copies': return emailCopiesView(s);
+    case 'email-copies': return emailCopiesView(s, m.id, m.value);
     case 'forwarded-mail':
       return forwardedMailView(s, m);
     case 'import':
@@ -1612,8 +1566,8 @@ export function modalContent(s, u, m) {
       return inbox(s, m.value, m.localDrafts);
     case 'review':
       return reviewView(s, m.id);
-    case 'settings':
-      return settings(s);
+    case 'settings': return settings(s);
+    case 'settings-group': return settings(s, m.id);
     case 'schedule-reset': {
       if (!m.review || s.role !== 'owner' || m.review.household !== s.household?.id)
         return ['Reset schedule', '<p>Open the schedule reset from the owner’s Settings.</p>'];

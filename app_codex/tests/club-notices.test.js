@@ -129,7 +129,7 @@ test('two weekly invitations and a translated extra practice keep the family ent
   assert.deepEqual(await compareMailCopies(reader,prompts,undefined,fake([{pair:3,outcome:'same'},{pair:1,outcome:'same'},{pair:2,outcome:'separate'}])),['same','separate','same']);
   await assert.rejects(compareMailCopies(reader,prompts,undefined,fake([{pair:1,outcome:'same'}])),/could not finish/);
   const [first] = pairs;
-  for (const edit of [{meet:'16:30'},{place:'West Hall'},{attendBy:{max:'not'}},{hidden:false},{end:'2026-12-15T19:00'}])
+  for (const edit of [{meet:'16:30'},{place:'West Hall'},{attendBy:{max:'not'}},{hidden:false,mailDuplicateOf:'kept'},{end:'2026-12-15T19:00'}])
     assert.equal(eligiblePair({...first,copy:{...first.copy,...edit}}),false);
   for (const {copy,original} of pairs) {
     const [planned] = await planForward('Training invitation',context,s,[{collection:'events',intent:'confirm',matchedId:original.occurrenceId,fields:copy}]);
@@ -218,4 +218,38 @@ test('cross-profile matching requires an explicit shared meeting and checks ever
     assert.deepEqual(hidden,expected);
   }
   assert.equal(await planForward('Training',context,state,[{collection:'events',intent:'add',fields:copy}]),null);
+});
+
+test('two legacy email entries can describe one shared meeting with two stated finish times', async () => {
+  const {emailCopies} = await import('../web/notice-matches.js');
+  const {mailReconciliation} = await import('../web/mail-reconciliation.js');
+  const start = '2026-12-14T18:00';
+  const notice = {id:'old-mail',source:'email',hidden:false,title:'Föräldramöte för cupen',personIds:['adult'],
+    club:'hand',start,end:'2026-12-14T19:30'};
+  const meeting = {id:'email-'+'4'.repeat(64),title:'Club volunteer training',personIds:['mira'],club:'hand',
+    optional:true,start,end:'2026-12-14T20:30'};
+  const practice = {id:'practice',title:'Junior goalkeeper practice',club:'hand',personIds:['mira'],start};
+  const s = {...context, events:[notice,meeting,practice]};
+  for (const decision of ['sharedMeeting','same','uncertain','separate']) {
+    const pair = emailCopies(s).find(p => p.emailPeer);
+    assert.equal(pair.copy.id,notice.id);
+    assert.equal(pair.original.id,meeting.id);
+    const archived = [], done = Promise.withResolvers(), reader = {provider:'anthropic'};
+    let active = true;
+    const flow = mailReconciliation({state:s, session:()=>active ? {scope:'one',reader} : null,
+      load:async()=>({}),save:async()=>{},compare:async(_reader,pairs)=>pairs.map(p =>
+        p.scheduled.title === practice.title ? 'separate' : decision),
+      archive:async pair=>archived.push(pair.copy.id),
+      changed:s=>{if(s.classifications) done.resolve();}});
+    flow.select(); await done.promise; active=false; flow.select();
+    assert.deepEqual(archived,decision === 'sharedMeeting' ? [notice.id] : []);
+  }
+  assert.equal(meeting.end,'2026-12-14T20:30');
+  assert.equal(notice.end,'2026-12-14T19:30');
+  const unmarked = {...s, events:[{...notice,source:'manual'},{...meeting,id:'original',source:'manual'}]};
+  assert.equal(emailCopies(unmarked).length,0);
+  assert.equal(emailCopies(unmarked,undefined,'2026-12-14',true)[0].original.id,'original');
+  // The artifact's stable ID survives older schedule imports which set source to manual.
+  const legacy = {...unmarked,events:[unmarked.events[0],{...unmarked.events[1],id:'ev-20261214-hand-volunteers'},practice]};
+  assert.deepEqual(emailCopies(legacy).map(p=>[p.copy.id,p.original.id]),[['old-mail','ev-20261214-hand-volunteers']]);
 });
