@@ -74,6 +74,7 @@ function item(row, collection, date, start, end, occurrenceId, person) {
   return {
     ...row,
     occurrenceId,
+    ...(!allDay && !row.end && !row.durationMin ? { estimatedEnd: true } : {}),
     collection,
     title: row.title || row.label || 'Activity',
     personIds: ids,

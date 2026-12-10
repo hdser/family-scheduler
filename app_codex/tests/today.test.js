@@ -16,7 +16,7 @@ function section(page, title) {
     .find((html) => html.includes('<h2>' + title + '</h2>')) || '';
 }
 function card(page) {
-  return page.match(/<section class="hero"[^>]*>([\s\S]*?)<\/section>/)?.[1] || '';
+  return page.match(/<section class="(?:hero|activity-overview)"[^>]*>([\s\S]*?)<\/section>/)?.[1] || '';
 }
 
 test('the household day includes overnight work and multi-day all-day items at local midnight', () => {
@@ -122,8 +122,8 @@ test('the next commitment changes at the practical meeting minute and the widget
   assert.equal(nextCommitment(withoutLesson, '2026-10-17T10:00:00Z', timezone), null);
   const page = today('2026-10-17T06:15:00Z', { events });
   assert.ok(card(page).includes('Meeting now') && card(page).includes('Autumn Cup'));
-  assert.ok(card(page).includes(heroClock('09:00') + ' <small>Starts</small>'));
-  assert.match(page, /class="panel next-panel"[\s\S]*?Lesson[\s\S]*?<\/section>/);
+  assert.ok(card(page).includes('Starts ' + displayTime('09:00')));
+  assert.ok(card(page).includes('Lesson'));
   assert.ok(!section(page, 'Later today').includes('Lesson'));
   assert.ok(section(page, 'Other events').includes('Possible game'));
   assert.ok(!section(page, 'In progress').includes('Possible game'));
@@ -142,8 +142,8 @@ test('the card follows a cup from meeting to play to finish and keeps simultaneo
   assert.match(next, /Tomorrow/);
   assert.match(next, /Choir/);
   assert.equal(playing.match(/Choir/g).length, 1);
-  assert.ok(card(playing).includes(heroClock('12:00') + ' <small>Ends</small>'));
-  assert.ok(section(playing, 'In progress').includes('Long shift'));
+  assert.ok(card(playing).includes('until ' + displayTime('12:00')));
+  assert.ok(card(playing).includes('Long shift'));
   const finished = today('2026-10-17T10:00:00Z', records, 'kid');
   assert.ok(card(finished).includes('Up next') && card(finished).includes('Tomorrow') && card(finished).includes('Choir'));
   assert.ok(section(finished, 'Earlier today').includes('Autumn Cup'));
@@ -215,4 +215,46 @@ test('a forwarded school concert keeps its name, venue and place on Today in bot
       assert.match(section(page, 'Later today'), /Handball/);
     }
   }
+});
+
+test('Today gives simultaneous activities and short hand-offs their own rows at their practical times', () => {
+  const date = '2026-12-10';
+  function activity(id, title, start, end, extra = {}) {
+    return {id,title,personIds:['kid'],start:date+'T'+start,end:date+'T'+end,...extra};
+  }
+  const events = [
+    activity('hand','Handball','16:30','18:00',{place:'Oak Hall'}),
+    activity('basket','Basketball','17:00','18:15',{personIds:['adult'],place:'Elm Hall'}),
+    activity('meet','Team photo','16:45','17:00',{meet:'16:30'}),
+    activity('choir','Choir','18:30','19:15'),
+    activity('dinner','Dinner','18:31','19:30'),
+    activity('off','Called off','17:15','18:00',{status:'cancelled'}),
+    activity('maybe','Possible fixture','17:00','18:00',{status:'tentative'}),
+    activity('skip','Declined session','16:30','17:00',{attend:'not'}),
+  ];
+  const morning = today(date+'T06:00Z',{events});
+  const featured = card(morning);
+  assert.match(featured,/Upcoming activities/);
+  for (const title of ['Handball','Basketball','Team photo','Choir']) {
+    assert.ok(featured.includes(title), title);
+    assert.equal(morning.split(title).length,2,title+' appears once');
+  }
+  for (const title of ['Dinner','Called off','Possible fixture','Declined session']) assert.ok(!featured.includes(title));
+  for (const place of ['Oak Hall','Elm Hall']) assert.ok(featured.includes('aria-label="Directions to '+place+'"'));
+  assert.ok(featured.includes('Alva · Oak Hall') && featured.includes('Robin · Elm Hall'));
+  assert.ok(featured.includes('Starts '+displayTime('16:45')));
+  assert.ok(!card(today(date+'T06:00Z',{events},'kid')).includes('Basketball'));
+  assert.match(card(today(date+'T15:40Z',{events})), /Now and next/);
+  const after = card(today(date+'T17:05Z',{events}));
+  assert.ok(after.includes('Basketball') && !after.includes('Handball'));
+});
+
+test('an agenda line only promises a finish time when the notice gives one', () => {
+  const events = [
+    {id:'early', title:'Warm-up', start:'2026-12-10T16:30', end:'2026-12-10T18:00'},
+    {id:'open', title:'Open hall', start:'2026-12-10T17:00'},
+  ];
+  const featured = card(today('2026-12-10T06:00Z',{events}));
+  assert.ok(featured.includes('until '+displayTime('18:00')));
+  assert.ok(!featured.includes('until '+displayTime('18:30')));
 });

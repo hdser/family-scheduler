@@ -11,6 +11,7 @@ const names = {
   routine: ['weekly activity', 'weekly activities'], timetable: ['timetable slot', 'timetable slots'],
   breaks: ['break', 'breaks'], todos: ['to-do', 'to-dos'], teamSymbols: ['team crest', 'team crests'],
 };
+const boardExportRequest = 'Add a “Download full schedule (.json)” button to this same artifact. When I tap it, read its live database and save a private Family Team Sheet version 1 JSON file on my device. Include family profiles, clubs, available logos, events and attendance, weekly practices and exceptions, school and work timetables, breaks, and open and completed to-dos. Keep the original record IDs. Use format "family-team-sheet", version 1, family, records and logos. Keep the schedule and sharing settings as they are.';
 const quantity = (n, singular, plural) => n + ' ' + (n === 1 ? singular : plural);
 const scopeOf = s => JSON.stringify([s.mode, s.user?.uid, s.household?.id]);
 function checkDestination(s, scope) {
@@ -117,7 +118,12 @@ export function householdImportView(s, m) {
   return ['Import schedule or logos', '<form data-form="preview-schedule-import">' +
     '<label class="field">Schedule or logo file<input type="file" name="file" accept=".json,.ics,application/json,text/calendar" required></label>' +
     '<p>Choose a KinDay or Family Team Sheet export, a calendar (.ics), or a logos.json file. You can review what it adds before saving.</p>' +
-    submit('Preview import') + '</form>' + btn('Import team fixtures', 'fixture-import')];
+    submit('Preview import') + '</form>' +
+    section('Get a file from your Claude board', '<p>Open <strong>Up next</strong> and scroll below <strong>7 days / 14 days / Month</strong>. Tap <strong>Export for Family Team Sheet</strong> and save the JSON file.</p>' +
+      '<p>If that button is missing, paste this request into the original board conversation.</p><div class="result">' +
+      btn('Copy request for Claude','copy',{value:boardExportRequest}) +
+      '<textarea class="copy-input" aria-label="Export request for Claude" readonly hidden>' + H(boardExportRequest) + '</textarea></div>') +
+    btn('Import team fixtures', 'fixture-import')];
 }
 export async function submitHouseholdImport({ store, s, m, open }, form) {
   const scope = m.scope ?? scopeOf(s);

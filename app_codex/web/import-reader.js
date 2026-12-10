@@ -80,45 +80,35 @@ export function readerOptionsView(s, m) {
   }
   const [mode, provider] = choice.split('-');
   const same = mode === current.mode && provider === current.provider;
-  const explanation =
-    mode === 'rules'
-      ? '<p>This device reads English and Swedish messages and scans text in images. The input stays here. Saved events follow your household’s calendar settings.</p>'
-      : '<p>' +
-        (mode === 'personal' ? 'This device sends' : 'The KinDay import service sends') +
-        ' the selected message or image, your optional instructions, each profile’s first name and type, the reference date and your time zone to ' +
-        (provider === 'anthropic' ? 'Anthropic (Claude)' : H(aiNames[provider])) +
-        (mode === 'hosted' ? ' (' + H(s.settings?.aiModels?.[provider] || aiModels[provider]) + ')' : '') + '. ' +
-        'For email, this includes the sender’s name and address, subject and message body. ' +
-        (mode === 'personal'
-          ? 'Only the provider receives your key to authorize the request. Your API account pays. KinDay keeps the key in memory until you reload or leave the family.'
-          : 'KinDay pays for up to 40 imports per household per month.') +
-        '</p>';
+  const providerName = provider === 'anthropic' ? 'Claude' : aiNames[provider];
+  const usesGmail = mode === 'personal' && s.gmailAvailable && s.role === 'owner';
+  const setupGmail = usesGmail && s.spark && !s.deviceOnly && m.fromSettings && !s.foregroundMail?.enabled;
+  const automatic = same && current.automatic;
+  const privacy = mode === 'rules'
+    ? '<p class="reader-hint">Reads English and Swedish text and screenshots on this device.</p>'
+    : '<p class="reader-disclosure">' + (mode === 'hosted' ? 'KinDay sends' : 'Your device sends') +
+      ' the selected content to ' + H(provider === 'anthropic' ? 'Anthropic' : providerName) +
+      ', including the sender’s name and address, subject and message body. First names, profile types, the date and time zone help identify events. ' +
+      '<a href="/privacy#ai" target="_blank" rel="noopener noreferrer">Privacy notice</a></p>';
   return [
     'Import reader',
-    '<form data-form="reader-settings">' +
+    '<form data-form="reader-settings"' + (setupGmail ? ' data-setup-gmail' : '') + '>' +
       selectField('Read emails, descriptions and images with', 'reader', options(choices, choice)) +
-      explanation +
-      (mode === 'personal'
-        ? modelFields(provider, same ? current.model : aiModels[provider]) +
-          field(aiNames[provider] + ' API key', 'apiKey', {
-            type: 'password',
-            required: !same || current.needsKey,
-            attrs: 'autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="512"',
-          }) +
-          (same && !current.needsKey ? '<small class="hint">Leave blank to keep the key for this session.</small>' : '') +
-          (s.gmailAvailable && s.role === 'owner'
-            ? '<section class="form-section"><h3>Scheduled email checks</h3>' +
-              '<p>In Settings → Email forwarding, connect the receiving Gmail account and turn on checks. KinDay checks every five minutes while open and online.</p>' +
-              '<label class="check-row"><input type="checkbox" name="automatic"' +
-              (same && current.automatic ? ' checked' : '') +
-              '>Also send approved Gmail notices (forwards and selected direct senders) to this reader during automatic checks</label><p class="hint">After a reload, checks using your AI key pause until you enter it again.</p></section>'
-            : s.deviceOnly ? '<p class="hint">This Android edition imports photos, pasted emails and email files manually. The web edition can connect Gmail for scheduled checks.</p>' : '')
-        : '') +
-      '<div class="form-footer">' +
-      submit('Use this reader') +
-      (mode === 'personal' && s.spark && !s.deviceOnly && s.gmailAvailable && s.role === 'owner'
-        ? '<button class="button" type="submit" name="openEmailChecks">Save and open email checks</button>' : '') +
-      '</div></form>',
+      (mode === 'personal' ? '<div class="reader-credentials">' +
+        modelFields(provider, same ? current.model : aiModels[provider]) +
+        field(aiNames[provider] + ' API key', 'apiKey', {
+          type:'password', required:!same || current.needsKey,
+          attrs:'autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="512"',
+        }) + '<p class="reader-hint">' +
+        (same && !current.needsKey ? 'Key connected. Leave blank to keep it. ' : '') +
+        'Your provider bills your account. The key clears on reload or when you leave the family.</p></div>' : '') +
+      (usesGmail ? '<label class="reader-mail"><span><strong>Use ' + H(providerName) + ' for Gmail checks</strong>' +
+        '<small>Send approved notices every five minutes while KinDay is open and online.</small></span>' +
+        '<input type="checkbox" name="automatic"' + (automatic ? ' checked' : '') + '></label>' : '') +
+      (mode === 'hosted' ? '<p class="reader-hint">' + H(s.settings?.aiModels?.[provider] || aiModels[provider]) +
+        ' · KinDay pays for up to 40 imports per family per month.</p>' : '') +
+      privacy + '<div class="form-footer">' +
+      submit(setupGmail && automatic ? 'Save and open email checks' : 'Use this reader') + '</div></form>',
   ];
 }
 export function selectReader(s, choice, key, automatic, model) {

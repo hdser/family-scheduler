@@ -1612,6 +1612,7 @@ export function modalContent(s, u, m) {
       return ['Reset schedule?', '<p>These items will be removed from <strong>' + H(s.household.name) + '</strong>.</p>' +
         attrs(counts) + '<p>You keep your family members, access, clubs, logos and settings. Items added or changed after this review are kept.</p>' +
         (s.mode === 'firebase' && !s.spark ? '<p>Inbox messages and pending imports stay available. New imports can add events again.</p>' : '') +
+        (s.googleCalendarAvailable ? '<p>If you plan to import a replacement, stop Google Calendar sync on each device that publishes this schedule. You can restart it after the import.</p>' : '') +
         '<p>This reset cannot be undone. You can export your schedule before continuing.</p>' +
         '<div class="actions">' + btn('Go back', 'back') + btn('Export schedule and logos', 'schedule-export') +
         btn('Reset schedule', 'apply-schedule-reset', { cls: 'button danger' }) + '</div>'];
@@ -1874,7 +1875,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     selectReader(s, v('reader'), v('apiKey'), f.has('automatic'), model);
     await store.rememberMailReader();
     form.reset();
-    if (submitter?.name === 'openEmailChecks' && s.spark && !s.deviceOnly && s.gmailAvailable && isOwner(s))
+    if (form.hasAttribute('data-setup-gmail') && f.has('automatic') && isOwner(s))
       open({ name: 'forwarding' }, true);
     else back();
     notify('Import reader updated for this session.');

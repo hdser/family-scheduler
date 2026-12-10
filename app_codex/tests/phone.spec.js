@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { verifyWeeklyTraining } from './weekly-journey.js';
 import { familyMorning } from './fixtures/family-morning.js';
 const cup = 'ev-20261017-northside-cup';
+const cupRow = page => page.locator('.overview-item').filter({ has: page.locator('[data-action="event"][data-id="' + cup + '"]') });
 const partyDescription = 'Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik';
 async function openCalendarSettings(page) {
   await page.getByRole('button', { name: 'Calendar settings', exact: true }).click();
@@ -658,7 +660,7 @@ test('a club thank-you email with no schedule does not create an event for today
 });
 test('sharing a whole club message on Android opens its calendar proposals without retyping', { tag: '@description' }, async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.hero')).toBeVisible();
+  await expect(page.locator('.activity-overview')).toBeVisible();
   await waitForOfflineShell(page);
   await shareTextFromAndroid(page, forwardedWorkshop);
   const sheet = page.getByRole('dialog');
@@ -1163,7 +1165,7 @@ test('Today opens the filtered calendar on the requested date from phone and des
 
 test('the morning agenda and attendance survive reopening the exact event', async ({ page }) => {
   await page.goto('/');
-  const hero = page.locator('.hero');
+  const hero = cupRow(page);
   await expect(hero).toContainText('Autumn Cup');
   const expectedMeet = await page.evaluate(() =>
     new Intl.DateTimeFormat(undefined, {
@@ -1172,11 +1174,11 @@ test('the morning agenda and attendance survive reopening the exact event', asyn
     }).format(new Date('2000-01-01T08:30:00Z')),
   );
   await expect(hero).toContainText(expectedMeet);
-  await expect(hero.getByRole('link', { name: 'Directions' })).toHaveAttribute(
+  await expect(hero.getByRole('link', { name: 'Directions to North Arena' })).toHaveAttribute(
     'href',
     /destination=North%20Arena/,
   );
-  await hero.getByRole('button', { name: 'Details', exact: true }).click();
+  await hero.getByRole('button', { name: /Autumn Cup/ }).click();
   const sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: 'Going', exact: true }).click();
   await expect(sheet.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute(
@@ -1197,7 +1199,7 @@ test('Today opens the exact in-progress and all-day events after a meeting time 
   const sheet = page.getByRole('dialog');
   const todayTab = page.locator('.bottom-nav [data-id="today"]');
   await page.goto('/');
-  await page.locator('.hero').getByRole('button', { name: 'Details', exact: true }).click();
+  await cupRow(page).getByRole('button', { name: /Autumn Cup/ }).click();
   await sheet.getByRole('button', { name: 'Going', exact: true }).click();
   await sheet.getByRole('button', { name: 'Edit details' }).click();
   await sheet.getByLabel('Meet time').fill('07:30'); // The fictional household's current time.
@@ -1205,13 +1207,13 @@ test('Today opens the exact in-progress and all-day events after a meeting time 
   await expect(sheet.getByRole('heading', { name: 'Autumn Cup' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await todayTab.click();
-  const underway = page.locator('.hero');
+  const underway = cupRow(page);
   await expect(underway).toContainText('Meeting now');
-  await expect(page.locator('.next-panel .event-row')).toBeVisible();
+  await expect(page.locator('.overview-item').nth(1)).toBeVisible();
   await expect(underway).toContainText('Autumn Cup');
-  await expect(underway.locator('.hero-time')).toContainText('Starts');
+  await expect(underway).toContainText('Starts');
   await expect(page.locator('.event-row').filter({ hasText: 'Autumn Cup' })).toHaveCount(0);
-  await underway.getByRole('button', { name: 'Details', exact: true }).click();
+  await underway.getByRole('button', { name: /Autumn Cup/ }).click();
   await expect(sheet.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page).toHaveURL(new RegExp('event=' + cup));
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
@@ -1239,13 +1241,13 @@ for (const clock of [
     test.use({ locale: clock.locale, timezoneId: clock.zone });
     test('localizes displayed times and preserves the editable household wall time', async ({ page }) => {
       await page.goto('/');
-      const hero = page.locator('.hero');
-      await expect(hero.locator('.hero-time')).toContainText(clock.meet);
-      await expect(hero.locator('.hero-until')).toHaveText('until ' + clock.finish);
+      const hero = cupRow(page);
+      await expect(hero.locator('.time')).toContainText(clock.meet);
+      await expect(hero.locator('.event-title')).toContainText('until ' + clock.finish);
       if (clock.zone !== 'Europe/Stockholm')
         await expect(page.locator('.zone-note')).toContainText('Europe/Stockholm');
       else await expect(page.locator('.zone-note')).toHaveCount(0);
-      await hero.getByRole('button', { name: 'Details', exact: true }).click();
+      await hero.getByRole('button', { name: /Autumn Cup/ }).click();
       const sheet = page.getByRole('dialog');
       await expect(sheet).toContainText(clock.finish);
       await sheet.getByRole('button', { name: 'Edit details', exact: true }).click();
@@ -1608,6 +1610,73 @@ test('a new family imports its baseline and compares a later board export withou
   await expect(sheet).toContainText('1 identical');
 });
 
+test('a private household owner backs up, resets and restores a full artifact schedule @description', async ({page}) => {
+  if (process.env.TS_DESCRIPTION_SOURCE === '1') {
+    await page.route('**/firebase-config.js', route => route.fulfill({contentType:'text/javascript',
+      body:'export const runtime = { spark:true, firebase:{projectId:"demo-fresh-start"} };'}));
+  } else test.skip(!process.env.TS_TEST_URL, 'Uses the shared edition with an on-device household.');
+  await page.goto('/');
+  const create = page.getByRole('button',{name:'Create a private household'});
+  await create.or(page.getByRole('heading',{name:'Today',exact:true})).first().waitFor();
+  test.skip(!await create.isVisible(), 'The bundled demo has no household setup.');
+  await create.click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Household name').fill('Pine trial home');
+  await sheet.getByRole('button',{name:'Create household',exact:true}).click();
+  const file = async path => JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
+  const [family,records,logos] = await Promise.all(['./fixtures/family.json','./fixtures/autumn-cup.json',
+    '../web/icons/fictional-clubs.json'].map(file));
+  records.events[cup].attend = 'going';
+  records.todos['t-northside-cup-rsvp'].done = true;
+  const board = {format:'family-team-sheet',version:1,family,records,logos};
+  const settings = () => page.getByRole('button',{name:'Household settings'}).click();
+  async function restore() {
+    await sheet.getByRole('button',{name:/^Import schedule or logos/}).click();
+    const request = sheet.getByRole('button',{name:'Copy request for Claude'});
+    await expect(request).toHaveAttribute('data-value',/same artifact.*live database.*original record IDs/);
+    await sheet.getByLabel('Schedule or logo file').setInputFiles({name:'family-team-sheet-fixture.json',
+      mimeType:'application/json',buffer:Buffer.from(JSON.stringify(board))});
+    await sheet.getByRole('button',{name:'Preview import',exact:true}).click();
+    await expect(sheet).toContainText('Pine trial home');
+    await expect(sheet).toContainText('6 events');
+    await sheet.getByRole('button',{name:'Import',exact:true}).click();
+    await expect(sheet.getByRole('heading',{name:'Import complete'})).toBeVisible();
+    await sheet.getByRole('button',{name:'Done'}).click();
+  }
+  async function backup() {
+    const {ics} = await readCalendarDownload(page,sheet.getByRole('button',{name:/^Export schedule and logos/}));
+    return JSON.parse(ics);
+  }
+  await settings();
+  await restore();
+  await settings();
+  const before = await backup();
+  expect(before.records.events[cup]).toMatchObject({attend:'going',meet:'08:30',club:'northside'});
+  expect(before.records.todos['t-northside-cup-rsvp']).toMatchObject({done:true,eventId:cup});
+  expect(before.records.clubs.northside.symbol).toMatch(/^data:image/);
+  const review = sheet.getByRole('button',{name:/^Reset schedule/});
+  await review.click();
+  await expect(sheet.getByRole('heading',{name:'Reset schedule?'})).toBeVisible();
+  await sheet.getByRole('button',{name:'Go back',exact:true}).click();
+  await review.click();
+  await sheet.getByRole('button',{name:'Reset schedule',exact:true}).click();
+  await expect(sheet).toBeHidden();
+  await settings();
+  const cleared = await backup();
+  expect(cleared.family).toEqual(before.family);
+  expect(cleared.records.people).toEqual(before.records.people);
+  expect(cleared.records.clubs).toEqual(before.records.clubs);
+  for (const group of ['events','routine','timetable','breaks','todos']) expect(cleared.records[group]).toEqual({});
+  await restore();
+  // The source server's offline demo shell has a different Firebase configuration from this routed test.
+  if (process.env.TS_DESCRIPTION_SOURCE !== '1') await page.reload();
+  await expect(page.locator('.household-name')).toHaveText('Pine trial home');
+  await settings();
+  const restored = await backup();
+  expect(restored.records).toEqual(before.records);
+  expect(restored.logos).toEqual(before.logos);
+});
+
 test('a calendar screenshot saves without typing and the original photo reopens offline', async ({ page, context }) => {
   await page.goto('/?calendar=day&date=2026-10-19');
   await expect(page.locator('.time-planner')).toBeVisible();
@@ -1909,11 +1978,11 @@ test('installed shell opens offline and Android shared text becomes a review dra
   context,
 }) => {
   await page.goto('/');
-  await expect(page.locator('.hero')).toBeVisible();
+  await expect(page.locator('.activity-overview')).toBeVisible();
   await waitForOfflineShell(page);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.locator('.hero')).toContainText('Autumn Cup');
+  await expect(cupRow(page)).toContainText('Autumn Cup');
   await shareTextFromAndroid(page, 'Autumn Cup meet 08:15');
   const sheet = page.getByRole('dialog');
   await expect(sheet.locator('textarea[name=text]')).toHaveValue('Autumn Cup meet 08:15');
@@ -2043,7 +2112,7 @@ test('browse, assign, upload and export a complete club symbol library on a phon
     await settings.click();
     await sheet.getByRole('button', { name: /Club directory/ }).click();
   };
-  await expect(page.locator('.hero .club-crest')).toBeVisible();
+  await expect(cupRow(page).locator('.club-crest')).toBeVisible();
   await directory();
   await own().click();
   await sheet.getByRole('button', { name: 'Choose symbol' }).click();
@@ -2065,7 +2134,7 @@ test('browse, assign, upload and export a complete club symbol library on a phon
   expect(uploaded).not.toEqual(pack.l[3][2]);
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await page.reload();
-  await expect(page.locator('.hero .club-crest')).toHaveAttribute('src', uploaded);
+  await expect(cupRow(page).locator('.club-crest')).toHaveAttribute('src', uploaded);
   await directory();
   await sheet.getByRole('button', { name: 'Symbol library' }).click();
   await sheet.getByRole('button', { name: 'Import logos.json' }).click();
@@ -2210,6 +2279,39 @@ test('calendar slots omit work-overlap boxes and agenda rows put the information
   await expect(page.getByRole('dialog')).toContainText('Work overlap');
 });
 
+test('overlapping activities are both visible and open the correct details on phone and desktop @description', async ({page}) => {
+  const date = '2026-10-17', data = familyMorning(date);
+  data.routine = [];
+  data.events = [
+    {id:'handball',title:'Handball',personIds:['kid'],start:date+'T16:30',end:date+'T18:00',place:'Oak Hall'},
+    {id:'basketball',title:'Basketball',personIds:['adult'],start:date+'T17:00',end:date+'T18:00',place:'Elm Hall',rsvpUrl:'https://example.org/team/reply'},
+  ];
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),data);
+  await page.goto('/');
+  const group = page.getByRole('region',{name:'Featured activities'}), demo = page.getByRole('button',{name:'Explore the demo'});
+  await expect(demo.or(group)).toBeVisible();
+  if (await demo.isVisible()) await demo.click();
+  const hand = group.getByRole('button',{name:/Handball/}), basket = group.getByRole('button',{name:/Basketball/});
+  for (const width of [320,393,1280]) {
+    await page.setViewportSize({width,height:800});
+    await expect(hand).toBeInViewport({ratio:1});
+    await expect(basket).toBeInViewport({ratio:1});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect((await basket.boundingBox()).height).toBeGreaterThanOrEqual(48);
+  }
+  await expect(group.getByRole('link',{name:'Directions to Oak Hall'})).toHaveAttribute('href',/destination=/);
+  await expect(group.getByRole('link',{name:'Answer club'})).toHaveAttribute('href','https://example.org/team/reply');
+  await expect(group.locator('.agenda-member')).toHaveText(['A','R']);
+  for (const [button,title] of [[hand,'Handball'],[basket,'Basketball']]) {
+    await button.click();
+    await expect(page.getByRole('dialog').getByRole('heading',{name:title,exact:true})).toBeVisible();
+    await closeSheet(page);
+  }
+  await page.getByRole('button',{name:'Alva',exact:true}).click();
+  await expect(page.locator('.hero')).toContainText('Handball');
+  await expect(page.locator('.today-dashboard')).not.toContainText('Basketball');
+});
+
 test('the overview features the family activity with its time, school kit and work context @description', async ({page}) => {
   await page.addInitScript(data => localStorage.setItem('teamsheet-demo-v1', JSON.stringify(data)),
     familyMorning('2026-10-17'));
@@ -2237,8 +2339,10 @@ test('the overview features the family activity with its time, school kit and wo
   await expect(page.getByRole('dialog').getByRole('heading', {name:'Handball'})).toBeVisible();
   await closeSheet(page);
   await page.getByRole('button', {name:'Robin', exact:true}).click();
-  await expect(hero.getByRole('heading', {name:'Reception'})).toBeVisible();
-  await expect(hero).not.toContainText('Gym clothes');
+  const shifts = page.locator('.activity-overview');
+  await expect(shifts.getByRole('button', {name:/Reception/})).toBeVisible();
+  await expect(shifts.getByRole('button', {name:/Handover/})).toBeVisible();
+  await expect(shifts).not.toContainText('Gym clothes');
 });
 
 test('today distinguishes cancellation, clash and possible with readable text in each theme', async ({
@@ -2247,13 +2351,13 @@ test('today distinguishes cancellation, clash and possible with readable text in
   await page.setViewportSize({ width: 320, height: 740 });
   await seedEventStates(page);
   await page.goto('/');
-  const hero = page.locator('.hero-states');
+  const hero = page.locator('.overview-event[data-id="match"] .row-states');
   await expect(hero.locator('.state-word')).toHaveText([
     'Clash',
     'Confirmed',
     'Going',
   ]);
-  await expect(page.locator('.hero .hint-work')).toContainText('Robin · Work');
+  await expect(page.locator('.activity-overview .hint-work')).toContainText('Robin · Work');
   await expect(page.locator('.event-row[data-id="cancel"] .state-word')).toHaveText(['Cancelled']);
   await expect(page.locator('.event-row[data-id="maybe"] .state-word')).toHaveText([
     'Possible',
@@ -2262,7 +2366,7 @@ test('today distinguishes cancellation, clash and possible with readable text in
   ]);
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme });
-    const chips = await page.locator('.hero .event-state, .event-row .event-state').evaluateAll((els) => {
+    const chips = await page.locator('.overview-event .event-state, .event-row .event-state').evaluateAll((els) => {
       function luminance(rgb) {
         const [r, g, b] = rgb
           .match(/[\d.]+/g)
@@ -2545,7 +2649,16 @@ test('save a personal reader and open scheduled Gmail checks in the same flow', 
   await expect(sheet.getByLabel('Model', {exact:true})).toHaveValue('claude-haiku-4-5');
   await sheet.getByLabel('Model', {exact:true}).selectOption('claude-sonnet-4-6');
   await sheet.getByLabel('Anthropic API key').fill('fictional-test-key');
-  await sheet.getByLabel(/Also send approved Gmail notices/).check();
+  const toggle = sheet.getByLabel(/Use Claude for Gmail checks/);
+  for (const width of [320, 393, 1280]) {
+    await page.setViewportSize({width,height:820});
+    expect((await toggle.boundingBox()).width).toBeGreaterThanOrEqual(22);
+    expect((await sheet.locator('label.reader-mail').boundingBox()).height).toBeGreaterThanOrEqual(48);
+    expect(await sheet.locator('button[type=submit]').count()).toBe(1);
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await toggle.check();
+  await expect(sheet.getByLabel('Anthropic API key')).toHaveValue('fictional-test-key');
   await sheet.getByRole('button', {name:'Save and open email checks'}).click();
   await expect(sheet.getByRole('heading',{name:'Email forwarding',exact:true})).toBeVisible();
   await expect(sheet.getByText('Reader for these checks · claude-sonnet-4-6')).toBeVisible();

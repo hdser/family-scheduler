@@ -1,5 +1,5 @@
 import { eventStates, stateChips } from './event-states.js';
-import { cardColor, cardContext, countdown, isFeaturedActivity } from './overview-card.js';
+import { cardColor, cardContext, countdown, isFeaturedActivity, overviewActivities, overviewHints } from './overview-card.js';
 import { memberColorHex } from './member-colors.js';
 import { privateWelcome } from './private-ui.js';
 import { activityBadge, opponents } from './club-symbols.js';
@@ -131,47 +131,43 @@ function timetableLabel(r) {
   const label = r.collection === 'timetable' && { school: 'School', work: 'Work' }[r.kind];
   return label && label.toLowerCase() !== r.title?.toLowerCase() ? label : '';
 }
-export function eventRow(s, r, person = 'all', inProgress = false, includeChanges = false) {
-  const key = itemKey(r),
-    states = eventStates(s, r, person),
-    showEnd = !r.allDay && (inProgress || r.continuation),
-    time = displayTime(showEnd ? r.end : r.practical || r.start) || 'All day';
+function memberBadge(s, row) {
+  const members = ids(row), index = members.length === 1 ? (s.people || []).findIndex(p => p.id === members[0]) : -1;
+  const person = s.people?.[index];
+  const mark = person ? H(Array.from((person.initial || person.name || '').trim())[0]?.toLocaleUpperCase() || '') : icon('users');
+  const color = cardColor(person && memberColorHex(person,index));
+  return '<span class="agenda-member" aria-hidden="true" style="background-color:' + color + '">' + mark + '</span>';
+}
+export function eventRow(s, r, person = 'all', inProgress = false, includeChanges = false, overview = null) {
+  const key = itemKey(r), states = eventStates(s, r, person);
+  const showEnd = !r.allDay && !overview && (inProgress || r.continuation);
+  const time = displayTime(showEnd ? r.end : r.practical || r.start) || 'All day';
   const meet = hm(r.practical) && hm(r.practical) !== hm(r.start);
-  const clockLabel = showEnd ? 'Ends' : meet ? 'Meet' : '';
-  const change = includeChanges ? changeLabel(r) : '';
+  const clockLabel = showEnd ? (r.estimatedEnd ? 'Est. end' : 'Ends') : meet ? 'Meet' : '';
+  const end = dateOf(r.end) === r.date ? displayTime(r.end) : displayDateTime(r.end);
   const meta = [
-    who(s, r),
-    timetableLabel(r),
-    r.place,
-    r.schoolLessons && !showEnd ? 'Ends ' + displayTime(r.end) : '',
+    who(s, r), timetableLabel(r), r.place,
     meet && !r.continuation ? 'Starts ' + displayTime(r.start) : '',
+    !showEnd && !r.allDay && !r.estimatedEnd ? 'until ' + end : '',
     showEnd && dateOf(r.end) !== r.date ? 'Ends ' + shortDate(r.end) : '',
     r.allDay && r.end > addDays(r.date, 1) ? 'Through ' + shortDate(addDays(r.end, -1)) : '',
   ].filter(Boolean).join(' · ');
-  return (
-    '<button type="button" class="event-row ' +
-    (r.eligible === false ? 'muted-row' : '') +
-    '" data-action="event" data-id="' +
-    H(key) +
-    '" data-value="' +
-    H(r.occurrenceDate || r.date) +
-    '"><span class="time">' +
-    H(time) +
-    (clockLabel ? '<small>' + clockLabel + '</small>' : '') +
-    '</span><span class="event-body"><span class="event-title"><strong>' +
-    activityBadge(s, r, 'small-crest') +
-    H(r.title || 'Untitled') +
-    '</strong><small>' +
-    H(meta) +
-    '</small>' +
-    (change ? '<small class="row-change">' + H(change) + '</small>' : '') +
-    opponents(s, r) +
-    '</span>' +
-    stateChips(states, 'row-states') +
-    '</span>' +
-    icon('chevron') +
-    '</button>'
-  );
+  const status = overview && r.practical <= overview.local ? (r.start <= overview.local ? 'In progress' : 'Meeting now') : '';
+  const change = includeChanges ? changeLabel(r) : '';
+  const reply = r.rsvpUrl && !['cancelled','skipped','declined'].includes(r.status)
+    ? external('Answer club', r.rsvpUrl, 'external', 'agenda-reply') : '';
+  const directions = overview && r.place && !reply ? '<a class="overview-directions" href="' + H(mapLink(r.place)) +
+    '" target="_blank" rel="noopener noreferrer" aria-label="Directions to ' + H(r.place) + '">' + icon('location') + '</a>' : '';
+  const action = reply || directions;
+  return '<div class="agenda-entry">' +
+    '<button type="button" class="' + (overview ? 'overview-event' : 'event-row') + (r.eligible === false ? ' muted-row' : '') +
+    '" data-action="event" data-id="' + H(key) + '" data-value="' + H(r.occurrenceDate || r.date) + '">' +
+    '<span class="time">' + H(time) + (clockLabel ? '<small>' + clockLabel + '</small>' : '') + '</span>' +
+    memberBadge(s,r) + '<span class="event-body"><span class="event-title"><strong>' +
+    activityBadge(s,r,'small-crest') + H(r.title || 'Untitled') + '</strong><small>' + H(meta) + '</small>' +
+    (status ? '<span class="overview-status">' + status + '</span>' : '') +
+    (change ? '<small class="row-change">' + H(change) + '</small>' : '') + opponents(s,r) + '</span>' +
+    stateChips(states, 'row-states') + '</span>' + (action ? '' : icon('chevron')) + '</button>' + action + '</div>';
 }
 function taskRow(t, s) {
   const group = taskGroup(t, atLocal(s.now, s.household.timezone), todayOf(s)),
@@ -281,12 +277,26 @@ function hero(s, r, selectedPerson, local, now, activityFirst) {
     stateChips(states, 'hero-states') +
     (r.notes ? '<p class="hero-note">' + H(r.notes) + '</p>' : '') +
     (change ? '<p class="hero-change">' + icon('clock') + H(change) + '</p>' : '') +
-    context.html +
+    overviewHints(context.hints) +
     '<div class="hero-actions">' +
     btn('Details', 'event', { cls: 'button on-hero', id: itemKey(r), value: date, glyph: 'arrow' }) +
     external('Directions', mapLink(r.place), 'location', 'button ghost-hero') +
     '</div></div></section>'
   );
+}
+function activityOverview(s, rows, person, local) {
+  const date = rows[0].date, today = dateOf(local);
+  const monday = weekStart(date), week = entries(s,monday,addDays(monday,6));
+  const hints = new Map();
+  const day = date === today ? 'Today' : date === addDays(today,1) ? 'Tomorrow' : shortDate(date);
+  const list = rows.map(r => {
+    const context = cardContext(s,r,person,local,week);
+    for (const [text,kind] of context.hints) hints.set(text,kind);
+    return '<li class="overview-item">' + eventRow(s,{...r,workOverlap:context.remainingWork},person,false,true,{local}) + '</li>';
+  }).join('');
+  return '<section class="activity-overview" aria-label="Featured activities">' +
+    '<header><h2>' + (rows.every(r => r.practical <= local) ? 'Happening now' : rows.some(r => r.practical <= local) ? 'Now and next' : 'Upcoming activities') +
+    '</h2>' + openCalendarDay(date,day) + '</header><ul>' + list + '</ul>' + overviewHints(hints) + '</section>';
 }
 function openDrafts(s) {
   return (s.inbox || []).filter((x) => ['review', 'pending', 'ready', 'draft'].includes(x.status || x.state));
@@ -306,10 +316,10 @@ function openCalendarDay(date, label) {
   return btn(label, 'planner-day', { id: date, cls: 'text-button open-calendar-day',
     glyph: 'calendar', title: 'Open calendar for ' + dateLabel(date) });
 }
-function soonPanel(s, rows, person, today, featured, next) {
+function soonPanel(s, rows, person, today, featuredRows, next) {
   const days = new Map();
   for (const row of rows) {
-    if (row === featured || row === next || row.date <= today || !row.eligible || row.continuation) continue;
+    if (featuredRows.has(row) || row === next || row.date <= today || !row.eligible || row.continuation) continue;
     if (!days.has(row.date)) {
       if (days.size === 3) break;
       days.set(row.date, []);
@@ -343,8 +353,10 @@ function today(s, u) {
   const nextActivity = dayRows.find(r => isFeaturedActivity(r) && r.eligible && r.practical > local);
   const featured = current.find(isFeaturedActivity) || nextActivity || current[0] ||
     (upcomingItem?.date !== t && activeAllDay) || upcomingItem;
+  const focus = overviewActivities(all,featured,local,s.household.timezone);
+  const featuredRows = new Set(focus);
   const following = nextActivity || upcomingItem;
-  const next = featured !== following ? following : null;
+  const next = featuredRows.has(following) ? null : following;
   const nextPanel = next ? '<section class="panel next-panel">' + sectionHead('Up next',
     openCalendarDay(next.date, next.date === t ? 'Today' : next.date === addDays(t, 1) ? 'Tomorrow' : shortDate(next.date))) +
     eventRow(s, next, u.person, false, true) + '</section>' : '';
@@ -356,7 +368,7 @@ function today(s, u) {
     'Earlier today': [],
   };
   for (const r of dayRows) {
-    if (r === featured || r === next) continue;
+    if (featuredRows.has(r) || r === next) continue;
     if (!r.eligible) groups['Other events'].push(r);
     else if (r.allDay) groups['All day'].push(r);
     else if (r.end <= local) groups['Earlier today'].push(r);
@@ -374,7 +386,7 @@ function today(s, u) {
   const urgent = tasks.filter(task => ['Overdue', 'Due today'].includes(taskGroup(task, local, t)));
   const visibleTasks = urgent.length ? urgent : tasks;
   const alerts = s.spark ? [] : openDrafts(s);
-  const upcoming = soonPanel(s, all, u.person, t, featured, next);
+  const upcoming = soonPanel(s, all, u.person, t, featuredRows, next);
   const date = dateLabel(t), count = dayRows.filter(r => r.eligible).length;
   const quietDay = count === groups['Earlier today'].length;
   const overview = !dayRows.length ? 'Nothing scheduled today' : !count ? 'No confirmed commitments today' :
@@ -388,7 +400,7 @@ function today(s, u) {
     '<div class="dashboard today-dashboard"><div class="main-col">' +
     (firstSchedule ? rowButton('Import your schedule', 'Bring in events, people and clubs from an existing calendar or board export.',
       'schedule-import', '', 'upload') : '') +
-    (featured ? hero(s, featured, u.person, local, now, featured === nextActivity && featured !== upcomingItem) : '') +
+    (focus.length > 1 ? activityOverview(s,focus,u.person,local) : featured ? hero(s, featured, u.person, local, now, featured === nextActivity && featured !== upcomingItem) : '') +
     '<div class="day-overview"><h2>' + H(overview) + '</h2>' + openCalendarDay(t, 'Open day') + choice + '</div>' +
     sections + (quietDay ? upcoming : '') +
     '</div><aside class="right-col"><section class="panel attention-panel">' +

@@ -147,6 +147,7 @@ function open(m, replace = false, writeRoute = true) {
     m = { name: 'unavailable', message: 'A caregiver with edit access can add or change household items.' };
   }
   const parent = stack.at(-1);
+  if (m.name === 'import-reader') m.fromSettings = parent?.name === 'settings';
   if (replace && parent?.forwardedId && !parent.rows) forgetListedMail(parent.forwardedId);
   if (m.name === 'describe' && parent?.name === 'add') {
     parent.descriptionDraft ??= m;
@@ -1139,6 +1140,8 @@ async function handle(t) {
     } catch {
       const box = t.closest('.result')?.querySelector('.copy-input');
       if (box) {
+        box.hidden = false;
+        box.focus();
         box.select();
         notify('Select Copy to copy this value.');
       } else throw Error('Clipboard access is unavailable.');
@@ -1371,6 +1374,10 @@ document.addEventListener('change', async (e) => {
   if (el.name === 'mailChangeTarget' && el.form?.dataset.form === 'mail-change') {
     stack.at(-1).original = structuredClone(s.events.find(event => event.id === el.value));
     drawSheet(true);
+    return;
+  }
+  if (el.name === 'automatic' && el.form?.hasAttribute('data-setup-gmail')) {
+    el.form.querySelector('[type=submit]').textContent = el.checked ? 'Save and open email checks' : 'Use this reader';
     return;
   }
   if (el.name === 'modelChoice' && el.form?.dataset.form === 'reader-settings') {

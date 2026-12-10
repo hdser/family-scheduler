@@ -7,6 +7,22 @@ export function isFeaturedActivity(row) {
     (row.collection === 'events' || row.collection === 'routine');
 }
 
+// Use practical meeting times for both overlaps and short hand-offs in the family day.
+export function overviewActivities(rows, featured, local, zone) {
+  if (!featured) return [];
+  if (featured.allDay) return [featured];
+  const start = +instant(featured.practical,zone);
+  const nearby = 30 * 60000;
+  const latest = +instant(featured.end,zone) + nearby;
+  return rows.filter(row => {
+    if (row.date !== featured.date || !row.eligible || row.allDay || row.end <= local) return false;
+    // A long shift or school day already underway is context for an upcoming activity.
+    const begins = +instant(row.practical,zone);
+    if (isFeaturedActivity(featured) && row.collection === 'timetable' && Math.abs(begins - start) > nearby) return false;
+    return row.end >= featured.practical && begins <= latest;
+  });
+}
+
 // Keep custom colors recognizable while giving white text a contrast of at least 4.5:1.
 export function cardColor(color) {
   if (!/^#[a-f0-9]{6}$/i.test(color || '')) return '#39485e';
@@ -80,7 +96,10 @@ export function cardContext(s, featured, person, local, weekRows) {
       add('work',personName(s,id) + ' · ' + hours);
     }
   }
+  return {hints, remainingWork:(featured.workOverlap || []).filter(id => !workShown.has(id))};
+}
+
+export function overviewHints(hints) {
   const html = [...hints].map(([text,kind]) => '<span class="hero-hint hint-' + kind + '">' + H(text) + '</span>').join('');
-  return {html:html ? '<div class="hero-hints">' + html + '</div>' : '',
-    remainingWork:(featured.workOverlap || []).filter(id => !workShown.has(id))};
+  return html ? '<div class="hero-hints">' + html + '</div>' : '';
 }
