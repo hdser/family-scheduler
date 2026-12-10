@@ -1,5 +1,6 @@
 import { GmailRequestError, readAutomaticPage, existingGmailAddress, gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from './gmail-mailbox.js';
 import { isFamilyGmailAddress } from '../shared/gmail-approval.js';
+import { newDeviceKey, encryptDeviceData, decryptDeviceData } from './private-device.js';
 
 const gmailScope = 'https://www.googleapis.com/auth/gmail.readonly';
 let loading;
@@ -56,8 +57,7 @@ function requestToken(clientId, mailbox, reconnect) {
   }).finally(() => clearTimeout(timeout));
 }
 
-// The token and message IDs live only within the active signed-in household session.
-export function gmailSession(clientId, isMember) {
+export function gmailSession(clientId, isMember, accessChanged) {
   let token, address = '', mailbox = '', generation = 0, mailboxVersion = 0, sources = [];
   const hidden = new Set(), applied = new Map(), reviewed = new Set();
   function clear() {
@@ -94,7 +94,8 @@ export function gmailSession(clientId, isMember) {
       address = newGmailAddress(account, tag);
     }
     mailbox = account;
-    token = fresh;
+    token = {...fresh, id:crypto.randomUUID()};
+    await accessChanged?.();
   }
   async function gmailRequest(operation, current, grant) {
     try { return await operation(); }
@@ -102,6 +103,7 @@ export function gmailSession(clientId, isMember) {
       if (error instanceof GmailRequestError && error.reconnect) {
         if (current !== generation || grant !== token) throw new DOMException('The Gmail session changed.', 'AbortError');
         token = null;
+        await accessChanged?.(grant.id);
       }
       throw error;
     }
@@ -133,6 +135,27 @@ export function gmailSession(clientId, isMember) {
       await authorize(householdId, existingTag, Boolean(mailbox));
     },
     get authorized() { return Boolean(token && Date.now() < token.until); },
+    get grantId() { return this.authorized ? token.id : null; },
+    dropAccess(id) { if (id && token?.id === id) token = null; },
+    async sealAccess(context) {
+      if (!this.authorized) return null;
+      const grant = token, binding = [context, clientId, address];
+      const key = await newDeviceKey();
+      const sealed = await encryptDeviceData(key, {binding, grant});
+      return grant === token && this.authorized ? {key, ...sealed, until:grant.until, id:grant.id} : null;
+    },
+    async restoreAccess(saved, context, active) {
+      if (!address || !saved || !Number.isFinite(saved.until) || saved.until <= Date.now()) return false;
+      const version = mailboxVersion, expected = JSON.stringify([context, clientId, address]);
+      try {
+        const {binding, grant} = await decryptDeviceData(saved);
+        if (version !== mailboxVersion || !active() || expected !== JSON.stringify(binding) ||
+            !grant.id || grant.id !== saved.id || typeof grant.value !== 'string' || !grant.value ||
+            grant.until !== saved.until || grant.until <= Date.now()) return false;
+        if (!this.authorized) token = grant;
+        return true;
+      } catch { return false; }
+    },
     async poll(window, onMessage, signal) {
       const current = generation, grant = token;
       if (!grant || Date.now() >= grant.until) throw Object.assign(Error('Reconnect Gmail to resume checks.'), {status:401});

@@ -35,7 +35,9 @@ const gmail = gmailSession(runtime.gmailClientId, address => {
   if (state.privateFamily)
     return remote.people.some(person => person.forwardingEmail === address);
   return remote.members.some(member => ['owner', 'adult'].includes(member.role) && member.email?.toLowerCase() === address);
-});
+}, rejected => mailChecks?.accessChanged(rejected).catch(error => {
+  if (error.name !== 'AbortError') errorNotice(Error('Could not update the saved Gmail connection on this device.'));
+}));
 let privateSession = null, privateUid = '', stopAuth, privateSnapshot = 0, privateOnline = false, rememberedAccess;
 let accountMembersLoaded = false;
 const state = {
@@ -198,7 +200,7 @@ const notify = () => {
       if (alertScope === active && value) { state.updateAlerts = true; for (const fn of listeners) fn(state); }
     }).catch(() => {});
   }
-  mailChecks?.select(mailCheckScope());
+  mailChecks?.select(mailCheckScope(), state.user?.uid || '', gmail.settings?.address || '');
   for (const callback of listeners) callback(state);
 };
 const idOf = () => crypto.randomUUID();
@@ -1211,6 +1213,7 @@ export const store = {
     mailChecks?.resume();
   },
   async disableForegroundMail() { gmailHousehold(false); await mailChecks.disable(); },
+  async rememberGmailAccess(enabled) { gmailHousehold(false); await mailChecks.setRemember(enabled); },
   async googleMailStatus() {
     gmailHousehold();
     const session = privateSession;
@@ -1252,7 +1255,10 @@ export const store = {
     notify();
     await snapshot();
   },
-  listForwardedMail: pageToken => gmail.list(gmailHousehold(), pageToken),
+  async listForwardedMail(pageToken) {
+    if (mailChecks?.restoring) await mailChecks.restoring;
+    return gmail.list(gmailHousehold(), pageToken);
+  },
   get gmailAuthorized() { return gmail.authorized; },
   forwardedMailOutcome: id => gmail.outcome(id),
   readForwardedMail: id => gmail.read(gmailHousehold(), id),

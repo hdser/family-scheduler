@@ -2,6 +2,35 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gmailSession } from '../web/gmail-session.js';
 
+test('only the same mailbox and owner context can resume an unexpired device grant', async t => {
+  const inbox = 'fixture.parent@gmail.com', address = 'fixture.parent+board@gmail.com';
+  const old = globalThis.google;
+  globalThis.google = {accounts:{oauth2:{
+    hasGrantedAllScopes: () => true,
+    initTokenClient: ({callback}) => ({requestAccessToken: () => callback({access_token:'fixture-secret', expires_in:3600})}),
+  }}};
+  t.after(() => { if (old) globalThis.google = old; else delete globalThis.google; });
+  t.mock.method(globalThis, 'fetch', async () => Response.json({emailAddress:inbox}));
+  const session = gmailSession('client');
+  session.restore({address});
+  await session.connect('family');
+  const saved = structuredClone(await session.sealAccess('family-owner'));
+  assert.equal(saved.key.extractable, false);
+  assert.ok(!JSON.stringify(saved).includes('fixture-secret'));
+  const refreshed = gmailSession('client');
+  refreshed.restore({address});
+  assert.equal(await refreshed.restoreAccess(saved, 'other-owner', () => true), false);
+  assert.equal(await refreshed.restoreAccess(saved, 'family-owner', () => false), false);
+  refreshed.restore({address:'another.parent+board@gmail.com'});
+  assert.equal(await refreshed.restoreAccess(saved, 'family-owner', () => true), false);
+  refreshed.restore({address});
+  assert.equal(await refreshed.restoreAccess(saved, 'family-owner', () => true), true);
+  assert.equal(refreshed.authorized, true);
+  t.mock.method(Date, 'now', () => saved.until + 1);
+  assert.equal(refreshed.authorized, false);
+  assert.equal(await refreshed.restoreAccess(saved, 'family-owner', () => true), false);
+});
+
 test('a late rejection for an old grant cannot erase a newer successful Gmail check', async t => {
   const gmail = gmailSession('fictional-client');
   const inbox = 'fixture.parent@gmail.com', household = 'fixture-household';

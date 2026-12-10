@@ -1389,6 +1389,13 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-calendar-jump]') && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) { ui.date = e.target.value; draw(); return; }
   const el = e.target;
+  if (el.name === 'rememberGmailAccess') {
+    el.disabled = true;
+    try { await store.rememberGmailAccess(el.checked); }
+    catch (error) { el.checked = !el.checked; fail(error); }
+    finally { el.disabled = false; }
+    return;
+  }
   if (el.name === 'includeWork' && el.form?.dataset.form === 'google-calendar') {
     const fields = el.form.querySelector('#work-destination');
     fields.hidden = fields.disabled = !el.checked;

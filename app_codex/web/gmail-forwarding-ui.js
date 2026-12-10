@@ -36,6 +36,9 @@ export function deviceChecks(s) {
     (b.noItems ? ' · ' + H(b.noItems) + ' with no schedule items found' : '') + '</p>' : '';
   return section('Check Gmail while KinDay is open', '<p role="status">' + H(status) + '</p>' + summary + '<p>Reader for these checks · ' + H(model) + '</p>' +
     '<p>Checks every five minutes and when you come back. Clear events and deadlines from selected senders and approved forwards go straight onto the calendar. Unclear notices stay available for review.</p>' +
+    (check.enabled ? '<label class="check-row"><input type="checkbox" name="rememberGmailAccess"' +
+      (check.remembered ? ' checked' : '') + '>Remember Gmail on this device</label>' +
+      '<p class="hint">Keep your current Gmail access encrypted here so checks resume after a refresh. Google sets when it expires.</p>' : '') +
     '<div class="actions">' + btn(check.enabled ? (check.reconnect ? 'Reconnect Gmail' : 'Check now') : 'Turn on checks',
       'gmail-check-enable',{cls:'button primary',disabled:!s.online || check.running || check.connecting}) +
     (check.waitingForReader ? btn('Open import reader','import-reader') : '') +

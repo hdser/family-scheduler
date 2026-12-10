@@ -59,14 +59,17 @@ test('a parent can read a whole forwarded email and cancel before saving in the 
 
 test('an account household reads the original club notice directly and remembers its sender on this phone', async ({page}) => {
   const inbox = 'reader.fixture@gmail.com', sender = 'office@club.example';
-  let arrived = 0;
+  let arrived = 0, approvals = 0;
   const bodyReads = [];
   await page.route('https://accounts.google.com/gsi/client', route => route.fulfill({contentType:'text/javascript',
     body:"window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken:()=>callback({access_token:'fixture',expires_in:3600})})}}};"}));
   await page.route('https://gmail.googleapis.com/**', route => {
     const url = new URL(route.request().url());
     expect(route.request().method()).toBe('GET');
-    if (url.pathname.endsWith('/profile')) return route.fulfill({json:{emailAddress:inbox}});
+    if (url.pathname.endsWith('/profile')) {
+      approvals++;
+      return route.fulfill({json:{emailAddress:inbox}});
+    }
     if (url.pathname.endsWith('/messages')) {
       const selected = url.searchParams.get('q').includes('from:' + sender);
       return route.fulfill({json:{messages:selected && arrived ? [{id:'original'},{id:'unrelated'}] : []}});
@@ -92,6 +95,14 @@ test('an account household reads the original club notice directly and remembers
   await page.reload(); await expect(page.locator('.household-name')).toHaveText('Club mail household');
   await openMail(); await expect(button(sheet,'Remove ' + sender)).toBeVisible();
   await button(sheet,'Turn on checks').click(); await expect(button(sheet,'Check now')).toBeEnabled();
+  const remember = sheet.getByLabel('Remember Gmail on this device');
+  await remember.check();
+  await expect(remember).toBeEnabled();
+  const beforeRefresh = approvals;
+  await page.reload(); await expect(page.locator('.household-name')).toHaveText('Club mail household');
+  await openMail(); await expect(remember).toBeChecked();
+  await expect(button(sheet,'Check now')).toBeEnabled();
+  expect(approvals).toBe(beforeRefresh);
   arrived = Date.now();
   await expect(async () => {
     await button(sheet,'Check now').click();
@@ -105,6 +116,12 @@ test('an account household reads the original club notice directly and remembers
   await expect(button(sheet,'Remove ' + sender)).toHaveCount(0);
   await sheet.getByRole('button',{name:/^Review forwarded mail/}).click();
   await expect(sheet.getByText('No forwarded emails to review')).toBeVisible();
+  await openMail(); await button(sheet,'Disconnect Gmail').click();
+  await button(sheet,'Disconnect Gmail').click();
+  await expect(button(sheet,'Connect family Gmail')).toBeVisible();
+  await page.reload(); await expect(page.locator('.household-name')).toHaveText('Club mail household');
+  await openMail(); await expect(button(sheet,'Connect family Gmail')).toBeVisible();
+  expect(approvals).toBe(beforeRefresh);
 });
 
 async function changeVenue(page, place) {
