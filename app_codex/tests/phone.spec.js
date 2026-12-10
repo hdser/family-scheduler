@@ -1726,6 +1726,7 @@ test('a school-day slot opens each original lesson and the preferred view surviv
       timetable: [
         { ...monday, id: 'bus', label: 'Bus to school', start: '07:25', end: '07:55' },
         { ...monday, id: 'art', label: 'Art', start: '08:15', end: '09:00' },
+        { ...monday, id: 'travel', label: 'Transport', start: '09:40', end: '10:20' },
         { ...monday, id: 'music', label: 'Music', start: '12:00', end: '14:20' },
       ], events: [], routine: [], todos: [], breaks: [], clubs: [], inbox: [], members: [], settings: {},
     }));
@@ -1736,11 +1737,16 @@ test('a school-day slot opens each original lesson and the preferred view surviv
   await expect(slot).toHaveAttribute('data-start-minute', '495');
   await expect(slot).toHaveAttribute('data-end-minute', '860');
   await expect(page.locator('.planner-agenda .event-row')).toHaveCount(2);
+  await expect(page.locator('.planner-block[data-id="s:travel:' + day + '"]')).toHaveCount(0);
   await slot.click();
   await expect(page.getByRole('dialog', { name: 'School day' })).toBeVisible();
   await page.reload();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'School day' })).toBeVisible();
+  await sheet.getByRole('button', { name: /Transport/ }).click();
+  await expect(sheet.getByRole('heading', { name: 'Transport' })).toBeVisible();
+  await expect(sheet).toContainText('School timetable');
+  await page.goBack();
   await sheet.getByRole('button', { name: /Music/ }).click();
   await expect(page).toHaveURL(url => url.searchParams.get('event') === 's:music:' + day);
   await expect(sheet.getByRole('heading', { name: 'Music' })).toBeVisible();
@@ -1755,9 +1761,10 @@ test('a school-day slot opens each original lesson and the preferred view surviv
   const settings = await openCalendarSettings(page);
   await settings.getByRole('combobox', { name: 'School schedule' }).selectOption('lessons');
   await closeSheet(page);
-  await expect(selected).toHaveAttribute('aria-label', /3 items$/);
+  await expect(selected).toHaveAttribute('aria-label', /4 items$/);
   await page.goto('/?calendar=day&date=' + day);
-  await expect(page.locator('.planner-agenda .event-row')).toHaveCount(3);
+  await expect(page.locator('.planner-agenda .event-row')).toHaveCount(4);
+  await expect(page.locator('.planner-block[data-id="s:travel:' + day + '"]')).toBeVisible();
   await expect(page.locator('.planner-block[data-id="s:art:' + day + '"]')).toBeVisible();
 });
 
@@ -2688,8 +2695,8 @@ test('save a personal reader and open scheduled Gmail checks in the same flow', 
   await page.getByRole('button', {name:'Household settings',exact:true}).click();
   await sheet.getByRole('button', {name:/^Import reader/}).click();
   await sheet.getByLabel('Read emails, descriptions and images with').selectOption('personal-anthropic');
-  await expect(sheet.getByLabel('Model', {exact:true})).toHaveValue('claude-haiku-4-5');
-  await sheet.getByLabel('Model', {exact:true}).selectOption('claude-sonnet-4-6');
+  await expect(sheet.getByLabel('Model', {exact:true})).toHaveValue('claude-haiku-5-5');
+  await sheet.getByLabel('Model', {exact:true}).selectOption('claude-sonnet-5-5');
   await sheet.getByLabel('Anthropic API key').fill('fictional-test-key');
   const toggle = sheet.getByLabel(/Use Claude for Gmail checks/);
   for (const width of [320, 393, 1280]) {
@@ -2703,6 +2710,6 @@ test('save a personal reader and open scheduled Gmail checks in the same flow', 
   await expect(sheet.getByLabel('Anthropic API key')).toHaveValue('fictional-test-key');
   await sheet.getByRole('button', {name:'Save and open email checks'}).click();
   await expect(sheet.getByRole('heading',{name:'Email forwarding',exact:true})).toBeVisible();
-  await expect(sheet.getByText('Reader for these checks · claude-sonnet-4-6')).toBeVisible();
+  await expect(sheet.getByText('Reader for these checks · claude-sonnet-5-5')).toBeVisible();
   await expect(sheet.getByRole('button',{name:'Turn on checks'})).toBeVisible();
 });

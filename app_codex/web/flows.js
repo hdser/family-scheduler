@@ -236,6 +236,7 @@ function eventDetail(s, id, date) {
         : [['Date', shortDate(r.date)]]),
       ['Meet', displayTime(r.meet)],
       ['Time', time],
+      ...(r.collection === 'timetable' && r.kind === 'school' ? [['Schedule', 'School timetable']] : []),
       ...(weekly ? [['Repeats', 'Every ' + weekdays[original.day - 1] +
         (original.from ? ' from ' + rangeDate(original.from) : '') +
         (original.to ? ' through ' + rangeDate(original.to) : '')]] : []),

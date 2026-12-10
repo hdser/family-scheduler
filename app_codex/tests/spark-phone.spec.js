@@ -777,11 +777,12 @@ test('the remembered Claude reader compares two differently worded notices after
   await context.route('https://api.anthropic.com/v1/messages',async route => {
     const request = route.request(), body = request.postDataJSON();
     expect(request.headers()['x-api-key']).toBe(key);
-    expect(body.model).toBe('claude-sonnet-4-6');
+    expect(body.model).toBe('claude-sonnet-5-5');
+    expect(body.tool_choice.type).toBe('auto');
     const sent = JSON.parse(body.messages[0].content[0].text);
-    if (body.tool_choice.name === 'compare_schedule_invitations') {
+    if (body.tools[0].name === 'compare_schedule_invitations') {
       comparisons.push(sent.pairs);
-      return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:body.tool_choice.name,
+      return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:body.tools[0].name,
         input:{decisions:sent.pairs.map(({pair,differentProfiles,scheduled})=>({pair,
           outcome:differentProfiles ? (scheduled.title === 'Club volunteer training' ? 'sharedMeeting' : 'separate') : 'same'}))}}]}});
     }
@@ -810,7 +811,10 @@ test('the remembered Claude reader compares two differently worded notices after
   const remember = sheet.getByLabel('Remember API key on this device');
   await expect(remember).not.toBeChecked();
   await sheet.getByLabel('Anthropic API key').fill(key);
-  await sheet.getByLabel('Model',{exact:true}).selectOption('claude-sonnet-4-6');
+  const model = sheet.getByLabel('Model',{exact:true});
+  await expect(model).toHaveValue('claude-haiku-5-5');
+  await expect(model.getByRole('option',{name:'Claude Opus 5.5'})).toHaveCount(1);
+  await model.selectOption('claude-sonnet-5-5');
   await remember.check();
   await sheet.getByLabel(/Use Claude for Gmail checks/).check();
   await button(sheet,'Save and open email checks').click();

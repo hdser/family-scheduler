@@ -59,7 +59,7 @@ const imageInstructions =
   'For missing date anchors, unclear people or illegible details, use reviewIssue date, person or illegible and mark certain false. ' +
   'Return no candidates if there is no scheduling information.';
 
-export const aiModels = Object.freeze({ openai: 'gpt-4.1-mini', anthropic: 'claude-haiku-4-5' });
+export const aiModels = Object.freeze({ openai: 'gpt-4.1-mini', anthropic: 'claude-haiku-5-5' });
 export const aiNames = Object.freeze({ openai: 'OpenAI', anthropic: 'Anthropic' });
 const endpoints = {
   openai: 'https://api.openai.com/v1/responses',
@@ -211,15 +211,17 @@ async function callTool({provider,key,bearerToken,model,personal,request,signal,
         source: { type: 'base64', media_type: mediaType, data },
       })),
     ];
+    // Sonnet and Opus 5.5 reject forced tools. All three 5.5 models accept auto.
+    const automaticTool = /^claude-(haiku|sonnet|opus)-5-5(?:-|$)/.test(model);
     body = {
       model,
       max_tokens: 6000,
-      system: instructions,
+      system: automaticTool ? instructions + ' Return the complete result in a single call to ' + tool + ', including when there are no items.' : instructions,
       messages: [{ role: 'user', content }],
       tools: [
         { name: tool, description, input_schema: schema },
       ],
-      tool_choice: { type: 'tool', name: tool },
+      tool_choice: automaticTool ? { type: 'auto' } : { type: 'tool', name: tool },
     };
   }
   let response;
@@ -252,8 +254,10 @@ async function callTool({provider,key,bearerToken,model,personal,request,signal,
       const call = result.output?.find((item) => item.type === 'function_call' && item.name === tool);
       output = JSON.parse(call?.arguments);
     }
-    if (provider === 'anthropic' && result.stop_reason === 'tool_use')
-      output = result.content?.find((item) => item.type === 'tool_use' && item.name === tool)?.input;
+    if (provider === 'anthropic' && result.stop_reason === 'tool_use') {
+      const calls = result.content?.filter(item => item.type === 'tool_use');
+      if (calls?.length === 1 && calls[0].name === tool) output = calls[0].input;
+    }
   } catch {
     /* Report a single actionable error without displaying raw provider output. */
   }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { entries } from '../web/screens.js';
-import { schoolDaySlots } from '../web/calendar.js';
+import { schoolDaySlots, schoolScheduleView } from '../web/calendar.js';
 import { itemFor } from '../web/flows.js';
 
 const monday = '2026-10-19';
@@ -18,6 +18,30 @@ const schedule = {
   events: [], breaks: [],
 };
 const visible = (s, day, person) => schoolDaySlots(entries(s, day, day, person), person);
+
+test('only generic transport inside this student’s school day joins the school slot', () => {
+  const slot = (id, label, start, end, extra = {}) => ({ ...school, id, label, start, end, ...extra });
+  const data = { ...schedule, timetable: [
+    slot('outside', 'Transport', '07:00', '07:30'),
+    slot('first', 'Science', '08:20', '09:40'),
+    slot('out', 'Transport', '09:40', '10:20'),
+    slot('lab', 'Workshop', '10:20', '11:40'),
+    slot('back', 'Transport', '11:40', '12:00'),
+    slot('last', 'Art', '12:00', '14:25'),
+    slot('home', 'Bus home', '14:30', '15:00'),
+    slot('early-bus', 'Bus home', '12:45', '13:15'),
+    slot('another', 'Transport', '09:40', '10:20', { person: 'theo' }),
+    slot('dated', 'Transport', '09:40', '10:20', { date: '2026-10-20', day: null }),
+  ] };
+  const rows = visible(data, monday);
+  const day = rows.find(row => row.schoolLessons);
+  assert.deepEqual(day.schoolLessons.map(row => row.id), ['first', 'out', 'lab', 'back', 'last']);
+  assert.deepEqual(rows.filter(row => row !== day).map(row => row.id), ['outside', 'another', 'early-bus', 'home']);
+  assert.equal(visible(data, '2026-10-20')[0].id, 'dated');
+  const lessons = schoolScheduleView(entries(data, monday, monday, 'alva'), { schoolSchedule: 'lessons' }, 'alva');
+  assert.deepEqual(lessons.rows.filter(row => row.title === 'Transport').map(row => row.id), ['outside','out','back']);
+  assert.deepEqual(itemFor(data, day.id), day);
+});
 
 test('one slot per student combines weekly and dated lessons and keeps transport and work separate', () => {
   const rows = visible(schedule, monday);

@@ -344,3 +344,19 @@ test('fresh mail can confirm a club briefing filed under the child even when the
     assert.deepEqual(state.events[0].personIds,['secret-child']);
   } finally {clearReader();}
 });
+
+test('Claude 5.5 presets accept one validated tool response and respect an existing model selection',async()=>{
+  for (const model of ['claude-haiku-5-5','claude-sonnet-5-5','claude-opus-5-5','claude-sonnet-4-6']) {
+    selectReader(family,'personal-anthropic','fixture-key',true,model);
+    try {
+      const [row] = await personalRows(family,{text:'Family party'},null,(_url,init)=>{
+        const body = JSON.parse(init.body);
+        assert.equal(body.model,model);
+        assert.equal(body.tool_choice.type,model.endsWith('5-5') ? 'auto' : 'tool');
+        return response('anthropic',[party]);
+      });
+      assert.equal(row.fields.title,party.fields.title);
+      assert.match(readerOptionsView(family,{}).join(''),new RegExp(model));
+    } finally {clearReader();}
+  }
+});

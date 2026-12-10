@@ -73,27 +73,44 @@ export function isSchoolNotice(row) {
   return row.kind === 'school' && row.collection === 'events' &&
     (row.source === 'email' || /^email-[a-f0-9]{64}$/.test(row.id) || Boolean(row.rsvpBy || row.rsvpUrl));
 }
-function schoolLesson(row) {
+function groupableSchoolRow(row) {
   return row.kind === 'school' && !isSchoolNotice(row) && row.personIds.length && row.eligible && !row.allDay &&
     row.practical === row.start && !row.optional && !row.rsvpBy && !row.rsvpUrl && !row.attend &&
     !Object.keys(row.attendBy || {}).length &&
-    row.start.slice(0, 10) === row.end.slice(0, 10) && !schoolTransport.test(row.title.trim());
+    row.start.slice(0, 10) === row.end.slice(0, 10);
+}
+function schoolLesson(row) {
+  return groupableSchoolRow(row) && !schoolTransport.test(row.title.trim());
 }
 // Group visible occurrences after date, holiday and person filters. A lesson can
 // come from the weekly timetable, a dated timetable change or a school event.
 export function schoolDaySlots(rows, person = 'all') {
-  const byStudentDay = new Map(), visible = [];
+  const byStudentDay = new Map(), visible = [], transport = [];
+  const slotId = (student, date) => 'school-day:' + student + ':' + date;
   for (const row of rows) {
+    if (row.collection === 'timetable' && row.personIds.length === 1 &&
+        row.title.trim().toLowerCase() === 'transport' && groupableSchoolRow(row)) {
+      transport.push(row);
+      continue;
+    }
     if (!schoolLesson(row)) {
       visible.push(row);
       continue;
     }
     for (const student of row.personIds) {
       if (person !== 'all' && person !== student) continue;
-      const id = 'school-day:' + student + ':' + row.date;
+      const id = slotId(student, row.date);
       if (!byStudentDay.has(id)) byStudentDay.set(id, { student, lessons: [] });
       byStudentDay.get(id).lessons.push(row);
     }
+  }
+  // Board timetables can label the gap between classes simply "Transport".
+  // Only fold it into an established school day for this student.
+  for (const row of transport) {
+    const lessons = byStudentDay.get(slotId(row.personIds[0], row.date))?.lessons;
+    if (lessons?.some(lesson => lesson.start <= row.start) && lessons.some(lesson => lesson.end >= row.end))
+      lessons.push(row);
+    else visible.push(row);
   }
   for (const [id, { student, lessons }] of byStudentDay) {
     lessons.sort((a,b) => a.start.localeCompare(b.start));

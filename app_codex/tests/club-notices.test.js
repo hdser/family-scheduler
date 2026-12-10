@@ -116,9 +116,9 @@ test('two weekly invitations and a translated extra practice keep the family ent
   const pairs = emailCopies(s);
   assert.deepEqual(pairs.map(p=>p.original.occurrenceId),['r:tue:2026-12-15','r:thu:2026-12-17','extra']);
   assert.ok(pairs.every(eligiblePair));
-  const reader = {provider:'anthropic',key:'test',model:'claude-haiku-4-5'};
+  const reader = {provider:'anthropic',key:'test',model:'claude-haiku-5-5'};
   const fake = decisions => async(_url,options) => {
-    const body = JSON.parse(options.body), name = body.tool_choice.name;
+    const body = JSON.parse(options.body), name = body.tools[0].name;
     assert.equal(name,'compare_schedule_invitations');
     const sent = JSON.parse(body.messages[0].content[0].text);
     assert.deepEqual(sent.pairs.map(p=>p.scheduled.source),['weekly practice','weekly practice','family calendar event']);
@@ -197,7 +197,7 @@ test('cross-profile matching requires an explicit shared meeting and checks ever
   const base = {title:'Birch HC volunteer training',start,club:'hand',personIds:['mira']};
   const competing = Array.from({length:12},(_,i)=>({...base,title:'Group '+i,id:'other'+i}));
   const state = {...context,household:{timezone:context.timezone},events:[copy,...competing,{...base,id:'meeting'}]};
-  const reader = {provider:'anthropic',key:'test',model:'claude-haiku-4-5'};
+  const reader = {provider:'anthropic',key:'test',model:'claude-haiku-5-5'};
   for (const [result,expected] of [['sharedMeeting',['meeting']],['twoMatches',[]],['same',[]],['uncertain',[]]]) {
     let connected = true, batches = 0, cache = {}, hidden = [];
     const done = Promise.withResolvers();
@@ -206,7 +206,7 @@ test('cross-profile matching requires an explicit shared meeting and checks ever
       compare:(r,pairs,signal)=>compareMailCopies(r,pairs,signal,async(_url,options)=>{
         const body = JSON.parse(options.body), {pairs:items} = JSON.parse(body.messages[0].content[0].text);
         batches++;
-        return Response.json({stop_reason:'tool_use',content:[{type:'tool_use',name:body.tool_choice.name,input:{
+        return Response.json({stop_reason:'tool_use',content:[{type:'tool_use',name:body.tools[0].name,input:{
           decisions:items.map(p=>({pair:p.pair,outcome:result==='twoMatches' ?
             ([base.title,'Group 0'].includes(p.scheduled.title) ? 'sharedMeeting' : 'separate') :
             (p.scheduled.title===base.title ? result : 'separate')}))}}]});
