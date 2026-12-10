@@ -115,7 +115,8 @@ export function gmailSession(clientId, isMember) {
       const current = generation, value = await access(householdId, current);
       const page = await gmailRequest(() => listGmailMessages(value, address, { pageToken, sources }), current);
       ensure(current);
-      return { ...page, messages: page.messages.filter(row => !hidden.has(row.id) && !applied.has(row.id)) };
+      return { ...page, hasMatches:page.messages.length > 0,
+        messages:page.messages.filter(row => !hidden.has(row.id) && !applied.has(row.id)) };
     },
     async read(householdId, id) {
       const current = generation, value = await access(householdId, current);

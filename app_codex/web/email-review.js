@@ -4,12 +4,24 @@ import { clubField, publicSenderTeam } from './club-symbols.js';
 import { emailItemId, mailChangesSchedule } from '../shared/mail-import.js';
 import { canUseFamilyGmail } from './gmail-forwarding-ui.js';
 import { cleanFields, complete } from '../shared/records.js';
+import { familyMailQuery, isFamilyGmailAddress } from '../shared/gmail-approval.js';
 import { dayKey } from '../shared/schedule.js';
 import { calendarCategory, normalizeCalendarScopes } from './calendar.js';
-import { H, btn, canEdit, dateLabel, displayTime, empty, field, hm, rowButton, who } from './ui.js';
+import { H, btn, canEdit, dateLabel, displayTime, empty, external, field, hm, rowButton, who } from './ui.js';
 
 export const canReadForwardedMail = s => canUseFamilyGmail(s) && s.gmailAvailable &&
   s.role === 'owner' && s.settings?.gmailForwarding?.status === 'connected';
+
+function emptyForwardedMail(address, hasMatches) {
+  if (!isFamilyGmailAddress(address)) return empty('Reconnect Gmail to check your family address.', '', 'mail');
+  const gmail = new URL('https://mail.google.com/mail/u/');
+  gmail.searchParams.set('authuser', address.split('+')[0] + '@gmail.com');
+  gmail.hash = 'search/' + encodeURIComponent('in:anywhere ' + familyMailQuery(address));
+  const message = hasMatches
+    ? empty('All matching emails have been handled', 'Their schedule items were already on the calendar, or the emails were dismissed in this session.', 'mail')
+    : empty('No forwarded emails to review', 'Open a club or school notice in Gmail, forward it to ' + address + ', then tap Refresh here.', 'mail');
+  return message + external('Find forwards in Gmail', gmail.href);
+}
 
 export function forwardedMailView(s, m) {
   if (!canReadForwardedMail(s)) return ['Forwarded emails', empty('Connect Gmail in Email forwarding first.')];
@@ -20,7 +32,7 @@ export function forwardedMailView(s, m) {
     }) : '', 'review-forwarded-mail', message.id)).join('');
   return ['Forwarded emails', list + (m.loading ? '<p role="status">Checking Gmail…</p>' :
     (m.error ? '<p class="error-line" role="alert">' + H(m.error) + '</p>' :
-      (!messages.length && m.loaded && !m.nextPageToken ? empty('No forwarded emails to review', 'Forward a message, then refresh this list.', 'mail') : '')) +
+      (!messages.length && m.loaded && !m.nextPageToken ? emptyForwardedMail(s.settings.gmailForwarding.address, m.hasMatches) : '')) +
     '<div class="actions">' + btn('Refresh', 'refresh-forwarded-mail') +
     (m.nextPageToken ? btn('Show more', 'more-forwarded-mail') : '') + '</div>')];
 }

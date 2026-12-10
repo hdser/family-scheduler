@@ -13,6 +13,12 @@ export function isFamilyGmailAddress(value) {
   return typeof value === 'string' && /^[a-z0-9]+(?:\.[a-z0-9]+)*\+[a-z0-9][a-z0-9._-]{0,47}@gmail\.com$/u.test(value);
 }
 
+export function familyMailQuery(address, sources = []) {
+  if (!isFamilyGmailAddress(address)) throw Error('Reconnect Gmail to check the household address.');
+  if (sources.length > 20 || !sources.every(plainMailbox)) throw Error('Check the selected sender addresses.');
+  return '{' + ['to:' + address, 'cc:' + address, 'deliveredto:' + address, ...sources.map(sender => 'from:' + sender)].join(' ') + '}';
+}
+
 function singleAddress(header) {
   const raw = String(header || '')
     .trim()

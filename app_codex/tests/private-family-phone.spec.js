@@ -452,7 +452,7 @@ test('fresh setup from an empty browser to the first shared event on a second ph
 
 test('an on-device family catches up visible Gmail forwards, pauses offline and reconnects without a hosted calendar', async ({page,context}) => {
   const inbox = 'device.fixture@gmail.com', cloud = [], full = [];
-  let address, searches = 0, selections = 0, serverError = false, delivered, subject, forwardedBody;
+  let address, searches = 0, selections = 0, serverError = false, delivered, subject, forwardedBody, onlyApplied = false;
   page.on('request',req=>{
     if (/firestore\.googleapis|identitytoolkit\.googleapis|script\.google\.com|:(18089|19089)\//.test(req.url())) cloud.push(req.url());
   });
@@ -466,6 +466,7 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
       searches++;
       if(serverError) return route.fulfill({status:503,body:''});
       if (!delivered) return route.fulfill({status:204});
+      if (onlyApplied) return route.fulfill({json:{messages:[{id:'one'}]}});
       const ids = ['one','member','guest','unclear','private'];
       if (url.searchParams.get('q').includes('from:office@school.example')) ids.push('direct');
       return route.fulfill({json:{messages:ids.map(id => ({id}))}});
@@ -515,6 +516,11 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await expect(sheet.getByText(/No new approved notices/)).toBeVisible();
   await sheet.getByRole('button',{name:/^Review forwarded mail/}).click();
   await expect(sheet.getByText('No forwarded emails to review')).toBeVisible();
+  await expect(sheet).toContainText(address);
+  const search = new URL(await sheet.getByRole('link',{name:'Find forwards in Gmail'}).getAttribute('href', {timeout:3000}));
+  expect(search.origin).toBe('https://mail.google.com');
+  expect(search.searchParams.get('authuser')).toBe(inbox);
+  expect(decodeURIComponent(search.hash)).toBe('#search/in:anywhere {to:' + address + ' cc:' + address + ' deliveredto:' + address + '}');
   await button(sheet,'Back').click();
   const baseline = searches;
   delivered = base + 60000;
@@ -563,6 +569,10 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await sheet.getByRole('button',{name:/^Review forwarded mail/}).click();
   await expect(sheet.locator('[data-action="review-forwarded-mail"][data-id="guest"]')).toBeVisible();
   await expect(sheet.locator('[data-action="review-forwarded-mail"][data-id="one"]')).toHaveCount(0);
+  onlyApplied = true;
+  await button(sheet,'Refresh').click();
+  await expect(sheet.getByText('All matching emails have been handled')).toBeVisible();
+  onlyApplied = false;
   await button(sheet,'Close').click();
   await openSettings(page); await sheet.locator('[data-action="review-schedule-reset"]').click();
   await button(sheet,'Reset schedule').click();

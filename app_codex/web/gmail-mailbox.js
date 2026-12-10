@@ -1,4 +1,4 @@
-import { approvedDirectNotice, approvedForward, isFamilyForward, isFamilyGmailAddress, plainMailbox } from '../shared/gmail-approval.js';
+import { approvedDirectNotice, approvedForward, familyMailQuery, isFamilyForward, isFamilyGmailAddress } from '../shared/gmail-approval.js';
 import { addressParser, decodeWords } from 'postal-mime';
 import { plainBody } from './email-file.js';
 
@@ -113,14 +113,9 @@ async function metadata(token, address, id, sources) {
   return matchingSummary(await gmailGet(token, messagePath(id), params), id, address, sources);
 }
 
-function sourceQuery(address, sources) {
-  if (sources.length > 20 || !sources.every(plainMailbox)) throw Error('Check the selected sender addresses.');
-  return '{' + ['to:' + address, 'cc:' + address, 'deliveredto:' + address, ...sources.map(sender => 'from:' + sender)].join(' ') + '}';
-}
-
 export async function listGmailMessages(token, value, { pageToken = '', since, sources = [] } = {}) {
   const address = taggedAddress(value);
-  let q = sourceQuery(address, sources);
+  let q = familyMailQuery(address, sources);
   if (since !== undefined && since !== '') {
     const date = new Date(since);
     if (!Number.isFinite(date.valueOf())) throw Error('Choose a valid date for the Gmail search.');
@@ -194,8 +189,7 @@ function messageText(message) {
 // Keep the search window fixed as Gmail pages through it. Validate recipients and sender
 // approval from metadata before fetching a body, then recheck the full message.
 export async function readAutomaticPage(token, address, {from, end, pageToken}, onMessage, signal, isMember, sources = []) {
-  taggedAddress(address);
-  const q = sourceQuery(address, sources) + ' after:' +
+  const q = familyMailQuery(address, sources) + ' after:' +
     (Math.floor(from / 1000) - 1) + ' before:' + Math.floor(end / 1000);
   const params = new URLSearchParams({q, maxResults:String(pageSize), fields:'messages(id),nextPageToken'});
   if (pageToken) params.set('pageToken',pageToken);

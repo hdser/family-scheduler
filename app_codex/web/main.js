@@ -598,6 +598,7 @@ async function loadForwardedMail(list, more) {
     if (stack.at(-1) !== list || !canReadForwardedMail(s) || s.user?.uid !== list.user || s.household?.id !== list.household) return;
     const messages = [...(more ? list.messages : []), ...result.messages];
     list.messages = [...new Map(messages.map(message => [message.id, message])).values()];
+    list.hasMatches = Boolean((more && list.hasMatches) || result.hasMatches || result.messages.length);
     list.nextPageToken = result.nextPageToken;
     list.loaded = true;
   } catch (error) {
