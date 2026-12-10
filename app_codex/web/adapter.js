@@ -150,7 +150,7 @@ const mailChecks = state.gmailAvailable ? foregroundMail({
         added++;
       } catch (error) { if (error.status !== 409) throw error; }
     }
-    if (rows.length && active() && epoch === generation) gmail.hide(message.id);
+    if (rows.length && active() && epoch === generation) gmail.markApplied(message.id);
     return {added, unchanged:added ? 0 : 1};
   },
 }) : null;
@@ -1214,7 +1214,7 @@ export const store = {
     gmailHousehold();
     if (!gmail.hasRead(mailId)) throw Error('Open the email again before saving.');
     await live('records/events/' + encode(eventId),{fields,base,create:false,idempotencyKey:idOf()},'POST');
-    if (finish && active === epoch) gmail.hide(mailId);
+    if (finish && active === epoch) gmail.markApplied(mailId);
   },
   async saveForwardedMail(id, rows, finish = true) {
     const active = epoch;
@@ -1223,7 +1223,7 @@ export const store = {
       if (active !== epoch || !gmail.hasRead(id)) throw Error('Open the forwarded message again before saving.');
       await store.addEmailItem(row.collection, row.id, row.fields);
     }
-    if (finish && active === epoch) gmail.hide(id);
+    if (finish && active === epoch) gmail.markApplied(id);
   },
   state,
   subscribe(fn) {
@@ -1322,6 +1322,8 @@ export const store = {
       else result = await live('schedule-reset', { targets });
       changed += result.changed;
     }
+    check();
+    if (gmail.settings?.address) gmail.scheduleReset();
     return { changed };
   },
   async importSchedule(input) {

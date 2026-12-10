@@ -27,7 +27,7 @@ export function deviceChecks(s) {
   const reader = readerFor(s);
   const model = check.waitingForReader ? (check.waitingForReader === 'anthropic' ? 'Claude' : 'OpenAI') : reader.mode === 'personal' && reader.automatic ? reader.model : 'On-device rules';
   const status = !check.enabled ? 'Off' : s.online === false ? 'Waiting for internet' : check.reconnect ? 'Reconnect Gmail to resume'
-    : check.waitingForReader ? 'Checks paused. Re-enter your API key in Import reader to resume.' : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() : 'On · Waiting for new forwards');
+    : check.waitingForReader ? 'Checks paused. Re-enter your API key in Import reader to resume.' : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() + (check.lastCheckEmpty ? ' · No new approved notices.' : '') : 'On · Waiting for new forwards');
   const b = check.lastBatch;
   const summary = b ? '<p><strong>Last email check with activity</strong><br>' + H(new Date(b.at).toLocaleString()) +
     ' · ' + H(b.checked) + ' checked · ' + H(b.added) + ' calendar items added · ' + H(b.unchanged) +
@@ -65,7 +65,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
   return [title, localNotice + section('Your household address', copyBox(address, 'Copy address', 'Household forwarding address') + share +
       '<p>In your own email app, open one message, choose <b>Forward</b> and paste this address into <b>To</b>. Gmail receives it even when KinDay is closed. Everyone in the family uses this address.</p>') +
     (owner && s.gmailAvailable ? (connectedAddress(s) === address
-      ? rowButton('Review forwarded mail', 'Choose what to add to your calendar.', 'forwarded-mail', '', 'inbox')
+      ? rowButton('Review forwarded mail', 'Choose older notices to add, including after a schedule reset.', 'forwarded-mail', '', 'inbox')
       : '<p>To review mail on this device, connect the Gmail account for this address.</p>' + connect) : '') +
     (owner && s.gmailAvailable && connectedAddress(s) === address ? '<div data-device-checks>' + deviceChecks(s) + '</div>' + firstEmailGuide : '') +
     (owner && s.privateFamily && s.gmailAvailable && connectedAddress(s) === address ? section('Club and school senders',

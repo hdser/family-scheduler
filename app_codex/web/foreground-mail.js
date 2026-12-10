@@ -1,4 +1,5 @@
 import { localGet, localSet, localDelete, updateLocal } from './local.js';
+import { GmailRequestError } from './gmail-mailbox.js';
 
 const interval = 5 * 60 * 1000;
 
@@ -9,7 +10,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
   let key = '', saved, timer, run, loading, readVersion = 0;
   let status = {};
   function publish(extra = {}) {
-    status = {enabled:Boolean(saved), lastChecked:saved?.lastChecked || 0, lastBatch:saved?.lastBatch,
+    status = {enabled:Boolean(saved), lastChecked:saved?.lastChecked || 0, lastCheckEmpty:saved?.lastCheckEmpty, lastBatch:saved?.lastBatch,
       reconnect:Boolean(saved && !gmail.authorized), ...extra};
     changed(status);
   }
@@ -75,10 +76,10 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
         },control.signal);
         if (!pageToken && batch.review) reviewBatch = batch;
         checkpoint = pageToken ? {...latest,end,pageToken,batch} : {id:latest.id,from:end,lastChecked:Date.now(),
-          lastBatch:batch.checked ? {...batch,at:Date.now()} : latest.lastBatch};
+          lastCheckEmpty:batch.checked === 0, lastBatch:batch.checked ? {...batch,at:Date.now()} : latest.lastBatch};
       } catch (error) {
         // Gmail can retire a saved page token. Replay that bounded window.
-        if (error.status !== 400 || !window.pageToken) throw error;
+        if (!(error instanceof GmailRequestError) || error.resource !== 'messages' || error.status !== 400 || !window.pageToken) throw error;
         checkpoint = {...latest,end,pageToken:'',batch:undefined};
       }
       if (!active()) return;
@@ -92,8 +93,8 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
       if (outcome.result && reviewBatch) reviewed?.(reviewBatch.review);
       if (saved.end) delay = 1000;
     } catch (error) {
-      if (active() && error.name !== 'AbortError' && error.status !== 401) {
-        publish({error:'Gmail check interrupted. KinDay will retry.'});
+      if (active() && error.name !== 'AbortError' && gmail.authorized) {
+        publish({error:error instanceof GmailRequestError ? error.message : 'KinDay could not finish processing this check. It will retry from the same point.'});
         return;
       }
     } finally {

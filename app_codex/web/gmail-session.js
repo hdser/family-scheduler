@@ -1,4 +1,4 @@
-import { readAutomaticPage, existingGmailAddress, gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from './gmail-mailbox.js';
+import { GmailRequestError, readAutomaticPage, existingGmailAddress, gmailMailboxProfile, listGmailMessages, newGmailAddress, readGmailMessage } from './gmail-mailbox.js';
 import { isFamilyGmailAddress } from '../shared/gmail-approval.js';
 
 const gmailScope = 'https://www.googleapis.com/auth/gmail.readonly';
@@ -37,10 +37,10 @@ function requestToken(clientId, mailbox) {
 // The token and message IDs live only within the active signed-in household session.
 export function gmailSession(clientId, isMember) {
   let token, address = '', mailbox = '', generation = 0, sources = [];
-  const hidden = new Set(), reviewed = new Set();
+  const hidden = new Set(), applied = new Set(), reviewed = new Set();
   function clear() {
     generation++;
-    token = null; address = ''; mailbox = ''; sources = []; hidden.clear(); reviewed.clear();
+    token = null; address = ''; mailbox = ''; sources = []; hidden.clear(); applied.clear(); reviewed.clear();
   }
   function ensure(current) {
     if (generation !== current) throw Error('The active mailbox changed. Open Email forwarding again.');
@@ -69,7 +69,7 @@ export function gmailSession(clientId, isMember) {
   async function gmailRequest(operation, current) {
     try { return await operation(); }
     catch (error) {
-      if (current === generation && error.status === 401) token = null;
+      if (current === generation && error instanceof GmailRequestError && error.reconnect) token = null;
       throw error;
     }
   }
@@ -115,7 +115,7 @@ export function gmailSession(clientId, isMember) {
       const current = generation, value = await access(householdId, current);
       const page = await gmailRequest(() => listGmailMessages(value, address, { pageToken, sources }), current);
       ensure(current);
-      return { ...page, messages: page.messages.filter(row => !hidden.has(row.id)) };
+      return { ...page, messages: page.messages.filter(row => !hidden.has(row.id) && !applied.has(row.id)) };
     },
     async read(householdId, id) {
       const current = generation, value = await access(householdId, current);
@@ -126,5 +126,7 @@ export function gmailSession(clientId, isMember) {
     },
     hasRead(id) { return reviewed.has(id); },
     hide(id) { hidden.add(id); reviewed.delete(id); },
+    markApplied(id) { applied.add(id); reviewed.delete(id); },
+    scheduleReset() { applied.clear(); },
   };
 }

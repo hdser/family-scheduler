@@ -52,6 +52,40 @@ function mockApi(t, respond) {
   return calls;
 }
 
+test('a no-content Gmail search completes manual and automatic checks and the next forward is readable', async t => {
+  let arrived = false;
+  const calls = mockApi(t, url => {
+    if (url.pathname.endsWith('/messages'))
+      return arrived ? {messages:[{id:'later'}]} : new Response(null, {status:204});
+    const row = envelope('later','To',alias,['SENT']);
+    row.payload.headers.push({name:'From', value:mailbox});
+    return row;
+  });
+  const start = Date.parse(sent), messages = [];
+  const check = (from, end) => readAutomaticPage('simulated-token',alias,{from,end}, m => messages.push(m.id));
+  assert.deepEqual(await listGmailMessages('simulated-token', alias), {messages:[],nextPageToken:''});
+  assert.equal(await check(start - 60000,start), '');
+  assert.deepEqual(messages, []);
+  assert.equal(calls.length, 2);
+  arrived = true;
+  assert.equal(await check(start,start + 60000), '');
+  assert.deepEqual(messages, ['later']);
+});
+
+test('an empty profile or malformed Gmail response remains a retryable failure', async t => {
+  mockApi(t, url => url.pathname.endsWith('/profile') ? new Response(null,{status:204}) : new Response('invalid'));
+  await assert.rejects(gmailMailboxProfile('simulated-token'), /incomplete response/i);
+  await assert.rejects(listGmailMessages('simulated-token',alias), /incomplete response/i);
+});
+
+test('a Gmail quota limit keeps the session and a missing Gmail permission offers reconnection', async t => {
+  let reason = 'userRateLimitExceeded';
+  mockApi(t, () => Response.json({error:{message:'private detail',errors:[{reason}]}},{status:403}));
+  await assert.rejects(listGmailMessages('simulated-token',alias), error => error.reconnect === false && /request limit/.test(error.message));
+  reason = 'insufficientPermissions';
+  await assert.rejects(listGmailMessages('simulated-token',alias), error => error.reconnect === true && /Reconnect Gmail/.test(error.message));
+});
+
 test('the receiving address uses a unique opaque tag and a verified personal Gmail profile', async t => {
   mockApi(t, url => {
     assert.equal(url.pathname, '/gmail/v1/users/me/profile');

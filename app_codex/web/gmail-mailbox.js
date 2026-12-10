@@ -36,21 +36,52 @@ function taggedAddress(value) {
   return address;
 }
 
+export class GmailRequestError extends Error {
+  constructor(message, status, resource) {
+    super(message);
+    this.status = status;
+    this.resource = resource;
+  }
+}
+
 async function gmailGet(token, path, params, signal) {
   if (typeof token !== 'string' || !token.trim()) throw Error('Connect Gmail to read forwarded emails.');
   const url = new URL(path, api);
   url.search = params.toString();
-  const response = await fetch(url, { signal, headers: { Authorization: 'Bearer ' + token }, credentials: 'omit',
-    cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
+  let response;
+  try {
+    response = await fetch(url, { signal, headers: { Authorization: 'Bearer ' + token }, credentials: 'omit',
+      cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new GmailRequestError('Could not reach Gmail. Check your connection and try again.', 0, path);
+  }
   if (!response.ok) {
     let message = 'Gmail could not load your forwarded emails. Try again.';
+    let reconnect = response.status === 401;
     if (response.status === 401) message = 'Your Gmail connection expired. Reconnect Gmail to continue.';
-    if (response.status === 403) message = 'Gmail access was denied. Check that KinDay has permission to read Gmail and that the Gmail API is enabled.';
+    if (response.status === 403) {
+      const {error} = await response.json().catch(() => ({})) || {};
+      const reasons = [...(Array.isArray(error?.errors) ? error.errors : []), ...(Array.isArray(error?.details) ? error.details : [])].map(item => item?.reason);
+      reconnect = reasons.some(r => ['insufficientPermissions','ACCESS_TOKEN_SCOPE_INSUFFICIENT'].includes(r));
+      message = reconnect ? 'Reconnect Gmail and allow read access to resume checks.' : 'Google declined the Gmail request. Check that Gmail access is allowed.';
+      if (reasons.some(r => ['userRateLimitExceeded','rateLimitExceeded','dailyLimitExceeded'].includes(r)))
+        message = 'Gmail has reached a request limit. Try again later.';
+    }
     if (response.status === 404) message = 'This email is no longer available.';
     if (response.status === 429) message = 'Gmail is busy. Try again in a moment.';
-    throw Object.assign(Error(message), { status: response.status });
+    if (response.status >= 500) message = 'Gmail is temporarily unavailable. KinDay will retry.';
+    throw Object.assign(new GmailRequestError(message, response.status, path), {reconnect});
   }
-  return response.json();
+  // An empty search with a partial fields projection can return no body at all.
+  if (response.status === 204 && path === 'messages') return { messages: [] };
+  try {
+    const data = await response.json();
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+  }
+  throw new GmailRequestError('Gmail returned an incomplete response. Try again.', response.status, path);
 }
 
 export async function gmailMailboxProfile(token) {
