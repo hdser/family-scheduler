@@ -57,7 +57,7 @@ export function persons(row) {
   const person = row.person || row.kid;
   return person && person !== 'both' ? [person] : [];
 }
-function answer(row, id) {
+export function attendanceAnswer(row, id) {
   const value = row.attendBy?.[id];
   return (typeof value === 'string' ? value : value?.v) || row.attend;
 }
@@ -65,7 +65,7 @@ function item(row, collection, date, start, end, occurrenceId, person) {
   const ids = persons(row),
     allDay = start.length === 10;
   const targets = person === 'all' ? ids : [person];
-  const answers = (targets.length ? targets : ['both']).map((id) => answer(row, id));
+  const answers = (targets.length ? targets : ['both']).map((id) => attendanceAnswer(row, id));
   const status = row.status || 'confirmed';
   const practical =
     !allDay && /^\d{2}:\d{2}$/.test(row.meet) && date + 'T' + row.meet < start

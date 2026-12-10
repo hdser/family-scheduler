@@ -3138,6 +3138,33 @@ form[data-form="import"] [hidden] {
   grid-template-columns: min(calc(var(--tracks) * 24px), 29%) minmax(0, 1fr);
 }
 .timeline-rails, .timeline-activities { position: relative; min-width: 0; }
+.timetable-day { --days: 1; padding: .85rem 1rem .3rem; }
+.timetable-day h2 { font-size: 1rem; margin: 0 0 .75rem; }
+.timetable-ruler { position: relative; height: 1.65rem; margin-top: .5rem; border-bottom: 1px solid var(--line); }
+.timetable-ruler span { position: absolute; transform: translateX(-50%); color: var(--muted); font-size: .73rem; white-space: nowrap; }
+.timetable-ruler span:first-child { transform: none; }
+.timetable-ruler span:last-child { transform: translateX(-100%); }
+.person-timetable { padding: .7rem 0 .4rem; break-inside: avoid; }
+.person-timetable + .person-timetable { border-top: 1px solid var(--line); }
+.person-timetable h3 { display: flex; align-items: center; gap: .45rem; font-size: .96rem; margin: 0 0 .45rem; overflow-wrap: anywhere; }
+.person-timetable h3::before { content: ''; width: .62rem; height: .62rem; border-radius: 50%; flex: none; background: var(--person-color); }
+.timetable-strip { position: relative; margin-bottom: .2rem; background: var(--paper); border-radius: 3px; }
+.timetable-strip i { position: absolute; height: 5px; background: var(--person-color); border-radius: 3px; }
+.time-planner.timetable-day .timetable-period {
+  position: static; container-type: normal; display: flex; align-items: center; flex-flow: row wrap;
+  justify-content: space-between; gap: .2rem .65rem; width: 100%; min-height: 48px;
+  padding: .35rem 0; border: 0; border-radius: 0; box-shadow: none; background: transparent;
+  color: var(--ink); text-align: start; font: inherit; overflow-wrap: anywhere;
+}
+.timetable-period b { font-size: .9rem; }
+.timetable-period span { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.timetable-period small { flex-basis: 100%; color: var(--muted); font-size: .78rem; }
+.time-planner.timetable-day .timetable-period:hover { background: var(--paper); }
+.timetable-period:focus-visible { outline-offset: -2px; }
+@media print {
+  .timetable-strip, .person-timetable h3::before { print-color-adjust: exact; }
+  .time-planner.timetable-day .timetable-period { min-height: 0; }
+}
 .lesson-note {
   position: absolute;
   left: calc(var(--left) + 2px);

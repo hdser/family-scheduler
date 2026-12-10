@@ -1,4 +1,5 @@
 import { mailChangeView, saveMailChange } from './mail-change.js';
+import { taskHistoryFor } from '../shared/task-status.js';
 import { emailCopies, pairKey } from './notice-matches.js';
 import { aiReviewView, imageReaderFor, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview } from './import-reader.js';
 import { eventStates, stateChips } from './event-states.js';
@@ -37,6 +38,7 @@ import {
   displayTime,
   displayDateTime,
   otherZone,
+  atLocal,
   privacyLink,
   googleSignInButton,
   personName,
@@ -425,7 +427,7 @@ function eventDetail(s, id, date) {
     b += btn('View saved holidays', 'holidays', { cls: 'text-button' });
   return [r.title, b];
 }
-function taskDetail(s, id) {
+function taskDetail(s, id, person) {
   const t = s.todos.find((x) => x.id === id);
   if (!t) return ['To-do unavailable', empty('This to-do is unavailable')];
   return [
@@ -437,7 +439,7 @@ function taskDetail(s, id) {
         ['Deadline', t.due ? displayDateTime(t.due) : t.dueLabel],
         ['Time zone', hm(t.due) && otherZone(s.household.timezone)],
         ['Details', t.detail],
-        ['Status', t.done ? 'Completed' : 'Open'],
+        ['Status', taskHistoryFor(s, atLocal(s.now,s.household.timezone), person)(t) || 'Open'],
       ]) +
       '<div class="actions">' +
       external(t.linkLabel || 'Open link', t.url) +
@@ -1536,7 +1538,7 @@ export function modalContent(s, u, m) {
     case 'event':
       return eventDetail(s, m.id, m.value);
     case 'task':
-      return taskDetail(s, m.id);
+      return taskDetail(s, m.id, u.person);
     case 'edit':
       return editor(s, u, m.value, m.id);
     case 'calendar-entry':

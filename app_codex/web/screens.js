@@ -1,4 +1,5 @@
 import { eventStates, stateChips } from './event-states.js';
+import { taskHistoryFor } from '../shared/task-status.js';
 import { cardContext, countdown, isFeaturedActivity, overviewActivities, overviewHints } from './overview-card.js';
 import { memberCardColor } from './member-colors.js';
 import { privateWelcome } from './private-ui.js';
@@ -96,9 +97,11 @@ export function taskGroup(t, local, today) {
 function tasksSorted(s, u) {
   const now = atLocal(s.now, s.household.timezone),
     t = todayOf(s);
+  const reason = taskHistoryFor(s, now, u.person);
   const rank = { Overdue: 0, 'Due today': 1, 'This week': 2, Later: 3, 'No deadline': 4, Completed: 5 };
   return (s.todos || [])
     .filter((x) => u.person === 'all' || ids(x).some((id) => id === u.person || id === 'both' || id === 'all'))
+    .map(task => ({...task, historyReason: reason(task)}))
     .sort(
       (a, b) =>
         rank[taskGroup(a, now, t)] - rank[taskGroup(b, now, t)] ||
@@ -178,8 +181,8 @@ export function eventRow(s, r, person = 'all', inProgress = false, includeChange
 }
 function taskRow(t, s) {
   const group = taskGroup(t, atLocal(s.now, s.household.timezone), todayOf(s)),
-    urgent = ['Overdue', 'Due today'].includes(group);
-  const deadline = group === 'Overdue' ? 'Overdue · ' + shortDate(t.due) : group === 'Due today'
+    urgent = !t.historyReason && group === 'Due today';
+  const deadline = t.historyReason ? [t.historyReason, t.due && shortDate(t.due)].filter(Boolean).join(' · ') : group === 'Due today'
     ? ['Due today', displayTime(t.due)].filter(Boolean).join(' · ') : t.due ? shortDate(t.due) : t.dueLabel;
   return (
     '<button type="button" class="task-row" data-action="task" data-id="' +
@@ -348,7 +351,7 @@ function today(s, u) {
     local = wallKey(now, s.household.timezone).slice(0, 16),
     t = dateOf(local),
     expanded = entries(s, t, addDays(t, 14), u.person),
-    tasks = tasksSorted(s, u).filter((x) => !x.done);
+    tasks = tasksSorted(s, u).filter((x) => !x.historyReason);
   const {rows: all, choice} = schoolScheduleView(expanded, u.calendarPreferences, u.person);
   const dayRows = all.filter((r) => r.date === t);
   const current = dayRows.filter(r => r.eligible && !r.allDay && r.practical <= local && local < r.end)
@@ -392,7 +395,7 @@ function today(s, u) {
         sectionHead(title) + body + '</section>' + (title === 'In progress' ? nextPanel : '');
     })
     .join('');
-  const urgent = tasks.filter(task => ['Overdue', 'Due today'].includes(taskGroup(task, local, t)));
+  const urgent = tasks.filter(task => taskGroup(task, local, t) === 'Due today');
   const visibleTasks = urgent.length ? urgent : tasks;
   const alerts = s.spark ? [] : openDrafts(s);
   const upcoming = soonPanel(s, all, u.person, t, featuredRows, next);
@@ -551,15 +554,17 @@ export function planner(s, u, preview = false) {
             !all.some((item) => item.date === r.date && itemKey(item) === itemKey(r)),
         )
       : [];
+  const dayAgenda = '<div class="planner-agenda">' + drawDay(d, rows(d)) + '</div>';
   const board =
     u.period === 'month'
-      ? ''
+      ? dayAgenda
       : timePlanner({
           s,
           u,
           dates,
           rows: all,
           workContext,
+          dayAgenda, schoolChoice: preview ? '' : choice,
           status: (r) => eventStates(s, r, u.person),
         });
   const summary = [...scopes.map((id) => calendarCategories[id]),
@@ -570,7 +575,7 @@ export function planner(s, u, preview = false) {
   const settings = '<button type="button" class="icon-button calendar-settings' + (summary ? ' is-filtered' : '') +
     '" data-action="calendar-settings" aria-label="Calendar settings" title="Calendar settings" aria-haspopup="dialog"' +
     (summary ? ' aria-describedby="page-description"' : '') + '>' + icon('sliders') + '</button>';
-  const page = picker + board + '<div class="planner-agenda">' + drawDay(d, rows(d)) + '</div>';
+  const page = picker + board;
   if (preview) return page;
   return header('Calendar', description, canEdit(s) ? 'add' : '', settings) + filters(s, u) + controls(u) +
     '<div class="visual-planner" data-calendar-pages tabindex="0" role="region" aria-label="Calendar, use left and right arrow keys to change ' +
@@ -579,12 +584,12 @@ export function planner(s, u, preview = false) {
 function tasksView(s, u) {
   const all = tasksSorted(s, u),
     done = u.todoView === 'done',
-    items = all.filter((x) => Boolean(x.done) === done);
+    items = all.filter((x) => Boolean(x.historyReason) === done);
   const now = atLocal(s.now, s.household.timezone),
     t = todayOf(s);
   let body = '';
-  for (const name of ['Overdue', 'Due today', 'This week', 'Later', 'No deadline', 'Completed']) {
-    const group = items.filter((x) => taskGroup(x, now, t) === name);
+  for (const name of done ? ['No longer active', 'Completed'] : ['Due today', 'This week', 'Later', 'No deadline']) {
+    const group = items.filter(x => (done ? (x.done ? 'Completed' : 'No longer active') : taskGroup(x, now, t)) === name);
     if (group.length)
       body +=
         '<section class="schedule-list">' +
@@ -598,7 +603,7 @@ function tasksView(s, u) {
     '<div class="switcher">' +
     [
       ['open', 'Open'],
-      ['done', 'Completed'],
+      ['done', 'History'],
     ]
       .map(
         ([v, n]) =>
@@ -609,15 +614,15 @@ function tasksView(s, u) {
           '">' +
           n +
           ' · ' +
-          all.filter((x) => Boolean(x.done) === (v === 'done')).length +
+          all.filter((x) => Boolean(x.historyReason) === (v === 'done')).length +
           '</button>',
       )
       .join('') +
     '</div><div class="reading-width">' +
     (body ||
       empty(
-        done ? 'No completed to-dos' : 'All caught up',
-        done ? 'Completed items will appear here.' : 'There are no open items for this selection.',
+        done ? 'No past to-dos' : 'All caught up',
+        done ? 'Completed and expired items will appear here.' : 'There are no open items for this selection.',
         'tasks',
       )) +
     '</div>'

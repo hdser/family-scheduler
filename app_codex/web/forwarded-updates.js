@@ -2,10 +2,10 @@ import { emailItemId, requiresMailReview } from '../shared/mail-import.js';
 import { assignNoticeClubs, parseClubNotice } from '../shared/club-notice.js';
 import { cleanFields, complete } from '../shared/records.js';
 import { matchNoticeEvent } from './notice-matches.js';
+import { isReplyTask } from '../shared/task-status.js';
 
 const name = text => String(text || '').trim().normalize('NFC').toLowerCase();
 const peopleKey = ids => [...(ids || [])].sort().join('|');
-const isReply = title => /\b(?:rsvp|reply|respond|answer|svara|osa)\b/iu.test(title || '');
 
 // Plan the whole notice before writing anything. A correction or an uncertain link stays in review.
 export async function planForward(text, context, schedule, aiRows) {
@@ -61,7 +61,7 @@ export async function planForward(text, context, schedule, aiRows) {
       const sameEvent = f.eventId && t.eventId === f.eventId;
       if (sameEvent && f.url && t.url === f.url) return true;
       if (t.due !== f.due || peopleKey(t.personIds) !== peopleKey(f.personIds)) return false;
-      if (sameEvent && f.due && isReply(t.title) && isReply(f.title)) return true;
+      if (sameEvent && f.due && isReplyTask(t.title) && isReplyTask(f.title)) return true;
       return name(t.title) === name(f.title) && (f.due || t.eventId === f.eventId);
     });
     if (!similar.length) continue;

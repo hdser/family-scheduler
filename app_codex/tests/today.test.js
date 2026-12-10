@@ -73,7 +73,7 @@ test('a school day keeps the selected child’s lessons and household items, inc
   assert.equal((tomorrow.match(/Science/g) || []).length, 1);
 });
 
-test('a quiet Friday shows the clear day, the overdue reply and the next occupied dates separately', () => {
+test('a quiet Friday leaves an expired reply out of Today and shows the next occupied dates', () => {
   const page = today('2026-12-04T18:00:00Z', {
     events: [
       { id: 'game', title: 'Sunday game', start: '2026-12-06T09:00', place: 'West Hall',
@@ -84,7 +84,7 @@ test('a quiet Friday shows the clear day, the overdue reply and the next occupie
     todos: [{ id: 'reply', title: 'Confirm bus seats', due: '2026-12-03' }],
   });
   assert.ok(page.includes('Nothing scheduled today'));
-  assert.ok(page.includes('Needs attention') && page.includes('Confirm bus seats'));
+  assert.ok(!page.includes('Confirm bus seats'));
   assert.ok(page.includes('Coming up') && page.includes('Sunday game') && page.includes('Concert'));
   assert.ok(page.includes('Venue moved from East Hall'));
   assert.ok(!page.includes('Possible Saturday game') && card(page).includes('Sunday game'));

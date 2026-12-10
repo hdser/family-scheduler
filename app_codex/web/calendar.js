@@ -446,19 +446,53 @@ function personColumns(s, day, lanes, range, status) {
   return out;
 }
 
-function summaryColumn(s, day, range, status, week) {
-  const isContext = ({row}) => row.collection === 'timetable' && ['school','work'].includes(row.kind) && row.eligible;
-  const hasActivities = day.items.some(item => !isContext(item));
-  const activities = hasActivities ? day.items.filter(item => !isContext(item)) : day.items;
-  const context = hasActivities ? [...day.items.filter(isContext), ...day.work] : day.work;
-  const tracks = new Map();
-  for (const item of context) {
+function timetableContext({row}) {
+  return row.collection === 'timetable' && ['school','work'].includes(row.kind) && row.eligible;
+}
+
+function timetableGroups(s, items) {
+  const groups = new Map(s.people.map(p => [p.id, []]));
+  for (const item of items) {
     const person = personLane(item.row);
-    if (!tracks.has(person)) tracks.set(person, []);
-    tracks.get(person).push(item);
+    if (!groups.has(person)) groups.set(person, []);
+    groups.get(person).push(item);
   }
+  return [...groups].filter(([, periods]) => periods.length);
+}
+
+function timetableDay(s, day, range, status, schoolChoice) {
+  const minutes = (range.hi - range.lo) * 60;
+  const midpoint = Math.floor((range.lo + range.hi) / 2);
+  const ruler = [range.lo, midpoint, range.hi].map(hour => '<span style="left:' +
+    percent((hour - range.lo) / (range.hi - range.lo)) + '">' + H(clockAt(hour * 60)) + '</span>').join('');
+  const groups = timetableGroups(s, [...day.items, ...day.work]).map(([id, periods]) => {
+    periods.sort((a,b) => a.start - b.start || a.end - b.end);
+    const layout = positions(periods);
+    const bands = Math.max(...[...layout.values()].map(value => value.total));
+    const bars = periods.map(item => '<i style="left:' + percent((item.start - range.lo * 60) / minutes) +
+      ';width:' + percent((item.end - item.start) / minutes) + ';top:' + (layout.get(item).column * 7) + 'px"></i>').join('');
+    const rows = periods.map(({row,start,end}) => {
+      const note = (row.schoolLessons || []).filter(lesson => lesson.notes?.trim() && !schoolTransport.test(lesson.title))
+        .map(lesson => [displayTime(lesson.start), lesson.title, lesson.notes].join(' · ')).join(' / ');
+      return '<button type="button" class="planner-block timetable-period" ' + eventAction(row) +
+        ' data-start-minute="' + start + '" data-end-minute="' + end + '" aria-label="' + H(eventTitle(s,row,status(row))) + '">' +
+        '<b>' + H(row.title) + '</b><span>' + H(clockAt(start) + '–' + clockAt(end)) + '</span>' +
+        (note ? '<small>' + H(note) + '</small>' : '') + '</button>';
+    }).join('');
+    return '<section class="person-timetable" style="--person-color:' + personColor(s,id) + '"><h3>' +
+      H(laneName(s,id)) + '</h3><div class="timetable-strip" style="height:' + (bands * 7) +
+      'px" aria-hidden="true">' + bars + '</div>' + rows + '</section>';
+  }).join('');
+  return '<section class="time-planner timetable-day planner-agenda" data-layout="timetable" data-period="day" aria-label="Day time grid">' +
+    '<h2>' + H(shortDate(day.date)) + '</h2>' + schoolChoice + allDayRow(s,[day],status) +
+    '<div class="timetable-ruler" aria-hidden="true">' + ruler + '</div>' + groups + '</section>';
+}
+
+function summaryColumn(s, day, range, status, week) {
+  const activities = day.items.filter(item => !timetableContext(item));
+  const context = [...day.items.filter(timetableContext), ...day.work];
   let railCount = 0, rails = '';
-  for (const [person, items] of tracks) {
+  for (const [person, items] of timetableGroups(s, context)) {
     const layout = positions(items);
     for (const item of items) {
       const row = item.row, label = H(eventTitle(s,row,status(row)));
@@ -513,7 +547,7 @@ function dayColumn({ s, day, lanes, range, today, now, status, summary, week }) 
     '</div>'
   );
 }
-export function timePlanner({ s, u, dates, rows, workContext = [], status }) {
+export function timePlanner({ s, u, dates, rows, workContext = [], status, dayAgenda = '', schoolChoice = '' }) {
   const local = atLocal(s.now, s.household.timezone),
     today = local.slice(0, 10),
     now = minute(local);
@@ -522,6 +556,8 @@ export function timePlanner({ s, u, dates, rows, workContext = [], status }) {
   const range = u.calendarPreferences?.timelineHours === 'full' ? { lo: 0, hi: 24 } : hoursFor(days, u.period, today, now),
     week = u.period === 'week',
     summary = u.calendarPreferences?.schoolSchedule !== 'lessons';
+  if (summary && !week && days[0].items.length && days[0].items.every(timetableContext))
+    return timetableDay(s, days[0], range, status, schoolChoice);
   const headers = days
     .map((day) => {
       const label = H(shortDate(day.date));
@@ -582,6 +618,6 @@ export function timePlanner({ s, u, dates, rows, workContext = [], status }) {
     '<div class="planner-line planner-grid-body">' +
     hourRuler(range) +
     hcols +
-    '</div></div></div></section>'
+    '</div></div></div></section>' + dayAgenda
   );
 }

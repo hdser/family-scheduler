@@ -1740,7 +1740,7 @@ test('a school-day slot opens each original lesson and the preferred view surviv
   const slot = page.locator('.planner-block[data-id="school-day:alva:' + day + '"]');
   await expect(slot).toHaveAttribute('data-start-minute', '495');
   await expect(slot).toHaveAttribute('data-end-minute', '860');
-  await expect(page.locator('.planner-agenda .event-row')).toHaveCount(2);
+  await expect(page.locator('.planner-agenda .timetable-period')).toHaveCount(2);
   await expect(page.locator('.planner-block[data-id="s:travel:' + day + '"]')).toHaveCount(0);
   await slot.click();
   await expect(page.getByRole('dialog', { name: 'School day' })).toBeVisible();
@@ -2808,4 +2808,64 @@ test('tomorrow’s school celebration stays on the main card in the evening and 
   await expect(page.locator('.task-cards')).toContainText('Pack a scarf');
   await expect(page.locator('body')).toHaveCSS('background-color','rgb(255, 255, 255)');
   await page.pdf({path:test.info().outputPath('celebration.pdf'),format:'A4'});
+});
+
+test('a timetable-only day groups each child’s buses and school hours together @description', async ({page}) => {
+  const date = '2026-10-17', family = familyMorning(date);
+  family.people = [{id:'a',name:'Alva',color:'#813149'},{id:'b',name:'Theo',color:'#247347'}];
+  family.events = []; family.routine = [];
+  family.timetable = family.people.flatMap(({id},index) => [
+    {label:'Bus to school',start:'07:00',end:'07:30'},
+    {label:'Maths',start:index ? '08:20' : '08:10',end:index ? '14:00' : '14:10'},
+    {label:'Bus home',start:'14:30',end:'15:00'},
+  ].map((row,i) => ({...row,id:id+i,person:id,kind:'school',date}))).reverse();
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/');
+  const demo = page.getByRole('button',{name:'Explore the demo'});
+  await demo.or(page.locator('.today-dashboard')).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  await page.locator('[data-action="nav"][data-id="calendar"]:visible').click();
+  const grid = page.locator('.timetable-day');
+  await expect(grid.locator('h3')).toHaveText(['Alva','Theo']);
+  for (const width of [320,393,1280]) {
+    await page.setViewportSize({width,height:820});
+    for (const group of await grid.locator('.person-timetable').all()) {
+      await expect(group.locator('button b')).toHaveText(['Bus to school','School','Bus home']);
+      expect(await group.locator('button').first().evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(48);
+      expect(await group.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
+    if (width === 393) await grid.screenshot({path:test.info().outputPath('school-day.png')});
+  }
+  const slot = grid.locator('.person-timetable').first().getByRole('button',{name:/^School · Alva/});
+  await expect(slot).toHaveAttribute('data-start-minute','490');
+  await slot.click();
+  await expect(page.getByRole('dialog',{name:'School day'})).toContainText('Maths');
+  await closeSheet(page);
+  await page.getByRole('button',{name:'Week',exact:true}).click();
+  await expect(page.locator('.context-rail[data-id="school-day:a:'+date+'"]')).toBeVisible();
+});
+
+test('expired tasks and answered RSVPs stay in History while packing stays on Today @description', async ({page}) => {
+  const day = '2026-10-17', family = familyMorning(day);
+  family.events = [{id:'game',title:'Autumn game',start:'2026-10-18T16:30',personIds:['kid'],attendBy:{kid:{v:'going'}}},
+    {id:'off',title:'Class trip',start:'2026-10-19T13:00',status:'cancelled'}];
+  family.todos = [
+    {id:'late',title:'Buy early tickets',due:'2026-10-16'},
+    {id:'rsvp',title:'RSVP · Autumn game',eventId:'game'},
+    {id:'cancel',title:'Bring trip forms',eventId:'off'},
+    {id:'bag',title:'Pack a kit',eventId:'game',due:day},
+  ];
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/');
+  const demo = page.getByRole('button',{name:'Explore the demo'}), today = page.locator('.today-dashboard');
+  await demo.or(today).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  await expect(today.locator('.task-cards .task-row strong')).toHaveText(['Pack a kit']);
+  await today.getByRole('button',{name:'View to-dos'}).click();
+  await expect(page.locator('.task-row strong')).toHaveText(['Pack a kit']);
+  await page.getByRole('button',{name:'History · 3'}).click();
+  await expect(page.locator('[data-action="task"][data-id="rsvp"]')).toContainText('Attendance decided');
+  await expect(page.locator('[data-action="task"][data-id="cancel"]')).toContainText('Event cancelled');
+  await page.getByRole('button',{name:/Buy early tickets/}).click();
+  await expect(page.getByRole('dialog',{name:'Buy early tickets'})).toContainText('Deadline passed');
 });
