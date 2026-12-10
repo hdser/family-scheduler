@@ -626,6 +626,15 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await expect(sheet.getByText(/^Last checked/)).toBeVisible();
   await expect(button(sheet,'Turn off checks')).toBeVisible(); expect(selections).toBe(3);
+  const checkedBeforeResume = searches;
+  await visibility(true);
+  await page.clock.fastForward(16000);
+  await visibility(false);
+  await expect.poll(() => searches).toBeGreaterThan(checkedBeforeResume);
+  await page.clock.fastForward(16000);
+  await expect(sheet.getByText(/^Last checked/)).toBeVisible();
+  await expect(button(sheet,'Check now')).toBeEnabled();
+  expect(selections).toBe(3);
   const senderRow = sheet.locator('.mail-sender-row').filter({hasText:'office@school.example'});
   const addressBox = await senderRow.locator('span').boundingBox();
   const removeBox = await button(senderRow,'Remove office@school.example').boundingBox();

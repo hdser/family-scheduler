@@ -2,6 +2,38 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gmailSession } from '../web/gmail-session.js';
 
+test('a late rejection for an old grant cannot erase a newer successful Gmail check', async t => {
+  const gmail = gmailSession('fictional-client');
+  const inbox = 'fixture.parent@gmail.com', household = 'fixture-household';
+  gmail.restore({address:'fixture.parent+board@gmail.com'});
+  const oldRequest = Promise.withResolvers(), started = Promise.withResolvers();
+  let requests = 0, clock = Date.now();
+  t.mock.method(Date, 'now', () => clock);
+  const previous = globalThis.google;
+  globalThis.google = {accounts:{oauth2:{
+    hasGrantedAllScopes: () => true,
+    initTokenClient: ({callback}) => ({requestAccessToken: () => callback({access_token:'grant-' + ++requests, expires_in:3600})}),
+  }}};
+  t.after(() => { if (previous) globalThis.google = previous; else delete globalThis.google; });
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.pathname.endsWith('/profile')) return Response.json({emailAddress:inbox});
+    if (options.headers.Authorization === 'Bearer grant-1') { started.resolve(); return oldRequest.promise; }
+    return Response.json({messages:[]});
+  });
+  await gmail.connect(household);
+  const late = gmail.list(household);
+  await started.promise;
+  clock += 3600001;
+  const result = await gmail.list(household);
+  assert.deepEqual(result.messages, []);
+  clock += 15000;
+  oldRequest.resolve(new Response(null, {status:401}));
+  await assert.rejects(late);
+  assert.equal(gmail.authorized, true);
+  await gmail.list(household);
+  assert.equal(requests, 2);
+});
+
 test('reconnect opens consent on the tap and survives a sender-list refresh for the same inbox', async t => {
   const gmail = gmailSession('fictional-client');
   const attempts = [];
@@ -35,6 +67,17 @@ test('reconnect opens consent on the tap and survives a sender-list refresh for 
   const expired = gmail.connect('another-household');
   attempts[3].config.callback({...granted, expires_in:0});
   await assert.rejects(expired, /expired/i);
+
+  const now = Date.now();
+  const clock = t.mock.method(Date, 'now', () => now);
+  t.mock.method(globalThis, 'fetch', async () => Response.json({emailAddress:'another.fixture@gmail.com'}));
+  const short = gmail.connect('another-household');
+  attempts[4].config.callback({...granted, expires_in:45});
+  await short;
+  clock.mock.mockImplementation(() => now + 15000);
+  assert.equal(gmail.authorized, true);
+  clock.mock.mockImplementation(() => now + 45000);
+  assert.equal(gmail.authorized, false);
 });
 
 test('a verified family forwarding address survives promotion to cloud sync and mailbox replacement', async t => {

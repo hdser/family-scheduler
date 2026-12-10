@@ -42,9 +42,9 @@ function requestToken(clientId, mailbox, reconnect) {
         if (result.error || !result.access_token)
           return reject(Error('Google could not finish connecting the account. Try again with the Gmail account linked to this family.'));
         const lifetime = Number(result.expires_in) * 1000;
-        if (!Number.isFinite(lifetime) || lifetime <= 30000)
+        if (!Number.isFinite(lifetime) || lifetime <= 0)
           return reject(Error('Google returned an expired or incomplete session. Please connect again.'));
-        resolve({ value: result.access_token, until: Date.now() + lifetime - 30000 });
+        resolve({ value: result.access_token, until: Date.now() + lifetime });
       },
       error_callback: error => reject(Error(error?.type === 'popup_failed_to_open'
         ? 'The Google window was blocked. Allow pop-ups for KinDay in your browser and try again.'
@@ -96,10 +96,13 @@ export function gmailSession(clientId, isMember) {
     mailbox = account;
     token = fresh;
   }
-  async function gmailRequest(operation, current) {
+  async function gmailRequest(operation, current, grant) {
     try { return await operation(); }
     catch (error) {
-      if (current === generation && error instanceof GmailRequestError && error.reconnect) token = null;
+      if (error instanceof GmailRequestError && error.reconnect) {
+        if (current !== generation || grant !== token) throw new DOMException('The Gmail session changed.', 'AbortError');
+        token = null;
+      }
       throw error;
     }
   }
@@ -107,7 +110,7 @@ export function gmailSession(clientId, isMember) {
     if (!address) throw Error('Connect the family Gmail account first.');
     if (!token || Date.now() >= token.until) await authorize(householdId);
     ensure(current);
-    return token.value;
+    return token;
   }
   return {
     clear,
@@ -131,26 +134,26 @@ export function gmailSession(clientId, isMember) {
     },
     get authorized() { return Boolean(token && Date.now() < token.until); },
     async poll(window, onMessage, signal) {
-      const current = generation;
-      if (!token || Date.now() >= token.until) throw Object.assign(Error('Reconnect Gmail to resume checks.'), {status:401});
-      const next = await gmailRequest(() => readAutomaticPage(token.value,address,window,async message => {
+      const current = generation, grant = token;
+      if (!grant || Date.now() >= grant.until) throw Object.assign(Error('Reconnect Gmail to resume checks.'), {status:401});
+      const next = await gmailRequest(() => readAutomaticPage(grant.value,address,window,async message => {
         ensure(current);
         signal.throwIfAborted();
         await onMessage(message, () => generation === current);
-      },signal,isMember,sources),current);
+      },signal,isMember,sources),current,grant);
       ensure(current);
       return next;
     },
     async list(householdId, pageToken = '') {
-      const current = generation, value = await access(householdId, current);
-      const page = await gmailRequest(() => listGmailMessages(value, address, { pageToken, sources }), current);
+      const current = generation, grant = await access(householdId, current);
+      const page = await gmailRequest(() => listGmailMessages(grant.value, address, { pageToken, sources }), current, grant);
       ensure(current);
       return { ...page, hasMatches:page.messages.length > 0,
         messages:page.messages.filter(row => !hidden.has(row.id)) };
     },
     async read(householdId, id) {
-      const current = generation, value = await access(householdId, current);
-      const row = await gmailRequest(() => readGmailMessage(value, address, id, sources), current);
+      const current = generation, grant = await access(householdId, current);
+      const row = await gmailRequest(() => readGmailMessage(grant.value, address, id, sources), current, grant);
       ensure(current);
       reviewed.add(row.id);
       return {text:'Subject: ' + row.subject + '\nDate: ' + row.receivedAt + '\n\n' + row.text,sender:row.sender};
