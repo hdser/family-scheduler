@@ -69,3 +69,34 @@ test('a different numbered club using the same mail platform keeps its own team 
   assert.equal(event.fields.club,undefined);
   assert.equal(event.fields.team,'BB59');
 });
+
+test('translated optional invitations keep the original activity, attendance and linked tasks', async () => {
+  const {emailCopies,matchNoticeEvent} = await import('../web/notice-matches.js');
+  const start = '2026-12-12T10:30', end = '2026-12-12T12:00', place = 'Birch Hall';
+  const original = {id:'extra-juniors',title:'Extra volleyball training (U16)',personIds:['mira'],start,end,place,
+    club:'volley',optional:true,attendBy:{mira:'going'},notes:'Bring knee pads.'};
+  const proposed = {title:'F15: Extra träning med F16',personIds:['mira'],start,end,place,club:'volley'};
+  const s = {...context,household:{timezone:context.timezone},events:[original],
+    clubs:[...clubs,{id:'volley',name:'Birch Volley',kids:['mira']}],todos:[{id:'answered',eventId:original.id,done:true}]};
+  const row = {collection:'events',intent:'add',matchedId:original.id,fields:proposed};
+  const [result] = await planForward('Subject: Invitation',context,s,[row]);
+  assert.equal(result.exists,true);
+  assert.equal(result.id,original.id);
+  assert.equal(original.attendBy.mira,'going');
+  assert.equal(original.optional,true);
+  assert.equal(s.todos[0].done,true);
+  assert.equal(matchNoticeEvent(s,{...row,matchedId:undefined}).id,original.id);
+  assert.equal(matchNoticeEvent(s,{fields:{title:'Junior session',start,personIds:['mira']}}),null);
+  assert.equal(matchNoticeEvent(s,{...row,fields:{...proposed,place:'South Hall'}}),null);
+  assert.equal(matchNoticeEvent(s,{...row,fields:{...proposed,personIds:['max']}}),null);
+  assert.equal(matchNoticeEvent(s,{...row,fields:{...proposed,club:'hand'}}),null);
+  assert.equal(matchNoticeEvent(s,{...row,matchedId:undefined,fields:{...proposed,personIds:['max']}}),undefined);
+  assert.equal(matchNoticeEvent({...s,events:[original,{...original,id:'another'}]},row),null);
+  assert.equal(matchNoticeEvent({...s,events:[{...original,status:'cancelled'}]},row),null);
+  const copy = {...proposed,id:'email-' + 'e'.repeat(64)};
+  const calendar = {...s,events:[original,copy,{...copy,id:'email-' + 'f'.repeat(64),club:'hand'}]};
+  assert.deepEqual(emailCopies(calendar).map(p=>[p.copy.id,p.original.id]),[[copy.id,original.id]]);
+  copy.hidden = true;
+  assert.equal(emailCopies(calendar)[0].original.id,original.id);
+  assert.equal(original.notes,'Bring knee pads.');
+});

@@ -1,5 +1,6 @@
 import { mailChangeView, saveMailChange } from './mail-change.js';
-import { aiReviewView, imageReaderFor, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview, selectReader } from './import-reader.js';
+import { emailCopies } from './notice-matches.js';
+import { aiReviewView, imageReaderFor, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview } from './import-reader.js';
 import { eventStates, stateChips } from './event-states.js';
 import { privateAccess, privatePanel } from './private-ui.js';
 import { reviewedEdit } from './edits.js';
@@ -54,7 +55,7 @@ import { calendarCategories, calendarCategory, calendarLegend, normalizeCalendar
 import { validDate } from '../shared/records.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription, parseSchoolHoliday } from '../shared/event-description.js';
-import { emailReviewView, forwardedMailView, openEmailReview, saveEmailSelection } from './email-review.js';
+import { emailCopiesView, emailReviewView, forwardedMailView, openEmailReview, saveEmailSelection } from './email-review.js';
 import { looksLikeEmail } from './email-share.js';
 import { seriesSummary, weekdays, weeklyRecap, weeklySpan } from './weekly-event.js';
 import { exportPossibleEvents, possibleEventPicker, personalCalendarActions } from './match-calendars.js';
@@ -158,6 +159,8 @@ export function itemFor(s, id, date) {
   }
   const dated = id.match(/^[rsb]:.+:(\d{4}-\d{2}-\d{2})$/);
   const ev = s.events.find((e) => e.id === id);
+  if (ev?.hidden && id.startsWith('email-'))
+    return emailCopies(s,id)[0]?.original;
   const d = dated?.[1] || ev?.start?.slice(0, 10) || date || todayOf(s);
   return entries(s, d, d).find((r) => itemKey(r) === id || r.id === id);
 }
@@ -256,6 +259,8 @@ function eventDetail(s, id, date) {
     if (can && isEvent && possibleEvent(r))
       b += btn('Confirm in household schedule', 'confirm-event', { id: r.id, cls: 'button primary' });
   }
+  if (can && isEvent && r.id.startsWith('email-') && emailCopies(s,r.id).length)
+    b += rowButton('Review duplicate events','Compare this email entry with the calendar.', 'email-copies','','calendar');
   if (r.clashes?.length)
     b += section(
       'Overlapping commitments',
@@ -1591,6 +1596,7 @@ export function modalContent(s, u, m) {
     case 'ai-review': return aiReviewView(s, m);
     case 'email-review':
       return emailReviewView(s, m);
+    case 'email-copies': return emailCopiesView(s);
     case 'forwarded-mail':
       return forwardedMailView(s, m);
     case 'import':
@@ -1872,13 +1878,12 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
   }
   if (type === 'reader-settings') {
     const model = v('modelChoice') === 'custom' ? v('customModel') : v('modelChoice');
-    selectReader(s, v('reader'), v('apiKey'), f.has('automatic'), model);
-    await store.rememberMailReader();
+    await store.saveReader(v('reader'), v('apiKey'), f.has('automatic'), model, f.has('rememberKey'));
     form.reset();
     if (form.hasAttribute('data-setup-gmail') && f.has('automatic') && isOwner(s))
       open({ name: 'forwarding' }, true);
     else back();
-    notify('Import reader updated for this session.');
+    notify(f.has('rememberKey') ? 'API key remembered on this device.' : 'Import reader updated.');
     return;
   }
   if (type === 'mail-change') return saveMailChange({s,m,store,open,notify}, f);

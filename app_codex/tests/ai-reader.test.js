@@ -273,3 +273,42 @@ test('Claude receives the sender and whole selected email and resolves the issui
     }
   } finally { clearReader(); }
 });
+
+test('Claude sees the scheduled practice and its reply stays linked to that Thursday occurrence', async () => {
+  const {planForward} = await import('../web/forwarded-updates.js');
+  const state = {...family,clubs:[{id:'secret-club',short:'BB50',name:'Birch Basketball'}],
+    routine:[{id:'secret-routine',kid:'secret-id',club:'secret-club',label:'Basket',
+      day:4,start:'17:00',end:'18:00',place:'Maple Hall B',note:'Private coaching notes'}],
+    events:[{id:'secret-other-event',title:'Private appointment',start:'2026-12-18T12:00'}]};
+  const sender = 'BB50 Juniors <club@example.org>';
+  const text = 'Subject: Kallelse till Träning, tors 17 dec.\nDate: 2026-12-10\n\nAva är kallad till träning 17:00 (Samling 17:00). Plats: Maple Hall B.';
+  const invitation = {collection:'events',certain:true,intent:'add',scheduledItem:'s1',issuingClub:'BB50',
+    fields:{title:'Träning – BB50',personIds:['p1'],start:'2026-12-17T17:00',end:'2026-12-17',meet:'17:00',place:'Maple Hall B',
+      rsvpUrl:'https://example.org/club-reply'}};
+  selectReader(state,'personal-anthropic','fictional-test-key',true);
+  try {
+    const read = item => personalRows(state,{text},'2026-12-10',(_url, init) => {
+      const sent = JSON.parse(JSON.parse(init.body).messages[0].content[0].text);
+      assert.equal(sent.mailSender,sender);
+      assert.equal(sent.context.scheduled.length,1);
+      const slot = sent.context.scheduled[0];
+      assert.deepEqual([slot.id,slot.title,slot.start,slot.end,slot.club,slot.personIds],
+        ['s1','Basket','2026-12-17T17:00','2026-12-17T18:00','Birch Basketball',['p1']]);
+      assert.doesNotMatch(JSON.stringify(sent),/secret-|Private coaching|Private appointment/);
+      return response('anthropic',[item]);
+    },sender);
+    const rows = await read(invitation), occurrence = 'r:secret-routine:2026-12-17';
+    assert.deepEqual(rows[0].warnings,[]);
+    assert.equal(rows[0].matchedId,occurrence);
+    assert.equal(rows[0].fields.end,undefined);
+    const [existing,reply] = await planForward(text,{sender},state,rows);
+    assert.equal(existing.exists,true);
+    assert.equal(existing.id,occurrence);
+    assert.equal(reply.fields.eventId,occurrence);
+    assert.equal(reply.fields.url,invitation.fields.rsvpUrl);
+    const replay = await planForward(text,{sender},{...state,todos:[{...reply.fields,title:'Answer club',done:true,id:reply.id}]},rows);
+    assert.ok(replay.every(row => row.exists));
+    const wrongAlias = await read({...invitation,scheduledItem:'s100'});
+    assert.equal(await planForward(text,{sender},state,wrongAlias),null);
+  } finally { clearReader(); }
+});

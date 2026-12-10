@@ -89,6 +89,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
       rowButton('Scan last 7 days', 'Automatically add clear events and deadlines from approved senders. ' +
         (readerFor(s).mode === 'personal' && readerFor(s).automatic ? 'Approved notices use your AI reader. ' : '') +
         'Review only the notices that need a decision.', 'gmail-week-scan', '', 'calendar') +
+      rowButton('Review duplicate events','Compare email copies with your existing schedule.', 'email-copies','','calendar') +
       '<div data-device-checks>' + deviceChecks(s) + '</div>' + firstEmailGuide : '') +
     (owner && s.privateFamily && !s.localFamily && connectedAddress(s) === address &&
       (s.gmailSyncAvailable || modal.lastGoogleRun || modal.pairPending) ? googleSyncSetup(modal, s.gmailSyncAvailable, s.online) : '') +
@@ -96,7 +97,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
       (s.privateFamily ? '<p>In Family members, add each person’s forwarding email to their profile once. Their next clear notice to the family address is added automatically when Gmail confirms the sender. Clear the field to stop their automatic imports.</p>' :
         '<p>Members with editing access can forward from their household account email. Their next clear notice to the family address is added automatically when Gmail confirms the sender.</p>') +
         btn('Family members','people')) : '') +
-    section('Reader for forwarded mail', '<p>Checks use on-device rules by default. To use your model for approved notices during this session, open Import reader and tick the automatic checks option. Unclear notices stay in Review forwarded mail.</p>' +
+    section('Reader for forwarded mail', '<p>Checks use on-device rules by default. To use your model for approved notices, open Import reader and enable the Gmail checks option. Unclear notices stay in Review forwarded mail.</p>' +
       (owner ? btn('Import reader', 'import-reader') : '')) +
     '<section class="form-section"><h3>Forward future messages automatically</h3><ol class="forwarding-steps"><li>On a computer, open the Gmail account that receives the original notices. Go to <b>Settings → See all settings → Forwarding and POP/IMAP</b> (or <b>Forwarding</b>). Choose <b>Add a forwarding address</b> and paste the full family address above.</li>' +
       '<li>Open the confirmation email in the receiving family inbox and confirm the address.</li>' +

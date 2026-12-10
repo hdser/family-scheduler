@@ -1,10 +1,12 @@
 import { publicSenderTeam } from './club-symbols.js';
-import { clearReader, personalRows, readerFor } from './import-reader.js';
+import { clearReader, personalRows, readerFor, readerSelection } from './import-reader.js';
+import { deviceReader } from './reader-device.js';
+import { canEdit } from './ui.js';
 import { foregroundMail } from './foreground-mail.js';
 import { calendarConnection } from './calendar-connection.js';
 import { updateTracker } from './schedule-updates.js';
 import { planForward } from './forwarded-updates.js';
-import { dayKey } from '../shared/schedule.js';
+import { agenda, dayKey } from '../shared/schedule.js';
 import { mailChangesSchedule } from '../shared/mail-import.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
 import { familyMetadata, initialPrivateRows, importPrivateSchedule, migrationMatches, privateData, privateLink, privateRecord, readPrivateLink, scheduleForMigration } from './private-agenda.js';
@@ -72,6 +74,11 @@ let remote = empty(),
   stopUser,
   draining = false;
 const listeners = new Set();
+let readerMemberVerified = false;
+const savedReader = deviceReader(state, error => {
+  if (error) return errorNotice(error);
+  for (const callback of listeners) callback(state);
+});
 const mailboxPreferences = state.gmailAvailable ? new BroadcastChannel('kinday-account-mail') : null;
 if (mailboxPreferences) mailboxPreferences.onmessage = ({data}) => {
   if (data === scope) void restoreAccountMail(scope).catch(errorNotice);
@@ -128,7 +135,7 @@ function reportScheduleUpdate(batch) {
   }
 }
 const changes = updateTracker(reportScheduleUpdate);
-async function planGmailNotice(message,active) {
+async function planGmailNotice(message,active,stage,signal) {
   if (message.needsReview) return {reason:message.reviewReason};
   const context = {today:dayKey(message.receivedAt,state.household.timezone),timezone:state.household.timezone,people:state.people};
   const text = 'Subject: ' + message.subject + '\nDate: ' + context.today + '\n\n' + message.text;
@@ -138,9 +145,10 @@ async function planGmailNotice(message,active) {
   let proposed;
   const reader = readerFor(state);
   if (reader.mode === 'personal' && reader.automatic) {
+    stage?.(reader.provider === 'anthropic' ? 'claude' : 'openai');
     // Both the scheduled check and the weekly scan verify sender approval before extraction.
     try {
-      proposed = await personalRows(state,{text},message.receivedAt,undefined,message.sender);
+      proposed = await personalRows(state,{text},message.receivedAt,undefined,message.sender,signal);
     } catch {
       return {reason:'reader'};
     }
@@ -150,18 +158,24 @@ async function planGmailNotice(message,active) {
   const change = proposed ? proposed.some(row => ['cancel','update'].includes(row.intent)) : mailChangesSchedule(text);
   return {reason:change ? 'change' : 'details'};
 }
-async function applyGmailNotice(message, authorized, onAdded) {
+async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
   const generation = epoch, address = gmail.settings?.address;
   const active = () => authorized() && epoch === generation && Boolean(address) &&
     gmail.settings?.address === address && state.role === 'owner';
   if (!active()) return;
   const previous = gmail.outcome(message.id)?.items;
-  if (previous?.length && previous.every(({collection,id}) => state[collection].some(item => item.id === id)))
+  if (previous?.length && previous.every(({collection,id}) => {
+    if (state[collection].some(item => item.id === id)) return true;
+    const occurrence = collection === 'events' && /^r:.+:(\d{4}-\d{2}-\d{2})$/.exec(id);
+    return occurrence && agenda(state,occurrence[1],occurrence[1]).some(item => item.occurrenceId === id);
+  }))
     return {existing:previous.length,unchanged:1};
-  const {rows,reason} = await planGmailNotice(message,active);
+  stage?.('match');
+  const {rows,reason} = await planGmailNotice(message,active,stage,signal);
   if (!active()) return;
   if (!rows) return {review:1,reason};
   if (!rows.length) return {noItems:1};
+  stage?.('save');
   let added = 0;
   for (const row of rows) {
     if (!active()) return;
@@ -181,6 +195,7 @@ async function applyGmailNotice(message, authorized, onAdded) {
   return {added, existing:rows.length - added, unchanged:added ? 0 : 1};
 }
 async function waitingForMailReader() {
+  await savedReader.ready;
   const expected = await localGet('gmail-reader:' + scope);
   const reader = readerFor(state);
   if (reader.automatic && reader.needsKey) return reader.provider;
@@ -209,6 +224,8 @@ function mailCheckScope() {
 }
 const notify = () => {
   state.showingSavedCalendar = Boolean(rememberedAccess);
+  savedReader.select(canEdit(state) && !state.accountClosing && !state.deletingAccount &&
+    (!state.deviceOnly || state.personalAi) && (state.privateFamily ? Boolean(privateSession) : readerMemberVerified));
   calendarSync && calendarSync.select(state.role === 'owner' && state.household && !state.showingSavedCalendar &&
     !state.accountClosing && !state.deletingAccount ? scope : '');
   const active = state.household && state.role ? scope : '';
@@ -281,6 +298,8 @@ function clearView() {
   if (scope && navigator.serviceWorker)
     void navigator.serviceWorker.getRegistration().then(r => r?.getNotifications({tag:'kinday-updates'})).then(list => list?.forEach(n => n.close())).catch(() => {});
   accountMembersLoaded = false;
+  readerMemberVerified = false;
+  savedReader.clear();
   clearReader();
   gmail.clear();
   privateSession = null;
@@ -445,6 +464,7 @@ async function attach(hid) {
           accountMailLoaded = false;
           if (state.gmailAvailable) void localDelete('gmail-account:' + target).catch(errorNotice);
         }
+        readerMemberVerified = true;
         state.role = member.role;
         if (becameOwner && state.gmailAvailable) {
           accountMailLoaded = true;
@@ -1127,6 +1147,7 @@ function gmailHousehold(online = true) {
   return state.household.id;
 }
 export const store = {
+  get readerReady() { return savedReader.ready; },
   connectGoogleCalendar: () => calendarSync.connect(),
   startGoogleCalendar: choice => calendarSync.start(choice),
   stopGoogleCalendar: () => calendarSync.stop(),
@@ -1214,7 +1235,18 @@ export const store = {
       return {...current, gmailSources:updateGmailSources(current.gmailSources,value,remove)};
     });
   },
-  async rememberMailReader() {
+  async forgetReaderKey() {
+    await savedReader.forget();
+    mailChecks?.resume();
+    notify();
+  },
+  async saveReader(choice, keyValue, automatic, model, remember) {
+    const generation = epoch;
+    await savedReader.ready;
+    if (generation !== epoch) throw Error('Reopen the family before changing its reader.');
+    const selection = readerSelection(state,choice,keyValue,automatic,model);
+    await savedReader.save(selection,remember,() => epoch === generation && canEdit(state));
+    if (generation !== epoch) return;
     if (!scope || !state.gmailAvailable || state.role !== 'owner') return;
     const reader = readerFor(state);
     const key = 'gmail-reader:' + scope;
@@ -1268,19 +1300,19 @@ export const store = {
     if (mailChecks?.restoring) await mailChecks.restoring;
     return gmail.list(gmailHousehold(), pageToken);
   },
-  async scanRecentMail(signal, report, onAdded) {
+  async scanRecentMail(signal, report, onAdded, progress) {
     const household = gmailHousehold(), generation = epoch;
     if (mailChecks?.restoring) await mailChecks.restoring;
     if (await waitingForMailReader()) throw Error('Open Import reader and re-enter your API key to scan with your chosen reader.');
     signal.throwIfAborted();
     if (generation !== epoch || gmailHousehold() !== household) throw Error('The active household changed.');
-    await gmail.scanWeek(household,async (message, authorized) => {
+    await gmail.scanWeek(household,async (message, authorized, stage) => {
       const active = () => authorized() && epoch === generation && state.role === 'owner';
-      const result = await applyGmailNotice(message,active,onAdded);
+      const result = await applyGmailNotice(message,active,onAdded,stage,signal);
       if (result && active()) report(result,result.review ? {
         id:message.id,subject:message.subject,receivedAt:message.receivedAt,reason:result.reason,
       } : undefined);
-    },signal);
+    },signal,progress);
   },
   get gmailAuthorized() { return gmail.authorized; },
   forwardedMailOutcome: id => gmail.outcome(id),
@@ -1298,7 +1330,7 @@ export const store = {
     for (const row of rows) {
       gmailHousehold();
       if (active !== epoch || !gmail.hasRead(id)) throw Error('Open the forwarded message again before saving.');
-      await store.addEmailItem(row.collection, row.id, row.fields);
+      if (!row.exists) await store.addEmailItem(row.collection, row.id, row.fields);
     }
     if (finish && active === epoch) gmail.markApplied(id,'Saved to schedule',rows);
   },

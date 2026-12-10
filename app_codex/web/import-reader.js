@@ -1,3 +1,4 @@
+import { matchNoticeEvent, nearbyMailEvents } from './notice-matches.js';
 import { changeAction, isMailChange } from './mail-change.js';
 import { assignNoticeClubs } from '../shared/club-notice.js';
 import { clubField, publicSenderTeam } from './club-symbols.js';
@@ -5,7 +6,7 @@ import { aiModels, aiNames, extractForPeople, reviewIssues } from '../shared/ai-
 import { cleanFields, complete } from '../shared/records.js';
 import { dayKey } from '../shared/schedule.js';
 import { emailItemId } from '../shared/mail-import.js';
-import { H, btn, canEdit, displayDateTime, field, options, selectField, submit } from './ui.js';
+import { H, btn, canEdit, displayDateTime, external, field, options, selectField, submit } from './ui.js';
 
 let session;
 const personalModels = {
@@ -88,7 +89,7 @@ export function readerOptionsView(s, m) {
     ? '<p class="reader-hint">Reads English and Swedish text and screenshots on this device.</p>'
     : '<p class="reader-disclosure">' + (mode === 'hosted' ? 'KinDay sends' : 'Your device sends') +
       ' the selected content to ' + H(provider === 'anthropic' ? 'Anthropic' : providerName) +
-      ', including the sender’s name and address, subject and message body. First names, profile types, the date and time zone help identify events. ' +
+      ', including the sender’s name and address, subject and message body. First names, profile types, the date and time zone help identify events. For email, nearby matching calendar slots help identify an existing activity. ' +
       '<a href="/privacy#ai" target="_blank" rel="noopener noreferrer">Privacy notice</a></p>';
   return [
     'Import reader',
@@ -101,7 +102,12 @@ export function readerOptionsView(s, m) {
           attrs:'autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="512"',
         }) + '<p class="reader-hint">' +
         (same && !current.needsKey ? 'Key connected. Leave blank to keep it. ' : '') +
-        'Your provider bills your account. The key clears on reload or when you leave the family.</p></div>' : '') +
+        'Your provider bills your account.</p>' +
+        (s.canRememberReader ? '<label class="check-row"><input type="checkbox" name="rememberKey"' +
+          (same && current.remembered ? ' checked' : '') + '><span>Remember API key on this device</span></label>' +
+          '<small class="field-note">Encrypted for this family in this browser. Anyone who can open your family on this device can use the key.</small>' +
+          (same && current.remembered ? btn('Forget saved key','forget-reader-key',{cls:'text-button mail-remove'}) : '') :
+          '<small class="field-note">This key lasts for this session.</small>') + '</div>' : '') +
       (usesGmail ? '<label class="reader-mail"><span><strong>Use ' + H(providerName) + ' for Gmail checks</strong>' +
         '<small>Send approved notices every five minutes while KinDay is open and online.</small></span>' +
         '<input type="checkbox" name="automatic"' + (automatic ? ' checked' : '') + '></label>' : '') +
@@ -111,14 +117,10 @@ export function readerOptionsView(s, m) {
       submit(setupGmail && automatic ? 'Save and open email checks' : 'Use this reader') + '</div></form>',
   ];
 }
-export function selectReader(s, choice, key, automatic, model) {
+export function readerSelection(s, choice, key, automatic, model) {
   if (!canEdit(s) || !s.household) throw Error('Open a family with editing access.');
   const [mode, provider] = choice.split('-');
-  if (mode === 'rules') {
-    forgetPreference();
-    session = { mode, household: s.household.id, user: s.user?.uid };
-    return;
-  }
+  if (mode === 'rules') return {mode, household:s.household.id, user:s.user?.uid};
   if (
     !Object.hasOwn(aiModels, provider) ||
     !['personal', 'hosted'].includes(mode) ||
@@ -133,18 +135,31 @@ export function selectReader(s, choice, key, automatic, model) {
     model = (model ?? aiModels[provider]).trim();
     if (!/^[a-zA-Z0-9][a-zA-Z0-9:._-]{0,127}$/.test(model)) throw Error('Enter a valid model ID from your provider.');
   }
-  session = {
+  return {
     mode,
     provider,
     household: s.household.id,
     user: s.user?.uid,
     ...(mode === 'personal' ? { key, model, automatic: Boolean(automatic) } : {}),
   };
-  if (mode === 'personal') {
-    // A tab reload can remember the choice without persisting the provider credential.
+}
+export function activateReader(choice) {
+  session = choice;
+  if (choice.mode === 'personal') {
+    // Only non-secret preferences belong in sessionStorage.
     const {mode,provider,model,household,user,automatic} = session;
     try { globalThis.sessionStorage?.setItem(preferenceKey,JSON.stringify({mode,provider,model,household,user,automatic})); } catch {}
   } else forgetPreference();
+}
+
+export function selectReader(s, choice, key, automatic, model) {
+  activateReader(readerSelection(s,choice,key,automatic,model));
+}
+export function lockRememberedReader() {
+  if (session?.remembered) {
+    const {key, remembered, ...preferences} = session;
+    activateReader({...preferences,needsKey:true});
+  }
 }
 
 const fieldSpecs = {
@@ -201,7 +216,7 @@ const types = {
   breaks: 'School holiday',
 };
 
-export async function personalRows(s, input, reference, request, sender) {
+export async function personalRows(s, input, reference, request, sender, signal) {
   const reader = readerFor(s);
   if (reader.mode !== 'personal' || !canEdit(s)) throw Error('Choose a personal AI reader first.');
   if (reader.needsKey) throw Error('Open Import reader and enter your API key to resume.');
@@ -210,6 +225,8 @@ export async function personalRows(s, input, reference, request, sender) {
     timezone: s.household.timezone,
     people: s.people,
   };
+  if (input.text && (sender || /^Subject:/imu.test(input.text)))
+    context.scheduled = nearbyMailEvents(s,input.text,context.today,sender);
   const candidates = await extractForPeople({
     provider: reader.provider,
     key: reader.key,
@@ -217,7 +234,7 @@ export async function personalRows(s, input, reference, request, sender) {
     personal: true,
     input: sender ? { ...input, mailSender: sender } : input,
     context,
-    request,
+    request, signal,
   });
   if (readerFor(s) !== reader || !canEdit(s))
     throw Error('The active reader or family changed. Reopen this import.');
@@ -264,6 +281,7 @@ export async function personalRows(s, input, reference, request, sender) {
         selected: !warnings.length,
         eventIndex: candidate.eventIndex,
         intent: candidate.intent,
+        matchedId: candidate.matchedId,
         issuingClub: typeof candidate.issuingClub === 'string' ? candidate.issuingClub.slice(0,120) : '',
       };
     }),
@@ -290,7 +308,22 @@ export async function readWithAi({ s, store, m, open }, input) {
   }
   const rows = await personalRows(s, input, m.receivedAt, undefined, m.sender);
   if (reader !== readerFor(s)) return;
-  for (const row of rows) if (!isMailChange(row) && s[row.collection]?.some((record) => record.id === row.id)) row.saved = true;
+  for (const row of rows) {
+    if (isMailChange(row)) continue;
+    if (row.collection === 'events') {
+      const match = matchNoticeEvent(s,row);
+      if (match && !row.warnings.length && (!row.fields.status || row.fields.status === 'confirmed')) {
+        row.saved = true;
+        row.id = match.occurrenceId;
+        row.existing = match;
+      } else if (match === null) {
+        row.selected = false;
+        if (row.matchedId && s.events?.some(e => e.id === row.matchedId && !e.hidden)) {
+          row.intent = 'update';
+        } else row.warnings.push('This notice overlaps a calendar entry with different details. Check it before adding.');
+      }
+    } else if (s[row.collection]?.some(record => record.id === row.id)) row.saved = true;
+  }
   open({
     name: 'ai-review',
     household: s.household.id,
@@ -358,10 +391,17 @@ export function aiReviewView(s, m) {
     return [title, '<p>Reopen this import in its family.</p>'];
   return [
     title,
-    '<form data-form="ai-selection"><p>Choose the items to add to your family calendar.</p>' +
+    '<form data-form="ai-selection">' + (m.rows.some(row => !row.saved) ? '<p>Choose the items to add to your family calendar.</p>' : '') +
       m.rows
         .map((row, i) => {
           const f = row.fields;
+          if (row.existing) {
+            const event = row.existing;
+            const when = displayDateTime(event.start) + (event.estimatedEnd || event.allDay ? '' : ' – ' + displayDateTime(event.end));
+            return '<section class="email-item"><small>Already on your schedule</small><h3>' + H(event.title) + '</h3><p>' +
+              H([when,event.place].filter(Boolean).join(' · ')) + '</p>' + btn('View scheduled event','event',{id:row.id,value:event.date}) +
+              (f.rsvpUrl && f.rsvpUrl !== event.rsvpUrl ? external('Answer club',f.rsvpUrl) : '') + '</section>';
+          }
           const action = changeAction(row,i);
           if (action) return '<section class="email-item"><h3>' + H(f.title || 'Event change') + '</h3>' +
             (row.saved ? '<p>Updated</p>' : action) + '</section>';
@@ -428,11 +468,19 @@ export async function saveAiReview({ s, m, store, close, notify }, data) {
       if (f.personIds.length !== 1) throw Error('Choose one person for each lesson or shift.');
       f.person = f.personIds[0];
     }
-    chosen.push({ ...row, fields: complete(row.collection, cleanFields(row.collection, f, true)) });
+    const candidate = {...row, fields:complete(row.collection, cleanFields(row.collection, f, true))};
+    if (row.collection === 'events') {
+      const match = matchNoticeEvent(s,candidate);
+      if (match) {
+        candidate.id = match.occurrenceId;
+        candidate.exists = true;
+      }
+    }
+    chosen.push({...candidate,index:i});
   }
   if (!chosen.length) throw Error('Select at least one item.');
   for (const row of chosen) {
-    const event = m.rows[row.eventIndex];
+    const event = chosen.find(r => r.index === row.eventIndex) || m.rows[row.eventIndex];
     if (
       row.collection === 'todos' &&
       event?.collection === 'events' &&
@@ -444,10 +492,11 @@ export async function saveAiReview({ s, m, store, close, notify }, data) {
   else
     for (const row of chosen) {
       if (!active()) throw Error('The family changed before the import finished.');
-      await store.addEmailItem(row.collection, row.id, row.fields);
+      if (!row.exists) await store.addEmailItem(row.collection, row.id, row.fields);
     }
   if (!active()) return;
   if (m.shareId) await store.removeDraft(m.shareId);
   close();
-  notify(chosen.length === 1 ? 'Item added to the calendar.' : chosen.length + ' items added.');
+  const count = chosen.filter(row => !row.exists).length;
+  notify(!count ? 'Already on the schedule.' : count === 1 ? 'Item added to the calendar.' : count + ' items added.');
 }

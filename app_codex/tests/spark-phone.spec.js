@@ -136,7 +136,7 @@ test('an account household combines club senders and remembers their domain on t
 
 test('the seven-day scan adds clear notices and reply deadlines automatically and only lists exceptions', async ({page}) => {
   const inbox = 'scan.fixture@gmail.com', bodies = [];
-  let failSecondPage = true, clearOnly = false;
+  let failReadingInvite = true, clearOnly = false;
   const notices = {
     notice:['Basketball practice','Basketball practice for Robin on 17 December 2026 from 17:00 to 18:00 at Maple Hall.'],
     invite:['Volleyball training','Optional volleyball training for Robin on 19 December 2026 at 10:30–12:00 at North Hall.\nReply by 19 December at 10:30.'],
@@ -157,12 +157,12 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
       address = q.match(/to:([^ ]+)/)[1];
       if (clearOnly) return route.fulfill({json:{messages:[{id:'notice'},{id:'invite'},{id:'news'}]}});
       if (url.searchParams.get('pageToken')) {
-        if (failSecondPage) return route.fulfill({status:503,json:{error:{message:'unavailable'}}});
         return route.fulfill({json:{messages:[{id:'notice'},{id:'invite'},{id:'news'},{id:'change'},{id:'guest'}]}});
       }
       return route.fulfill({json:{messages:[{id:'old'},{id:'notice'}],nextPageToken:'two'}});
     }
     const id = path.split('/').pop(), guest = id === 'guest';
+    if (id === 'invite' && failReadingInvite) return route.fulfill({status:503,json:{error:{message:'unavailable'}}});
     if (url.searchParams.get('format') === 'full') bodies.push(id);
     return route.fulfill({json:{id,internalDate:String(Date.now() - (id === 'old' ? 8 : 3)*86400000),labelIds:['INBOX'],
       payload:{mimeType:'text/plain',headers:[{name:'To',value:guest ? address : inbox},
@@ -190,7 +190,7 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
   await expect(sheet.getByText(/^Scan incomplete/)).toBeVisible();
   await expect(sheet.getByRole('heading',{name:'Added 1 calendar item',exact:true})).toBeVisible();
   await expect(sheet.getByRole('listitem').filter({hasText:'Basketball practice'})).toBeVisible();
-  failSecondPage = false;
+  failReadingInvite = false;
   await button(sheet,'Retry scan').click();
   await expect(sheet.getByRole('heading',{name:'Added 2 calendar items',exact:true})).toBeVisible();
   await expect(sheet).toContainText('5 emails checked · 1 item already on the schedule · 1 email with no schedule items');
@@ -749,4 +749,135 @@ test('a caregiver can return to their original household and clear its trusted o
   } finally {
     await secondPhone.close();
   }
+});
+
+test('the remembered Claude reader compares two differently worded notices after the phone app reopens', async ({page,context}) => {
+  const inbox = 'reader.fixture@gmail.com', key = 'fixture-browser-reader-secret', calls = [];
+  const notices = {one:'Extra volleyball training',two:'F15: Extra träning med F16',fresh:'Club newsletter'};
+  let release, arrived;
+  const waiting = new Promise(resolve => { release = resolve; });
+  await context.route('https://accounts.google.com/gsi/client',route => route.fulfill({contentType:'text/javascript',
+    body:"window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken:()=>callback({access_token:'example-only',expires_in:3600})})}}};"}));
+  await context.route('https://gmail.googleapis.com/**',route => {
+    const url = new URL(route.request().url()), path = url.pathname;
+    if (path.endsWith('/profile')) return route.fulfill({json:{emailAddress:inbox}});
+    if (path.endsWith('/labels')) return route.fulfill({json:{labels:[]}});
+    if (path.endsWith('/messages')) {
+      const recent = url.searchParams.get('maxResults') === '500' ? ['one','two'] : arrived ? ['fresh'] : [];
+      return route.fulfill({json:{messages:recent.map(id => ({id}))}});
+    }
+    const id = path.split('/').pop();
+    return route.fulfill({json:{id,internalDate:String(id === 'fresh' ? arrived : Date.now()-86400000),labelIds:['INBOX'],payload:{mimeType:'text/plain',
+      headers:[{name:'To',value:inbox},{name:'From',value:'Birch Volley <coach@club.example>'},
+        {name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=club.example'},
+        {name:'Subject',value:notices[id]}],
+      body:{data:Buffer.from(id === 'fresh' ? 'Thanks to our volunteers.' : notices[id]+' for Robin on 2026-12-12 at 10:30 in Birch Hall.').toString('base64url')}}}});
+  });
+  await context.route('https://api.anthropic.com/v1/messages',async route => {
+    const request = route.request(), body = request.postDataJSON();
+    expect(request.headers()['x-api-key']).toBe(key);
+    expect(body.model).toBe('claude-sonnet-4-6');
+    const sent = JSON.parse(body.messages[0].content[0].text);
+    calls.push(sent);
+    if (sent.notice.includes(notices.fresh))
+      return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:'suggest_schedule',input:{candidates:[]}}]}});
+    const second = sent.notice.includes(notices.two);
+    if (!second) await waiting;
+    const person = sent.context.people.find(p => p.name === 'Robin').id;
+    const candidate = {collection:'events',certain:true,intent:'add',
+      ...(second ? {scheduledItem:sent.context.scheduled?.[0]?.id} : {}),
+      fields:{title:second ? notices.two : notices.one,personIds:[person],place:'Birch Hall',
+        start:'2026-12-12T10:30',end:second ? '2026-12-12' : '2026-12-12T12:00',optional:true}};
+    return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:'suggest_schedule',input:{candidates:[candidate]}}]}});
+  });
+  await page.goto('/');
+  await button(page,'Create a private household').click();
+  let sheet = dialog(page);
+  await sheet.getByLabel('Household name').fill('Reader fixture family');
+  await sheet.getByLabel('Children’s names').fill('Robin');
+  await button(sheet,'Create household').click();
+  await expect(page.locator('.household-name')).toHaveText('Reader fixture family');
+  await openSettings(page);
+  await sheet.locator('[data-action=import-reader]').click();
+  await sheet.locator('[name=reader]').selectOption('personal-anthropic');
+  const remember = sheet.getByLabel('Remember API key on this device');
+  await expect(remember).not.toBeChecked();
+  await sheet.getByLabel('Anthropic API key').fill(key);
+  await sheet.getByLabel('Model',{exact:true}).selectOption('claude-sonnet-4-6');
+  await remember.check();
+  await sheet.getByLabel(/Use Claude for Gmail checks/).check();
+  await button(sheet,'Save and open email checks').click();
+  await button(sheet,'Connect family Gmail').click();
+  await sheet.getByLabel('Club or school email address or domain').fill('club.example');
+  await button(sheet,'Add sender').click();
+  await expect(button(sheet,'Remove club.example')).toBeVisible();
+  await button(sheet,'Turn on checks').click();
+  await sheet.getByLabel('Remember Gmail on this device').check();
+  await expect(sheet.getByLabel('Remember Gmail on this device')).toBeEnabled();
+
+  const readStored = p => p.evaluate(async secret => {
+    const db = await new Promise(resolve => { const r = indexedDB.open('team-sheet-device-v1'); r.onsuccess = () => resolve(r.result); });
+    const data = await new Promise(resolve => {
+      const cursor = db.transaction('records').objectStore('records').openCursor();
+      cursor.onsuccess = () => {
+        const c = cursor.result;
+        if (!c) return resolve(null);
+        if (!String(c.key).startsWith('reader-key:')) return c.continue();
+        const v = c.value;
+        resolve({algorithm:v.key.algorithm.name,extractable:v.key.extractable,encrypted:v.ciphertext.byteLength>0,
+          plaintext:[JSON.stringify(v),JSON.stringify(localStorage),JSON.stringify(sessionStorage)].some(x=>x.includes(secret))});
+      };
+    });
+    db.close(); return data;
+  },key);
+  expect(await readStored(page)).toEqual({algorithm:'AES-GCM',extractable:false,encrypted:true,plaintext:false});
+  const reopened = await context.newPage();
+  await page.close();
+  arrived = Date.now();
+  // The Gmail API receives an exclusive end time rounded down to whole seconds.
+  await expect.poll(() => Math.floor(Date.now()/1000)*1000).toBeGreaterThan(arrived);
+  await reopened.goto('/');
+  await expect(reopened.locator('.household-name')).toHaveText('Reader fixture family');
+  await expect.poll(() => calls.some(call => call.notice.includes(notices.fresh))).toBe(true);
+  await openSettings(reopened); sheet = dialog(reopened);
+  await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  if (await button(sheet,'Reconnect Gmail').isVisible()) await button(sheet,'Reconnect Gmail').click();
+  await sheet.getByRole('button',{name:/Scan last 7 days/}).click();
+  try {
+    await expect(sheet.getByText('Waiting for Claude…')).toBeVisible();
+    await expect(sheet.getByRole('progressbar')).toHaveAttribute('max','2');
+    await expect(sheet.getByText('0 of 2 messages checked')).toBeVisible();
+    await expect(sheet.getByText(notices.one,{exact:true})).toBeVisible();
+  } finally { release(); }
+  await expect(sheet.getByRole('heading',{name:'Added 1 calendar item',exact:true})).toBeVisible();
+  await expect(sheet).toContainText('1 item already on the schedule');
+  expect(calls).toHaveLength(3);
+  expect(calls[2].context.scheduled[0].title).toBe(notices.one);
+  // Recreate a pre-fix calendar with an imported family entry and an email copy.
+  await button(sheet,'Close').click();
+  await button(reopened,'Add to the schedule').click();
+  await button(sheet,'Enter details').click();
+  await sheet.getByLabel('Event name').fill('Volleyball from family schedule');
+  await sheet.getByLabel('Date',{exact:true}).fill('2026-12-12');
+  await sheet.getByLabel('Start time',{exact:true}).fill('10:30');
+  await sheet.getByLabel('Robin',{exact:true}).check();
+  await sheet.getByLabel('Place',{exact:true}).fill('Birch Hall');
+  await button(sheet,'Add event').click();
+  await expect(sheet.getByRole('heading',{name:'Volleyball from family schedule'})).toBeVisible();
+  await openSettings(reopened);
+  await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await sheet.getByRole('button',{name:/Review duplicate events/}).click();
+  await expect(sheet.getByRole('heading',{name:notices.one,exact:true})).toBeVisible();
+  await expect(sheet.getByRole('button',{name:/Volleyball from family schedule/})).toBeVisible();
+  await button(sheet,'Hide email copy').click();
+  await expect(button(sheet,'Show email copy again')).toBeVisible();
+  await reopened.goto('/?calendar=day&date=2026-12-12');
+  await expect(reopened.locator('.planner-agenda')).toContainText('Volleyball from family schedule');
+  await expect(reopened.locator('.planner-agenda')).not.toContainText(notices.one);
+  await openSettings(reopened); await sheet.locator('[data-action=import-reader]').click();
+  await expect(sheet.getByLabel('Remember API key on this device')).toBeChecked();
+  await expect(sheet.getByLabel('Anthropic API key')).toHaveValue('');
+  await button(sheet,'Forget saved key').click();
+  await expect(button(sheet,'Forget saved key')).toHaveCount(0);
+  expect(await readStored(reopened)).toBeNull();
 });

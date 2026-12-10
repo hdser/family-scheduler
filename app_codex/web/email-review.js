@@ -1,3 +1,4 @@
+import { emailCopies, matchNoticeEvent } from './notice-matches.js';
 import { changeAction, isMailChange } from './mail-change.js';
 import { parseClubNotice } from '../shared/club-notice.js';
 import { clubField, publicSenderTeam } from './club-symbols.js';
@@ -50,7 +51,18 @@ export function forwardedMailView(s, m) {
 function weekScanView(s,m) {
   const title = 'Last 7 days', {checked=0,added=0,existing=0,noItems=0} = m.totals || {};
   const count = (n,one,many) => n + ' ' + (n === 1 ? one : many);
-  if (m.loading) return [title,'<p role="status">Checking Gmail · ' + checked + ' checked · ' + added + ' added</p>'];
+  if (m.loading) {
+    const {stage='search',found=0,done=0,total,subject} = m.progress || {};
+    const steps = {search:'Finding messages in Gmail',gmail:'Reading messages from Gmail',match:'Checking the family schedule',
+      claude:'Waiting for Claude',openai:'Waiting for OpenAI',save:'Saving to the family schedule'};
+    const label = total == null ? (found ? count(found,'message','messages') + ' found so far' : 'Looking back seven days') :
+      done + ' of ' + count(total,'message','messages') + ' checked';
+    return [title,'<section class="week-progress"><strong role="status">' + label + '</strong>' +
+      '<progress aria-label="Seven-day email scan"' + (total ? ' max="' + total + '" value="' + done + '"' : '') + '></progress>' +
+      '<p>' + H(steps[stage]) + '…</p>' + (subject ? '<span>' + H(subject) + '</span>' : '') +
+      '<small>' + added + ' added · ' + existing + ' already scheduled · ' +
+      (m.messages?.length || 0) + ' need review</small></section>'];
+  }
   const heading = added ? 'Added ' + count(added,'calendar item','calendar items') :
     (!checked && !m.error ? 'No matching emails this week' : 'No new calendar items added');
   const summary = '<h3>' + heading + '</h3><p class="hint">' +
@@ -81,6 +93,17 @@ function weekScanView(s,m) {
   return [title,summary + saved + error + review];
 }
 
+export function emailCopiesView(s) {
+  const pairs = emailCopies(s);
+  return ['Duplicate events', pairs.length ? '<p>Compare the email entry with the scheduled activity. Hiding a copy keeps its details and can be undone here.</p>' +
+    pairs.map(({copy,original}) => '<section class="form-section"><h3>' + H(copy.title) + '</h3><p>' +
+      H([displayTime(copy.start),dateLabel(copy.start,{month:'short',day:'numeric'}),who(s,copy),copy.place].filter(Boolean).join(' · ')) +
+      '</p>' + (original ? rowButton(original.title,'Scheduled activity','event',original.occurrenceId,'calendar',original.date) : '') +
+      btn(copy.hidden ? 'Show email copy again' : 'Hide email copy','toggle-email-copy',
+        {id:copy.id,value:copy.hidden ? 'show' : original.occurrenceId}) + '</section>').join('') :
+    empty('No duplicate email events found','KinDay checks imported events against the same person’s scheduled time slots.')];
+}
+
 function itemDate(row) {
   return row.collection === 'todos' ? row.fields.due : row.fields.start;
 }
@@ -105,7 +128,13 @@ async function reviewRows(candidates) {
 
 function markSaved(s, rows) {
   for (const row of rows) {
-    if (!isMailChange(row) && s[row.collection]?.some(record => record.id === row.id)) {
+    if (isMailChange(row)) continue;
+    const match = row.collection === 'events' && !row.needsReview?.length && matchNoticeEvent(s,row);
+    if (match || s[row.collection]?.some(record => record.id === row.id)) {
+      if (match) {
+        for (const task of rows) if (task.relatedEventId === row.id) task.relatedEventId = match.occurrenceId;
+        row.id = match.occurrenceId;
+      }
       row.saved = true;
       row.selected = false;
     }

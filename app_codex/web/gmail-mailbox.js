@@ -186,48 +186,96 @@ function messageText(message) {
   return text;
 }
 
-// Keep the search window fixed as Gmail pages through it. Validate recipients and sender
-// approval from metadata before fetching a body, then recheck the full message.
-export async function readAutomaticPage(token, address, {from, end, pageToken}, onMessage, signal, isMember, sources = [], includeForReview = false) {
+// The narrow query and receipt window stay fixed across every page of a check.
+export function listMailWindow(token,address,{from,end,pageToken},sources,limit,signal) {
   const q = familyMailQuery(address, sources) + ' after:' +
     (Math.floor(from / 1000) - 1) + ' before:' + Math.ceil(end / 1000);
-  const params = new URLSearchParams({q, maxResults:String(pageSize), fields:'messages(id),nextPageToken'});
+  const params = new URLSearchParams({q,maxResults:String(limit),fields:'messages(id),nextPageToken'});
   if (pageToken) params.set('pageToken',pageToken);
-  const page = await gmailGet(token,'messages',params,signal);
-  if (!page.messages?.length) return page.nextPageToken || '';
-  let approvedLabel;
-  for (const {id} of page.messages) {
+  return gmailGet(token,'messages',params,signal);
+}
+
+function automaticMessageReader(token,address,{from,end},signal,isMember,sources,includeForReview,ensure) {
+  let labelRequest;
+  const fields = new URLSearchParams({format:'metadata',fields:'id,internalDate,labelIds,payload(headers)'});
+  for (const h of ['To','Cc','Delivered-To','From','Authentication-Results']) fields.append('metadataHeaders',h);
+  if (includeForReview) fields.append('metadataHeaders','Subject');
+  return async id => {
     const path = messagePath(id);
-    let candidate;
     try {
-      const fields = new URLSearchParams({format:'metadata',fields:'id,internalDate,labelIds,payload(headers)'});
-      for (const h of ['To','Cc','Delivered-To','From','Authentication-Results']) fields.append('metadataHeaders',h);
-      if (includeForReview) fields.append('metadataHeaders','Subject');
+      ensure();
       const meta = await gmailGet(token,path,fields,signal);
       const received = Number(meta.internalDate);
-      if (meta.id !== id || !Number.isFinite(received) || received < from || received >= end) continue;
-      if (!approvedDirectNotice(meta,sources) && !approvedForward(meta,address,approvedLabel,isMember)) {
-        if (isFamilyForward(meta,address) && approvedLabel === undefined) {
-          const labels = await gmailGet(token,'labels',new URLSearchParams({fields:'labels(id,name)'}),signal);
-          approvedLabel = labels.labels?.find(label => label.name === 'KinDay/Auto')?.id || '';
+      if (meta.id !== id || !Number.isFinite(received) || received < from || received >= end) return;
+      let approvedLabel;
+      if (!approvedDirectNotice(meta,sources) && !approvedForward(meta,address,'',isMember)) {
+        if (isFamilyForward(meta,address)) {
+          ensure();
+          labelRequest ||= gmailGet(token,'labels',new URLSearchParams({fields:'labels(id,name)'}),signal)
+            .then(labels => labels.labels?.find(label => label.name === 'KinDay/Auto')?.id || '');
+          approvedLabel = await labelRequest;
         }
         if (!approvedForward(meta,address,approvedLabel,isMember)) {
           const summary = includeForReview && matchingSummary(meta,id,address,sources);
-          if (summary) await onMessage({...summary, needsReview:true, reviewReason:'sender'});
-          continue;
+          return summary ? {...summary,needsReview:true,reviewReason:'sender'} : undefined;
         }
       }
+      ensure();
       const mail = await gmailGet(token,path,new URLSearchParams({format:'full',fields:'id,internalDate,labelIds,payload'}),signal);
-      if (mail.id !== id || (!approvedDirectNotice(mail,sources) && !approvedForward(mail,address,approvedLabel,isMember))) continue;
+      if (mail.id !== id || (!approvedDirectNotice(mail,sources) && !approvedForward(mail,address,approvedLabel,isMember))) return;
       let text;
       try { text = messageText(mail); } catch { /* Leave unreadable or oversized notices in review. */ }
-      const summary = {id, receivedAt:new Date(received).toISOString(),
+      const summary = {id,receivedAt:new Date(received).toISOString(),
         subject:decodeWords(mail.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '')};
-      candidate = text ? {...summary,text,sender:messageSender(mail)} : {...summary,needsReview:true,reviewReason:'unreadable'};
+      return text ? {...summary,text,sender:messageSender(mail)} : {...summary,needsReview:true,reviewReason:'unreadable'};
     } catch (error) {
       if (error.status !== 404) throw error;
     }
+  };
+}
+
+export async function readAutomaticPage(token,address,window,onMessage,signal,isMember,sources = [],includeForReview = false) {
+  const page = await listMailWindow(token,address,window,sources,pageSize,signal);
+  const read = automaticMessageReader(token,address,window,signal,isMember,sources,includeForReview,() => signal?.throwIfAborted());
+  for (const {id} of page.messages || []) {
+    const candidate = await read(id);
     if (candidate) await onMessage(candidate);
   }
   return page.nextPageToken || '';
+}
+
+export async function readMailWeek(token,address,window,onMessage,signal,isMember,sources,hidden,ensure,progress) {
+  const ids = new Set(), pages = new Set();
+  let pageToken = '';
+  do {
+    ensure();
+    if (pages.has(pageToken)) throw Error('Gmail repeated a page of results. Run the scan again.');
+    pages.add(pageToken);
+    const page = await listMailWindow(token,address,{...window,pageToken},sources,500,signal);
+    ensure();
+    for (const {id} of page.messages || []) if (!hidden.has(id)) ids.add(id);
+    pageToken = page.nextPageToken || '';
+    progress({stage:'search',found:ids.size});
+  } while (pageToken);
+
+  const messages = [...ids], total = messages.length;
+  const read = automaticMessageReader(token,address,window,signal,isMember,sources,true,ensure);
+  // Overlap Gmail reads, then apply in result order so matching sees earlier writes.
+  const batchSize = 4;
+  for (let start = 0; start < total; start += batchSize) {
+    ensure();
+    progress({stage:'gmail',done:start,total});
+    const batch = messages.slice(start,start + batchSize).map(id => read(id).then(
+      message => ({message}), error => ({error})));
+    for (const [index,reading] of batch.entries()) {
+      const result = await reading;
+      ensure();
+      const done = start + index;
+      if (result.error) throw result.error;
+      if (result.message) await onMessage(result.message,stage =>
+        progress({stage,done,total,subject:result.message.subject}));
+      ensure();
+      progress({stage:'gmail',done:done + 1,total});
+    }
+  }
 }

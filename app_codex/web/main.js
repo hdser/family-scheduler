@@ -1,3 +1,4 @@
+import { emailCopies } from './notice-matches.js';
 import { readerFor, readWithAi } from './import-reader.js';
 import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
@@ -631,6 +632,7 @@ async function loadForwardedMail(list, more) {
 async function scanRecentMail(list) {
   const scan = new AbortController();
   list.scan = scan;
+  list.progress = {stage:'search',found:0};
   list.totals = {checked:0,added:0,existing:0,noItems:0};
   list.addedPreview = [];
   list.loading = true;
@@ -647,6 +649,10 @@ async function scanRecentMail(list) {
     }, (title,date) => {
       list.totals.added++;
       if (list.addedPreview.length < 3) list.addedPreview.push({title,date});
+    }, progress => {
+      if (scan.signal.aborted || stack.at(-1) !== list) return;
+      list.progress = progress;
+      drawSheet();
     });
   } catch (error) {
     if (!scan.signal.aborted) list.error = error.message || 'Gmail could not finish this scan.';
@@ -668,6 +674,29 @@ function refreshVisibleForwardedMail() {
 async function handle(t) {
   const { action: a, id = '', value = '', person = '' } = t.dataset,
     act = (name, p = {}) => store.action(name, p);
+  if (a === 'import-reader') {
+    const family = s.household?.id, user = s.user?.uid, parent = stack.at(-1);
+    await store.readerReady;
+    if (family === s.household?.id && user === s.user?.uid && stack.at(-1) === parent) open({name:a});
+    return;
+  }
+  if (a === 'email-copies') return open({name:'email-copies'});
+  if (a === 'toggle-email-copy') {
+    const pair = canEdit(s) && emailCopies(s,id)[0];
+    const hide = value !== 'show';
+    if (!pair || (hide && pair.original?.occurrenceId !== value) || Boolean(pair.copy.hidden) === hide)
+      throw Error('The calendar changed. Reopen Duplicate events.');
+    await store.patch('events',id,{hidden:hide},{hidden:pair.copy.hidden ?? null});
+    drawSheet(true);
+    notify(hide ? 'Email copy hidden.' : 'Email copy is visible again.');
+    return;
+  }
+  if (a === 'forget-reader-key') {
+    await store.forgetReaderKey();
+    drawSheet(true);
+    notify('API key forgotten on this device.');
+    return;
+  }
   if (a === 'compare-page') {
     const m = stack.at(-1);
     if (m?.name === 'comparison-result' && m.report) {
@@ -796,7 +825,8 @@ async function handle(t) {
     const review = stack.at(-1), row = review?.rows?.[Number(id)];
     if (!canEdit(s) || !row || row.saved || review.household !== s.household?.id || review.user !== s.user?.uid)
       throw Error('Reopen the email in its family.');
-    open({name:'mail-change',proposal:row,household:review.household,user:review.user,
+    const original = s.events.find(event => event.id === row.matchedId && !event.hidden);
+    open({name:'mail-change',proposal:row,original:original && structuredClone(original),household:review.household,user:review.user,
       forwardedId:review.forwardedId,onlyRow:review.rows.length === 1});
     return;
   }
