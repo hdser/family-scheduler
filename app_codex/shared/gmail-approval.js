@@ -1,11 +1,55 @@
-// Gmail's From field also supports search expressions. Accept a single literal mailbox.
+import { getDomain } from 'tldts';
+
+function plainDomain(value) {
+  return value.length <= 253 && value.includes('.') &&
+    value.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+}
+
+// Gmail's From field also supports search expressions. Accept only literals.
 export function plainMailbox(value) {
   if (typeof value !== 'string' || value.length > 254 || value !== value.trim()) return false;
   const parts = value.split('@');
   if (parts.length !== 2) return false;
   const [local, domain] = parts;
   return local.length <= 64 && /^[a-z0-9][a-z0-9_%&'+-]*(?:\.[a-z0-9_%&'+-]+)*$/i.test(local) &&
-    domain.includes('.') && domain.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+    plainDomain(domain);
+}
+
+const domainOptions = {allowPrivateDomains:true, extractHostname:false};
+export function validGmailSource(value) {
+  return plainMailbox(value) || (typeof value === 'string' && plainDomain(value) &&
+    Boolean(getDomain(value,domainOptions)));
+}
+
+function covers(source, value) {
+  if (source === value) return true;
+  if (source.includes('@')) return false;
+  const domain = value.slice(value.lastIndexOf('@') + 1);
+  return domain === source || domain.endsWith('.' + source);
+}
+
+export function updateGmailSources(previous, input, remove = false) {
+  const sources = Array.isArray(previous) ? previous : [];
+  let source = input.trim().toLowerCase();
+  if (source.startsWith('@') && !source.slice(1).includes('@')) source = source.slice(1);
+  if (!validGmailSource(source)) throw Error('Enter one email address or an organization’s domain, such as coach@club.org or club.org.');
+  if (remove) return sources.filter(value => value !== source);
+  if (sources.some(value => covers(value,source))) return sources;
+  const updated = sources.filter(value => !covers(source,value)).concat(source);
+  if (updated.length > 20) throw Error('A household can select up to 20 sender addresses or domains.');
+  return updated.sort();
+}
+
+// Offer a shortcut when different sending hosts belong to the same organization.
+export function suggestedGmailDomains(sources) {
+  const hosts = new Map();
+  for (const source of sources) {
+    const host = source.slice(source.lastIndexOf('@') + 1), root = getDomain(host,domainOptions);
+    if (!root || sources.includes(root)) continue;
+    if (!hosts.has(root)) hosts.set(root,new Set());
+    hosts.get(root).add(host);
+  }
+  return [...hosts].filter(([, values]) => values.size > 1).map(([domain]) => domain);
 }
 
 // Restrict the tag to characters that are literal in a Gmail search query.
@@ -15,7 +59,7 @@ export function isFamilyGmailAddress(value) {
 
 export function familyMailQuery(address, sources = []) {
   if (!isFamilyGmailAddress(address)) throw Error('Reconnect Gmail to check the household address.');
-  if (sources.length > 20 || !sources.every(plainMailbox)) throw Error('Check the selected sender addresses.');
+  if (sources.length > 20 || !sources.every(validGmailSource)) throw Error('Check the selected sender addresses or domains.');
   return '{' + ['to:' + address, 'cc:' + address, 'deliveredto:' + address, ...sources.map(sender => 'from:' + sender)].join(' ') + '}';
 }
 
@@ -73,5 +117,6 @@ export function approvedForward(mail, address, trustedLabel, isMember = () => fa
 
 export function approvedDirectNotice(mail, sources = []) {
   return sources.length > 0 && !(mail.labelIds || []).some(label => ['SPAM','TRASH','DRAFT','SENT'].includes(label)) &&
-    memberForward(mail.payload?.headers || [], sender => sources.includes(sender));
+    memberForward(mail.payload?.headers || [], sender => plainMailbox(sender) &&
+      sources.some(source => validGmailSource(source) && covers(source,sender)));
 }

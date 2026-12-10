@@ -145,8 +145,10 @@ export function eventRow(s, r, person = 'all', inProgress = false, includeChange
   const meet = hm(r.practical) && hm(r.practical) !== hm(r.start);
   const clockLabel = showEnd ? (r.estimatedEnd ? 'Est. end' : 'Ends') : meet ? 'Meet' : '';
   const end = dateOf(r.end) === r.date ? displayTime(r.end) : displayDateTime(r.end);
-  const meta = [
-    who(s, r), timetableLabel(r), r.place,
+  const place = r.place?.trim(), title = r.title || 'Untitled';
+  const byline = [who(s, r), timetableLabel(r), place?.toLowerCase() !== title.trim().toLowerCase() ? place : '']
+    .filter(Boolean).join(' · ');
+  const timing = [
     meet && !r.continuation ? 'Starts ' + displayTime(r.start) : '',
     !showEnd && !r.allDay && !r.estimatedEnd ? 'until ' + end : '',
     showEnd && dateOf(r.end) !== r.date ? 'Ends ' + shortDate(r.end) : '',
@@ -159,15 +161,20 @@ export function eventRow(s, r, person = 'all', inProgress = false, includeChange
   const directions = overview && r.place && !reply ? '<a class="overview-directions" href="' + H(mapLink(r.place)) +
     '" target="_blank" rel="noopener noreferrer" aria-label="Directions to ' + H(r.place) + '">' + icon('location') + '</a>' : '';
   const action = reply || directions;
+  const options = stateChips(states, 'row-states') + action;
   return '<div class="agenda-entry">' +
     '<button type="button" class="' + (overview ? 'overview-event' : 'event-row') + (r.eligible === false ? ' muted-row' : '') +
-    '" data-action="event" data-id="' + H(key) + '" data-value="' + H(r.occurrenceDate || r.date) + '">' +
+    '" data-action="event" data-id="' + H(key) + '" data-value="' + H(r.occurrenceDate || r.date) + '"' +
+    (states.length ? ' aria-description="' + H(states.map(state => state.text).join(', ')) + '"' : '') + '>' +
     '<span class="time">' + H(time) + (clockLabel ? '<small>' + clockLabel + '</small>' : '') + '</span>' +
-    memberBadge(s,r) + '<span class="event-body"><span class="event-title"><strong>' +
-    activityBadge(s,r,'small-crest') + H(r.title || 'Untitled') + '</strong><small>' + H(meta) + '</small>' +
+    '<span class="event-title"><strong>' + activityBadge(s,r,'small-crest') + H(title) + '</strong>' +
+    '<small>' + memberBadge(s,r) + H(byline) +
+    (timing && !meet ? ' · <span class="agenda-timing">' + H(timing) + '</span>' : '') + '</small>' +
+    (timing && meet ? '<small>' + H(timing) + '</small>' : '') +
     (status ? '<span class="overview-status">' + status + '</span>' : '') +
     (change ? '<small class="row-change">' + H(change) + '</small>' : '') + opponents(s,r) + '</span>' +
-    stateChips(states, 'row-states') + '</span>' + (action ? '' : icon('chevron')) + '</button>' + action + '</div>';
+    (options ? '' : icon('chevron')) + '</button>' +
+    (options ? '<div class="agenda-options">' + options + '</div>' : '') + '</div>';
 }
 function taskRow(t, s) {
   const group = taskGroup(t, atLocal(s.now, s.household.timezone), todayOf(s)),

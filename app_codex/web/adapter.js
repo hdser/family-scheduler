@@ -16,7 +16,7 @@ import { readDemo, updateDemo, demoJSON, demoKey, demoImport, applyDemoReview } 
 import { editBase, reviewedEdit } from './edits.js';
 import { applyScheduleRecords, importCounts, scheduleChunkSize, validateScheduleRecords } from '../shared/schedule-persistence.js';
 import { resetBatchSize } from '../shared/schedule-reset.js';
-import { plainMailbox } from '../shared/gmail-approval.js';
+import { updateGmailSources, validGmailSource } from '../shared/gmail-approval.js';
 import { demoResetTargets, matchingResetTargets, privateResetTargets, resetDemo, resetPrivateBatch, resetReview } from './schedule-reset.js';
 const collections = [
   'people',
@@ -915,7 +915,7 @@ function setPrivateRows(rows) {
   if (state.role === 'owner') {
     if (familyAddress) gmail.restore({ address: familyAddress });
     else if (gmail.settings) gmail.clear();
-    const sources = familyAddress && Array.isArray(mailSettings.gmailSources) ? mailSettings.gmailSources.filter(plainMailbox).slice(0,20) : [];
+    const sources = familyAddress && Array.isArray(mailSettings.gmailSources) ? mailSettings.gmailSources.filter(validGmailSource).slice(0,20) : [];
     gmail.setSources?.(sources);
     state.settings.gmailSources = sources;
     state.settings.gmailForwarding = gmail.settings;
@@ -1187,22 +1187,13 @@ export const store = {
     gmailHousehold(!state.localFamily);
     const session = privateSession, address = gmail.settings?.address;
     if (!address) throw Error('Connect your Gmail inbox first.');
-    const sender = value.trim().toLowerCase();
-    if (!plainMailbox(sender)) throw Error('Enter one complete sender email address, such as coach@example.com.');
-    function updatedSources(previous) {
-      const sources = new Set(previous || []);
-      if (remove) sources.delete(sender);
-      else sources.add(sender);
-      if (sources.size > 20) throw Error('A household can select up to 20 direct senders.');
-      return [...sources].sort();
-    }
     if (!session) return saveAccountMail(saved => {
       if (saved && saved.address !== address) throw Error('The receiving inbox changed. Reopen Email forwarding.');
-      return {address, sources:updatedSources(saved?.sources)};
+      return {address, sources:updateGmailSources(saved?.sources,value,remove)};
     });
     await session.write('household','settings', current => {
       if (current.gmailAddress !== address) throw Error('The receiving inbox changed. Reopen Email forwarding.');
-      return {...current, gmailSources:updatedSources(current.gmailSources)};
+      return {...current, gmailSources:updateGmailSources(current.gmailSources,value,remove)};
     });
   },
   async rememberMailReader() {

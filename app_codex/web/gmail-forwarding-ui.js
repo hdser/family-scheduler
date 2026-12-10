@@ -1,4 +1,5 @@
 import { googleSyncSetup } from './google-sync-setup.js';
+import { suggestedGmailDomains } from '../shared/gmail-approval.js';
 import { readerFor } from './import-reader.js';
 import { btn, external, field, H, isOwner, rowButton, section, submit } from './ui.js';
 
@@ -55,7 +56,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
   if (!address)
     return [title, '<p>Use your existing Gmail inbox. Choose which club and school senders KinDay reads directly.</p>' +
       '<ol class="forwarding-steps"><li><b>Connect an inbox.</b> Google asks for read-only access to the messages and settings of the entire Gmail account you choose.</li>' +
-      '<li><b>Add a sender.</b> Copy the From email address from a club or school notice into Club and school senders.</li>' +
+      '<li><b>Add a sender.</b> Enter the club’s email address or domain under Club and school senders.</li>' +
       '<li><b>Turn on checks.</b> New notices with clear dates can go straight onto the calendar. You can also review older notices or share your tagged address for occasional forwards.</li></ol>' +
       '<form data-form="connect-family-mail">' +
       field('Existing Gmail tag (optional)', 'gmailTag', { attrs:'placeholder="e.g. board" maxlength="49" autocomplete="off" autocapitalize="none" spellcheck="false"' }) +
@@ -66,13 +67,17 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
       external('Google’s explanation of Gmail permissions', 'https://developers.google.com/workspace/gmail/api/auth/scopes') + '</section>' +
       rowButton('Add from email', 'Paste a message or open an .eml file on this device without connecting Gmail.', 'describe', '', 'mail', 'email')];
   const share = typeof globalThis.navigator?.share === 'function' ? btn('Share address', 'gmail-share', { value: address }) : '';
+  const sources = s.settings?.gmailSources || [];
   return [title, localNotice + (owner && s.gmailAvailable && connectedAddress(s) === address ? section('Club and school senders',
-      '<p>Open an original notice in Gmail and copy its From email address here. KinDay reads new notices from that sender directly while checks are on and the app is open.</p>' +
-      (s.settings?.gmailSources || []).map(sender => '<div class="mail-sender-row"><span>' + H(sender) + '</span>' +
+      '<p>Add an email address for one sender, or a domain for all senders at that domain and its subdomains. KinDay checks their original notices in your inbox.</p>' +
+      sources.map(sender => '<div class="mail-sender-row"><span>' + H(sender) +
+        (sender.includes('@') ? '' : '<small>Domain and subdomains</small>') + '</span>' +
         btn('Remove', 'gmail-source-remove', { cls:'text-button mail-remove', value:sender, title:'Remove ' + sender }) + '</div>').join('') +
       (modal.removedSender && !s.settings?.gmailSources?.includes(modal.removedSender) ? '<div class="mail-sender-row"><span role="status">Sender removed.</span>' +
         btn('Undo', 'gmail-source-undo', {cls:'text-button', title:'Undo removal of ' + modal.removedSender}) + '</div>' : '') +
-      '<form data-form="gmail-source" data-sources="' + H(JSON.stringify(s.settings?.gmailSources || [])) + '"><label class="field">Club or school email address<input name="sender" type="email" placeholder="coach@example.com" required></label>' +
+      suggestedGmailDomains(sources).map(domain => btn('Use all senders from ' + domain,'gmail-source-domain',{value:domain})).join('') +
+      '<form data-form="gmail-source" data-sources="' + H(JSON.stringify(sources)) + '"><label class="field">Club or school email address or domain<input name="sender" type="text" inputmode="email" autocapitalize="none" spellcheck="false" placeholder="coach@club.org or club.org" required></label>' +
+      '<small class="field-note">Adding a domain replaces the individual entries it covers.</small>' +
       submit('Add sender') + '</form>') : '') +
     section('Your household address', copyBox(address, 'Copy address', 'Household forwarding address') + share +
       '<p>For a one-off notice, anyone in the family can forward it to this address. It lands in the connected Gmail inbox.</p>' +

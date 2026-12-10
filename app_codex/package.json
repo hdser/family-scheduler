@@ -36,7 +36,8 @@
     "firebase": "12.10.0",
     "ical.js": "2.2.1",
     "postal-mime": "2.7.6",
-    "tesseract.js": "7.0.0"
+    "tesseract.js": "7.0.0",
+    "tldts": "7.6.6"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

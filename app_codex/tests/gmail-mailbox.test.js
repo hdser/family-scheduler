@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { existingGmailAddress, gmailMailboxProfile, listGmailMessages, newGmailAddress, readAutomaticPage, readGmailMessage } from '../web/gmail-mailbox.js';
-import { approvedForward } from '../shared/gmail-approval.js';
+import { approvedForward, suggestedGmailDomains, updateGmailSources } from '../shared/gmail-approval.js';
 
 const mailbox = 'demo.parent@gmail.com';
 const tag = '0123456789abcdef01234567';
@@ -143,6 +143,46 @@ test('direct club mail requires an opted-in authenticated sender in both the hea
   const count = calls.length;
   await assert.rejects(listGmailMessages('simulated-token',alias,{sources:['other OR in:inbox']}),/sender addresses/);
   assert.equal(calls.length,count);
+});
+
+test('adding a club domain combines covered addresses and keeps independent sources', () => {
+  const existing = ['office@club.example','team@post.club.example','other@myclub.example'];
+  assert.deepEqual(suggestedGmailDomains(existing),['club.example']);
+  const selected = updateGmailSources(existing, ' @Club.Example ');
+  assert.deepEqual(selected,['club.example','other@myclub.example']);
+  assert.deepEqual(updateGmailSources(selected,'notice@new.club.example'),selected);
+  assert.deepEqual(updateGmailSources(selected,'club.example',true),['other@myclub.example']);
+  assert.deepEqual(suggestedGmailDomains(['team@north.co.uk','office@south.co.uk']),[]);
+  assert.deepEqual(suggestedGmailDomains(['team@north.github.io','office@south.github.io']),[]);
+  for (const invalid of ['se','co.uk','github.io','club..example','https://club.example','club.example OR in:inbox','127.0.0.1'])
+    assert.throws(() => updateGmailSources([], invalid),/organization/);
+});
+
+test('a selected club domain includes its authenticated subdomains during review and automatic checks', async t => {
+  const domains = {club:'club.example', mail:'mail.club.example', nested:'blue.send.club.example',
+    similar:'myclub.example', trailing:'club.example.other', failed:'club.example', changed:'mail.club.example'};
+  const sources = ['club.example'], bodies = [];
+  mockApi(t, url => {
+    if (url.pathname.endsWith('/messages')) {
+      assert.ok(url.searchParams.get('q').includes('from:club.example'));
+      return {messages:Object.keys(domains).map(id => ({id}))};
+    }
+    const id = url.pathname.split('/').pop(), full = url.searchParams.get('format') === 'full';
+    const domain = full && id === 'changed' ? domains.trailing : domains[id];
+    const mail = envelope(id,'To',mailbox);
+    mail.payload.headers.push({name:'From',value:'Club <notice@' + domain + '>'},
+      {name:'Authentication-Results',value:'mx.google.com; dmarc='+(id === 'failed' ? 'fail' : 'pass')+' header.from='+domain});
+    if (full) bodies.push(id);
+    return mail;
+  });
+  const reviewed = await listGmailMessages('simulated-token',alias,{sources});
+  assert.deepEqual(reviewed.messages.map(mail => mail.id),['club','mail','nested','changed']);
+  assert.equal((await readGmailMessage('simulated-token',alias,'nested',sources)).id,'nested');
+  await assert.rejects(readGmailMessage('simulated-token',alias,'similar',sources),/not addressed/);
+  const accepted = [], from = Date.parse(sent);
+  await readAutomaticPage('simulated-token',alias,{from,end:from+60000},mail => accepted.push(mail.id),undefined,undefined,sources);
+  assert.deepEqual(accepted,['club','mail','nested']);
+  assert.deepEqual(bodies,['nested','club','mail','nested','changed']);
 });
 
 test('one bounded page verifies To, Cc and Delivered-To per message before returning any subject', async t => {

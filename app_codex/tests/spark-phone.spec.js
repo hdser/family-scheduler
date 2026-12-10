@@ -57,8 +57,8 @@ test('a parent can read a whole forwarded email and cancel before saving in the 
   await expect(page.locator('.planner-agenda')).not.toContainText('Basketball practice');
 });
 
-test('an account household reads the original club notice directly and remembers its sender on this phone', async ({page}) => {
-  const inbox = 'reader.fixture@gmail.com', sender = 'office@club.example';
+test('an account household combines club senders and remembers their domain on this phone', async ({page}) => {
+  const inbox = 'reader.fixture@gmail.com', domain = 'club.example', sender = 'office@post.club.example';
   let arrived = 0, approvals = 0;
   const bodyReads = [];
   await page.route('https://accounts.google.com/gsi/client', route => route.fulfill({contentType:'text/javascript',
@@ -71,14 +71,15 @@ test('an account household reads the original club notice directly and remembers
       return route.fulfill({json:{emailAddress:inbox}});
     }
     if (url.pathname.endsWith('/messages')) {
-      const selected = url.searchParams.get('q').includes('from:' + sender);
+      const selected = url.searchParams.get('q').includes('from:' + domain);
       return route.fulfill({json:{messages:selected && arrived ? [{id:'original'},{id:'unrelated'}] : []}});
     }
     const id = url.pathname.split('/').pop();
     if (url.searchParams.get('format') === 'full') bodyReads.push(id);
     return route.fulfill({json:{id,internalDate:String(arrived),labelIds:['INBOX'],payload:{mimeType:'text/plain',
-      headers:[{name:'To',value:inbox},{name:'From',value:id === 'original' ? sender : 'other@club.example'},
-        {name:'Subject',value:'Basketball practice'},{name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=club.example'}],
+      headers:[{name:'To',value:inbox},{name:'From',value:id === 'original' ? sender : 'other@myclub.example'},
+        {name:'Subject',value:'Basketball practice'},{name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=' +
+          (id === 'original' ? 'post.club.example' : 'myclub.example')}],
       body:{data:Buffer.from('Basketball practice for Robin on 17 December 2026 from 17:00 to 18:00 at Maple Hall.').toString('base64url')}}}});
   });
   await signUp(page,'club-reader-' + randomUUID() + '@example.com');
@@ -89,11 +90,16 @@ test('an account household reads the original club notice directly and remembers
     await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   };
   await openMail(); await button(sheet,'Connect family Gmail').click();
-  await sheet.getByLabel('Club or school email address').fill(sender);
-  await button(sheet,'Add sender').click();
-  await expect(button(sheet,'Remove ' + sender)).toBeVisible();
+  const source = sheet.getByLabel('Club or school email address or domain');
+  for (const address of [sender,'coach@mail.club.example']) {
+    await source.fill(address);
+    await button(sheet,'Add sender').click();
+    await expect(button(sheet,'Remove ' + address)).toBeVisible();
+  }
+  await button(sheet,'Use all senders from ' + domain).click();
+  await expect(button(sheet,'Remove ' + sender)).toHaveCount(0);
   await page.reload(); await expect(page.locator('.household-name')).toHaveText('Club mail household');
-  await openMail(); await expect(button(sheet,'Remove ' + sender)).toBeVisible();
+  await openMail(); await expect(button(sheet,'Remove ' + domain)).toBeVisible();
   await button(sheet,'Turn on checks').click(); await expect(button(sheet,'Check now')).toBeEnabled();
   const remember = sheet.getByLabel('Remember Gmail on this device');
   await remember.check();
@@ -112,8 +118,12 @@ test('an account household reads the original club notice directly and remembers
   await sheet.getByRole('button',{name:/Basketball practice.*Added to schedule/}).click();
   await expect(sheet.getByRole('heading',{name:'Basketball practice'})).toBeVisible();
   expect(bodyReads).toEqual(['original']);
-  await openMail(); await button(sheet,'Remove ' + sender).click();
-  await expect(button(sheet,'Remove ' + sender)).toHaveCount(0);
+  await openMail(); await button(sheet,'Remove ' + domain).click();
+  await expect(button(sheet,'Remove ' + domain)).toHaveCount(0);
+  await source.fill('@CLUB.EXAMPLE');
+  await button(sheet,'Add sender').click();
+  await button(sheet,'Remove ' + domain).click();
+  await expect(button(sheet,'Remove ' + domain)).toHaveCount(0);
   await sheet.getByRole('button',{name:/^Review forwarded mail/}).click();
   await expect(sheet.getByText('No forwarded emails to review')).toBeVisible();
   await openMail(); await button(sheet,'Disconnect Gmail').click();

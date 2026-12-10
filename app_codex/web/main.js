@@ -1013,11 +1013,11 @@ async function handle(t) {
     await store.disableForegroundMail();
     return;
   }
-  if (a === 'gmail-source-remove' || a === 'gmail-source-undo') {
+  if (['gmail-source-remove','gmail-source-undo','gmail-source-domain'].includes(a)) {
     const current = stack.at(-1);
     if (current?.name !== 'forwarding') return;
     const remove = a === 'gmail-source-remove';
-    await store.updateGmailSource(remove ? value : current.removedSender, remove);
+    await store.updateGmailSource(a === 'gmail-source-undo' ? current.removedSender : value, remove);
     if (stack.at(-1) === current) {
       current.removedSender = remove ? value : '';
       drawSheet(true);

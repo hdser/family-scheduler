@@ -2208,7 +2208,7 @@ test('calendar and agenda retain readable event state labels on a 320px phone in
     expect(contrast).toBeGreaterThanOrEqual(4.5);
   }
   await closeSheet(page);
-  const row = page.locator('.event-row[data-id="' + cup + '"]');
+  const row = page.locator('.agenda-entry').filter({has:page.locator('.event-row[data-id="' + cup + '"]')});
   await expect(row.locator('[data-event-state="clash"] .state-word')).toHaveText('Clash');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await item.click();
@@ -2260,23 +2260,65 @@ test('calendar slots omit work-overlap boxes and agenda rows put the information
     await expect(slot.locator('[data-event-state="work-overlap"]')).toHaveCount(0);
     await expect(page.locator('.planner-block[data-id="cancel"] [data-event-state="cancelled"]').first()).toBeAttached();
   }
-  const row = page.locator('.event-row[data-id="practice"]');
+  const row = page.locator('.agenda-entry').filter({has:page.locator('.event-row[data-id="practice"]')});
   const badge = row.locator('[data-event-state="work-overlap"]');
   await expect(badge).toHaveText(/Work overlap · Robin/);
-  for (const [width, fontSize] of [[420, 16], [320, 24]]) {
+  for (const [width, fontSize] of [[1280,16], [420, 16], [320, 24]]) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(size => { document.documentElement.style.fontSize = size + 'px'; }, fontSize);
     const title = await row.locator('.event-title').boundingBox();
     const status = await badge.boundingBox();
-    const chevron = await row.locator(':scope > .icon').boundingBox();
-    expect(chevron.x - (status.x + status.width)).toBeGreaterThanOrEqual(0);
-    expect(chevron.x - (status.x + status.width)).toBeLessThan(16);
-    if (width === 420) expect(status.x).toBeGreaterThanOrEqual(title.x + title.width);
+    const bounds = await row.boundingBox();
+    expect(Math.abs(bounds.x + bounds.width - status.x - status.width)).toBeLessThan(2);
+    if (width === 1280) expect(status.x).toBeGreaterThanOrEqual(title.x + title.width);
     else expect(status.y).toBeGreaterThanOrEqual(title.y + title.height);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
-  await row.click();
+  await row.getByRole('button').click();
   await expect(page.getByRole('dialog')).toContainText('Work overlap');
+});
+
+test('upcoming match titles keep their width beside meeting times, statuses and club replies', async ({page}) => {
+  const data = familyMorning('2026-10-17'), day = '2026-10-18';
+  const match = {kid:'kid', kind:'match', club:'north', place:'Harbour Sports Hall',
+    status:'confirmed', attend:'going', start:day+'T09:40', meet:'09:00', end:day+'T11:30'};
+  data.events.push({...match,id:'orange',title:'Basketball Orange tournament morning'},
+    {...match,id:'league',title:'Handball league match day', meet:'12:15',start:day+'T13:00',end:day+'T14:30',
+      team:'Northside',games:[{home:'Northside',away:'East Harbour Juniors'}],rsvpUrl:'https://example.org/team/reply'});
+  data.timetable.push({id:'sunday',person:'adult',kind:'work',label:'Reception',place:'Reception',
+    date:day,start:'07:00',end:'16:00'});
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),data);
+  await page.goto('/');
+  const upcoming = page.locator('.upcoming-panel'), demo = page.getByRole('button',{name:'Explore the demo'});
+  await expect(demo.or(upcoming)).toBeVisible();
+  if (await demo.isVisible()) await demo.click();
+  const entries = upcoming.locator('.agenda-entry').filter({has:page.locator('[data-id="orange"], [data-id="league"]')});
+  await expect(entries).toHaveCount(2);
+  for (const [width, fontSize] of [[393,16],[360,16],[320,16],[320,24],[1280,16]]) {
+    await page.setViewportSize({width,height:840});
+    await page.evaluate(size => { document.documentElement.style.fontSize = size+'px'; },fontSize);
+    for (const entry of await entries.all()) {
+      const bounds = await entry.boundingBox(), title = await entry.locator('.event-title strong').boundingBox();
+      const status = await entry.locator('.row-states').boundingBox();
+      if (width <= 393) {
+        expect(title.width).toBeGreaterThan(bounds.width * (fontSize === 16 ? .62 : .5));
+        expect(status.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+      }
+      await expect(entry.locator('.state-word')).toHaveText(['Confirmed','Work overlap · Robin','Going']);
+      expect(status.x + status.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (width === 393 || width === 1280) {
+      await upcoming.locator('.upcoming-day').first().screenshot({path:test.info().outputPath('upcoming-'+width+'.png')});
+    }
+  }
+  const row = entries.last(), reply = row.getByRole('link',{name:'Answer club'});
+  await expect(row.locator('.time')).toContainText('Meet');
+  await expect(row.locator('.club-opponents')).toContainText('East Harbour Juniors');
+  await expect(reply).toHaveAttribute('href','https://example.org/team/reply');
+  expect((await reply.boundingBox()).height).toBeGreaterThanOrEqual(48);
+  await row.getByRole('button',{name:/Handball league/}).click();
+  await expect(page.getByRole('dialog',{name:'Handball league match day'})).toBeVisible();
 });
 
 test('overlapping activities are both visible and open the correct details on phone and desktop @description', async ({page}) => {
@@ -2351,22 +2393,22 @@ test('today distinguishes cancellation, clash and possible with readable text in
   await page.setViewportSize({ width: 320, height: 740 });
   await seedEventStates(page);
   await page.goto('/');
-  const hero = page.locator('.overview-event[data-id="match"] .row-states');
+  const hero = page.locator('.agenda-entry:has(.overview-event[data-id="match"]) .row-states');
   await expect(hero.locator('.state-word')).toHaveText([
     'Clash',
     'Confirmed',
     'Going',
   ]);
   await expect(page.locator('.activity-overview .hint-work')).toContainText('Robin · Work');
-  await expect(page.locator('.event-row[data-id="cancel"] .state-word')).toHaveText(['Cancelled']);
-  await expect(page.locator('.event-row[data-id="maybe"] .state-word')).toHaveText([
+  await expect(page.locator('.agenda-entry:has(.event-row[data-id="cancel"]) .state-word')).toHaveText(['Cancelled']);
+  await expect(page.locator('.agenda-entry:has(.event-row[data-id="maybe"]) .state-word')).toHaveText([
     'Possible',
     'Maybe',
     'Optional',
   ]);
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme });
-    const chips = await page.locator('.overview-event .event-state, .event-row .event-state').evaluateAll((els) => {
+    const chips = await page.locator('.agenda-entry .event-state').evaluateAll((els) => {
       function luminance(rgb) {
         const [r, g, b] = rgb
           .match(/[\d.]+/g)
