@@ -18,22 +18,10 @@ export function overviewActivities(rows, featured, local, zone) {
     if (row.date !== featured.date || !row.eligible || row.allDay || row.end <= local) return false;
     // A long shift or school day already underway is context for an upcoming activity.
     const begins = +instant(row.practical,zone);
-    if (isFeaturedActivity(featured) && row.collection === 'timetable' && Math.abs(begins - start) > nearby) return false;
+    if (isFeaturedActivity(featured) && row.collection === 'timetable' &&
+        (featured.date > local.slice(0,10) || Math.abs(begins - start) > nearby)) return false;
     return row.end >= featured.practical && begins <= latest;
   });
-}
-
-// Keep custom colors recognizable while giving white text a contrast of at least 4.5:1.
-export function cardColor(color) {
-  if (!/^#[a-f0-9]{6}$/i.test(color || '')) return '#39485e';
-  const rgb = color.slice(1).match(/../g).map(channel => parseInt(channel,16));
-  const weights = [0.2126,0.7152,0.0722];
-  const luminance = () => rgb.reduce((sum, byte, i) => {
-    const channel = byte / 255;
-    return sum + weights[i] * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
-  },0);
-  while (luminance() > 0.17) rgb.forEach((value,i) => { rgb[i] = Math.floor(value * 0.94); });
-  return '#' + rgb.map(value => value.toString(16).padStart(2,'0')).join('');
 }
 
 export function countdown(target, now, zone, ongoing) {

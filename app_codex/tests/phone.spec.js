@@ -2717,3 +2717,95 @@ test('save a personal reader and open scheduled Gmail checks in the same flow', 
   await expect(sheet.getByText('Reader for these checks · claude-sonnet-5-5')).toBeVisible();
   await expect(sheet.getByRole('button',{name:'Turn on checks'})).toBeVisible();
 });
+
+test('family summary fits the members, prints the overview cards and gives simultaneous activities their own space @description', async ({page}) => {
+  const day = '2026-10-17', family = familyMorning(day);
+  family.people.push({id:'sibling',name:'Theo',color:'#227249'}, {id:'parent',name:'Alexandra',color:'#36669a'});
+  family.routine = [];
+  family.events = [
+    {id:'practice-a',title:'Handball',personIds:['kid'],start:day+'T16:30',end:day+'T18:00',place:'Oak Hall'},
+    {id:'practice-b',title:'Basketball',personIds:['sibling'],start:day+'T17:00',end:day+'T18:00',place:'Elm Hall'},
+    {id:'late',title:'Volunteer briefing',personIds:['kid'],start:day+'T18:00',end:day+'T19:00'},
+  ];
+  family.todos = [{id:'reply',title:'Reply to the club',due:day}, {id:'kit',title:'Pack a kit',due:day}];
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/');
+  const demo = page.getByRole('button',{name:'Explore the demo'}), focus = page.locator('.activity-overview');
+  await demo.or(focus).first().waitFor();
+  if (await demo.isVisible()) await demo.click();
+  const members = page.getByRole('group',{name:'People',exact:true});
+  for (const [width, font] of [[320,24],[393,16],[1280,16]]) {
+    await page.setViewportSize({width,height:850});
+    await page.evaluate(font => document.documentElement.style.fontSize = font+'px', font);
+    await expect(members.getByRole('button')).toHaveCount(5);
+    expect(await members.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    for (const b of await members.getByRole('button').all()) {
+      const box = await b.boundingBox();
+      expect(box.height).toBeGreaterThanOrEqual(48);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    await expect(focus.locator('.overview-item')).toHaveCount(3);
+    const colors = await focus.locator('.overview-item').evaluateAll(rows => rows.map(el=>getComputedStyle(el).backgroundColor));
+    expect(colors[0]).not.toBe(colors[1]);
+    expect(colors[0]).not.toBe('rgba(0, 0, 0, 0)');
+    if (width === 393) await page.screenshot({path:test.info().outputPath('today.png')});
+  }
+  await page.emulateMedia({media:'print'});
+  await expect(page.locator('.task-cards')).toBeVisible();
+  await expect(focus.getByRole('button',{name:/Handball/})).toBeVisible();
+  await expect(page.locator('.sidebar')).toBeHidden();
+  await page.pdf({path:test.info().outputPath('today.pdf'),format:'A4'});
+  await page.emulateMedia({media:'screen'});
+  await page.locator('[data-action="nav"][data-id="calendar"]:visible').click();
+  const grid = page.locator('.time-planner'), first = grid.locator('[data-id="practice-a"]'),
+    second = grid.locator('[data-id="practice-b"]'), late = grid.locator('[data-id="late"]');
+  for (const width of [320,393,1280]) {
+    await page.setViewportSize({width,height:850});
+    const [a,b,c] = await Promise.all([first,second,late].map(block => block.boundingBox()));
+    expect(a.x + a.width).toBeLessThanOrEqual(b.x+1);
+    expect(a.y + a.height).toBeGreaterThan(b.y);
+    expect(c.width).toBeGreaterThan(a.width*1.8);
+    expect(a.width).toBeGreaterThan(92);
+    expect(await grid.locator('.planner-scroll').evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
+    if (width === 393) await grid.screenshot({path:test.info().outputPath('day.png')});
+  }
+  const school = grid.locator('.context-rail[data-id^="school-day:kid:"]');
+  await grid.getByRole('button',{name:/PE · Gym clothes/}).click();
+  await expect(page.getByRole('dialog',{name:'PE'})).toContainText('Gym clothes');
+  await closeSheet(page);
+  await school.click();
+  await expect(page.getByRole('dialog',{name:'School day'})).toContainText('PE');
+  await closeSheet(page);
+  await first.click();
+  await expect(page.getByRole('dialog',{name:'Handball'})).toContainText('Oak Hall');
+  await closeSheet(page);
+  await members.getByRole('button',{name:'Theo',exact:true}).click();
+  await expect(second).toBeVisible();
+  await expect(first).toHaveCount(0);
+});
+
+test('tomorrow’s school celebration stays on the main card in the evening and on paper @description', async ({page}) => {
+  const date = '2026-10-18', family = familyMorning('2026-10-17');
+  family.routine = [];
+  family.timetable = family.people.map(person => ({
+    id:'bus-'+person.id, person:person.id, kind:'school', date, label:'Bus to school', start:'07:00', end:'07:30',
+  }));
+  family.events = [{id:'ev-20261018-school-fair',title:'Winter celebration',kind:'school',source:'manual',personIds:['kid'],
+    start:date+'T08:30',end:date+'T10:00',place:'Maple school'}];
+  family.todos = [{id:'kit',title:'Pack a scarf'}];
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/');
+  const hero = page.locator('.hero'), demo = page.getByRole('button',{name:'Explore the demo'});
+  await demo.or(hero).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  await expect(hero.getByRole('heading',{name:'Winter celebration'})).toBeVisible();
+  await expect(hero).toContainText('Tomorrow');
+  await expect(hero).toContainText('Maple school');
+  await expect(page.getByRole('button',{name:/Bus to school/})).toHaveCount(2);
+  await page.screenshot({path:test.info().outputPath('celebration.png')});
+  await page.emulateMedia({media:'print',colorScheme:'dark'});
+  await expect(hero).toBeVisible();
+  await expect(page.locator('.task-cards')).toContainText('Pack a scarf');
+  await expect(page.locator('body')).toHaveCSS('background-color','rgb(255, 255, 255)');
+  await page.pdf({path:test.info().outputPath('celebration.pdf'),format:'A4'});
+});

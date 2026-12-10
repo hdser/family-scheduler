@@ -1,6 +1,6 @@
 import { eventStates, stateChips } from './event-states.js';
-import { cardColor, cardContext, countdown, isFeaturedActivity, overviewActivities, overviewHints } from './overview-card.js';
-import { memberColorHex } from './member-colors.js';
+import { cardContext, countdown, isFeaturedActivity, overviewActivities, overviewHints } from './overview-card.js';
+import { memberCardColor } from './member-colors.js';
 import { privateWelcome } from './private-ui.js';
 import { activityBadge, opponents } from './club-symbols.js';
 import { timePlanner, calendarCategories, calendarCategory, normalizeCalendarPreferences, personColor, schoolScheduleView } from './calendar.js';
@@ -108,19 +108,19 @@ function tasksSorted(s, u) {
 }
 function filters(s, u) {
   return (
-    '<div class="filter-scroll" aria-label="People">' +
+    '<div class="filter-scroll" role="group" aria-label="People">' +
     [['all', 'Everyone'], ...(s.people || []).map((p) => [p.id, p.name])]
       .map(
         ([id, name]) =>
           '<button class="filter" type="button" aria-pressed="' +
           (id === u.person) +
-          '" data-action="person" data-id="' +
+          '" aria-label="' + H(name) + '" data-action="person" data-id="' +
           H(id) +
           '">' +
           (id === 'all'
             ? icon('users')
             : '<span class="filter-dot" aria-hidden="true"' + colorStyle(s, id) + '></span>') +
-          H(name) +
+          '<span class="filter-name">' + H(name) + '</span>' +
           '</button>',
       )
       .join('') +
@@ -132,10 +132,10 @@ function timetableLabel(r) {
   return label && label.toLowerCase() !== r.title?.toLowerCase() ? label : '';
 }
 function memberBadge(s, row) {
-  const members = ids(row), index = members.length === 1 ? (s.people || []).findIndex(p => p.id === members[0]) : -1;
-  const person = s.people?.[index];
+  const members = ids(row);
+  const person = members.length === 1 ? s.people?.find(p => p.id === members[0]) : null;
   const mark = person ? H(Array.from((person.initial || person.name || '').trim())[0]?.toLocaleUpperCase() || '') : icon('users');
-  const color = cardColor(person && memberColorHex(person,index));
+  const color = memberCardColor(s.people || [], person?.id);
   return '<span class="agenda-member" aria-hidden="true" style="background-color:' + color + '">' + mark + '</span>';
 }
 export function eventRow(s, r, person = 'all', inProgress = false, includeChanges = false, overview = null) {
@@ -243,8 +243,7 @@ function hero(s, r, selectedPerson, local, now, activityFirst) {
     startNote = '';
   }
   const people = ids(r);
-  const index = people.length === 1 ? s.people.findIndex(p => p.id === people[0]) : -1;
-  const background = cardColor(index < 0 ? null : memberColorHex(s.people[index], index));
+  const background = memberCardColor(s.people,people.length === 1 ? people[0] : null);
   const monday = weekStart(r.date);
   const context = cardContext(s,r,selectedPerson,local,entries(s,monday,addDays(monday,6)));
   const states = eventStates(s,{...r,workOverlap:context.remainingWork},selectedPerson);
@@ -299,7 +298,8 @@ function activityOverview(s, rows, person, local) {
   const list = rows.map(r => {
     const context = cardContext(s,r,person,local,week);
     for (const [text,kind] of context.hints) hints.set(text,kind);
-    return '<li class="overview-item">' + eventRow(s,{...r,workOverlap:context.remainingWork},person,false,true,{local}) + '</li>';
+    return '<li class="overview-item" style="--activity-color:' + memberCardColor(s.people,ids(r).length === 1 ? ids(r)[0] : null) + '">' +
+      eventRow(s,{...r,workOverlap:context.remainingWork},person,false,true,{local}) + '</li>';
   }).join('');
   return '<section class="activity-overview" aria-label="Featured activities">' +
     '<header><h2>' + (rows.every(r => r.practical <= local) ? 'Happening now' : rows.some(r => r.practical <= local) ? 'Now and next' : 'Upcoming activities') +
@@ -358,12 +358,14 @@ function today(s, u) {
   const upcomingItem = futureAllDay && (!upcomingTimed || futureAllDay.date < upcomingTimed.date) ? futureAllDay : upcomingTimed;
   const activeAllDay = dayRows.find(r => r.eligible && r.allDay);
   const nextActivity = dayRows.find(r => isFeaturedActivity(r) && r.eligible && r.practical > local);
+  const nextDayActivity = upcomingItem && !upcomingItem.allDay && upcomingItem.date > t ?
+    all.find(r => r.date === upcomingItem.date && r.eligible && isFeaturedActivity(r)) : null;
   const featured = current.find(isFeaturedActivity) || nextActivity || current[0] ||
-    (upcomingItem?.date !== t && activeAllDay) || upcomingItem;
+    (upcomingItem?.date !== t && activeAllDay) || nextDayActivity || upcomingItem;
   const focus = overviewActivities(all,featured,local,s.household.timezone);
   const featuredRows = new Set(focus);
   const following = nextActivity || upcomingItem;
-  const next = featuredRows.has(following) ? null : following;
+  const next = featured === nextDayActivity || featuredRows.has(following) ? null : following;
   const nextPanel = next ? '<section class="panel next-panel">' + sectionHead('Up next',
     openCalendarDay(next.date, next.date === t ? 'Today' : next.date === addDays(t, 1) ? 'Tomorrow' : shortDate(next.date))) +
     eventRow(s, next, u.person, false, true) + '</section>' : '';
@@ -413,7 +415,7 @@ function today(s, u) {
     '</div><aside class="right-col"><section class="panel attention-panel">' +
     sectionHead(urgent.length || alerts.length ? 'Needs attention' : 'To-dos',
       btn('View to-dos', 'nav', { cls: 'text-button', id: 'tasks', value: 'open' })) +
-    visibleTasks.slice(0, 3).map(x => taskRow(x, s)).join('') +
+    (visibleTasks.length ? '<div class="task-cards">' + visibleTasks.slice(0, 3).map(x => taskRow(x, s)).join('') + '</div>' : '') +
     (alerts.length ? rowButton(alerts.length + (alerts.length === 1 ? ' item needs review' : ' items need review'),
       'Open the household inbox.', 'inbox', '', 'inbox') : '') +
     (!visibleTasks.length && !alerts.length ? '<p class="attention-empty">No open to-dos.</p>' : '') + '</section>' +

@@ -258,3 +258,17 @@ test('an agenda line only promises a finish time when the notice gives one', () 
   assert.ok(featured.includes('until '+displayTime('18:00')));
   assert.ok(!featured.includes('until '+displayTime('18:30')));
 });
+
+test('after the day ends the next school celebration leads the buses and keeps both bus entries in the agenda', () => {
+  const date = '2026-12-11';
+  const records = {
+    timetable: people.map(p => ({id:'bus-'+p.id, person:p.id, kind:'school', date, label:'Bus to school', start:'07:00', end:'07:30'})),
+    events:[{id:'ev-20261211-school-concert', source:'manual', kind:'school', personIds:['kid'], title:'Winter celebration',
+      start:date+'T08:30', end:date+'T10:00', place:'School hall'}],
+  };
+  const page = shell({household:{timezone},people,now:'2026-12-10T21:40:00Z',...records},{view:'today',person:'all'});
+  assert.match(card(page),/Winter celebration/);
+  assert.match(card(page),/Tomorrow/);
+  assert.doesNotMatch(card(page),/Bus to school/);
+  assert.equal((page.match(/Bus to school/g)||[]).length,2);
+});

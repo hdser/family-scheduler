@@ -14,6 +14,24 @@ export function memberColorHex(person, index) {
   return storedColor(person) || colors[index % legacyPaletteSize][1];
 }
 
+// Keep custom colors recognizable while giving white text a contrast of at least 4.5:1.
+function cardColor(color) {
+  if (!/^#[a-f0-9]{6}$/i.test(color || '')) return '#39485e';
+  const rgb = color.slice(1).match(/../g).map(channel => parseInt(channel,16));
+  const weights = [0.2126,0.7152,0.0722];
+  const luminance = () => rgb.reduce((sum, byte, i) => {
+    const channel = byte / 255;
+    return sum + weights[i] * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  },0);
+  while (luminance() > 0.17) rgb.forEach((value,i) => { rgb[i] = Math.floor(value * 0.94); });
+  return '#' + rgb.map(value => value.toString(16).padStart(2,'0')).join('');
+}
+
+export function memberCardColor(people, id) {
+  const index = people.findIndex(person => person.id === id);
+  return cardColor(index >= 0 ? memberColorHex(people[index], index) : null);
+}
+
 export function memberColorPicker(people, person, quick = false) {
   const index = people.findIndex(p => p.id === person.id);
   const used = new Set(people.map(memberColorHex));
