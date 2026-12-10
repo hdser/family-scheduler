@@ -27,9 +27,10 @@ export function deviceChecks(s) {
   const check = s.foregroundMail || {};
   const reader = readerFor(s);
   const model = check.waitingForReader ? (check.waitingForReader === 'anthropic' ? 'Claude' : 'OpenAI') : reader.mode === 'personal' && reader.automatic ? reader.model : 'On-device rules';
+  const connectReader = check.enabled && !check.reconnect && check.waitingForReader;
   const status = s.online === false ? 'Waiting for internet' : check.connecting ? 'Waiting for Google…' : check.connectionError ||
     (!check.enabled ? 'Off' : check.reconnect ? 'Reconnect Gmail to resume'
-    : check.waitingForReader ? 'Checks paused. Re-enter your API key in Import reader to resume.' : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() + (check.lastCheckEmpty ? ' · No new approved notices.' : '') : 'On · Waiting for new forwards'));
+    : check.waitingForReader ? 'Gmail is connected. Enter your ' + model + ' API key on this device to resume email checks.' : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() + (check.lastCheckEmpty ? ' · No new approved notices.' : '') : 'On · Waiting for new forwards'));
   const b = check.lastBatch;
   const summary = b ? '<p><strong>Last email check with activity</strong><br>' + H(new Date(b.at).toLocaleString()) +
     ' · ' + H(b.checked) + ' checked · ' + H(b.added) + (b.added === 1 ? ' calendar item added · ' : ' calendar items added · ') + H(b.unchanged) +
@@ -40,9 +41,8 @@ export function deviceChecks(s) {
     (check.enabled ? '<label class="check-row"><input type="checkbox" name="rememberGmailAccess"' +
       (check.remembered ? ' checked' : '') + '>Remember Gmail on this device</label>' +
       '<p class="hint">Keep your current Gmail access encrypted here so checks resume after a refresh. Google sets when it expires.</p>' : '') +
-    '<div class="actions">' + btn(check.enabled ? (check.reconnect ? 'Reconnect Gmail' : 'Check now') : 'Turn on checks',
-      'gmail-check-enable',{cls:'button primary',disabled:!s.online || check.running || check.connecting}) +
-    (check.waitingForReader ? btn('Open import reader','import-reader') : '') +
+    '<div class="actions">' + btn(connectReader ? 'Connect ' + model : check.enabled ? (check.reconnect ? 'Reconnect Gmail' : 'Check now') : 'Turn on checks',
+      connectReader ? 'import-reader' : 'gmail-check-enable',{cls:'button primary',disabled:!s.online || check.running || check.connecting}) +
     (check.enabled ? btn('Turn off checks','gmail-check-disable') : '') + '</div>');
 }
 
@@ -89,7 +89,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
       rowButton('Scan last 7 days', 'Automatically add clear events and deadlines from approved senders. ' +
         (readerFor(s).mode === 'personal' && readerFor(s).automatic ? 'Approved notices use your AI reader. ' : '') +
         'Review only the notices that need a decision.', 'gmail-week-scan', '', 'calendar') +
-      rowButton('Review duplicate events','Compare email copies with your existing schedule.', 'email-copies','','calendar') +
+      rowButton('Matched invitations','See which email invitations belong to activities already on the calendar.', 'email-copies','','calendar') +
       '<div data-device-checks>' + deviceChecks(s) + '</div>' + firstEmailGuide : '') +
     (owner && s.privateFamily && !s.localFamily && connectedAddress(s) === address &&
       (s.gmailSyncAvailable || modal.lastGoogleRun || modal.pairPending) ? googleSyncSetup(modal, s.gmailSyncAvailable, s.online) : '') +

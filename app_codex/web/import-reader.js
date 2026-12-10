@@ -84,7 +84,7 @@ export function readerOptionsView(s, m) {
   const providerName = provider === 'anthropic' ? 'Claude' : aiNames[provider];
   const usesGmail = mode === 'personal' && s.gmailAvailable && s.role === 'owner';
   const setupGmail = usesGmail && s.spark && !s.deviceOnly && m.fromSettings && !s.foregroundMail?.enabled;
-  const automatic = same && current.automatic;
+  const automatic = (same && current.automatic) || m.resumeProvider === provider;
   const privacy = mode === 'rules'
     ? '<p class="reader-hint">Reads English and Swedish text and screenshots on this device.</p>'
     : '<p class="reader-disclosure">' + (mode === 'hosted' ? 'KinDay sends' : 'Your device sends') +
@@ -109,7 +109,7 @@ export function readerOptionsView(s, m) {
           (same && current.remembered ? btn('Forget saved key','forget-reader-key',{cls:'text-button mail-remove'}) : '') :
           '<small class="field-note">This key lasts for this session.</small>') + '</div>' : '') +
       (usesGmail ? '<label class="reader-mail"><span><strong>Use ' + H(providerName) + ' for Gmail checks</strong>' +
-        '<small>Send approved notices every five minutes while KinDay is open and online.</small></span>' +
+        '<small>Read approved notices and match saved invitations to the family schedule while KinDay is open.</small></span>' +
         '<input type="checkbox" name="automatic"' + (automatic ? ' checked' : '') + '></label>' : '') +
       (mode === 'hosted' ? '<p class="reader-hint">' + H(s.settings?.aiModels?.[provider] || aiModels[provider]) +
         ' · KinDay pays for up to 40 imports per family per month.</p>' : '') +

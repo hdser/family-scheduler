@@ -254,13 +254,17 @@ function eventDetail(s, id, date) {
     external(r.infoLabel || 'More info', r.infoUrl) +
     external('Open email', r.sourceUrl, 'mail') +
     '</div>';
+  const invitations = s.events.filter(e => e.hidden && e.mailDuplicateOf === r.occurrenceId);
+  if (invitations.length) b += section('Club invitations', invitations.map(e =>
+    '<strong>' + H(e.title) + '</strong>' + attrs([['Notes',e.notes],['Reply by',displayDateTime(e.rsvpBy)]]) +
+    external('Answer the club',e.rsvpUrl) + external('Open email',e.sourceUrl,'mail')).join(''));
   if (!['cancelled', 'skipped'].includes(r.status)) {
     b += section('Add to your calendar', personalCalendarActions(r, s.household.timezone));
     if (can && isEvent && possibleEvent(r))
       b += btn('Confirm in household schedule', 'confirm-event', { id: r.id, cls: 'button primary' });
   }
   if (can && isEvent && r.id.startsWith('email-') && emailCopies(s,r.id).length)
-    b += rowButton('Review duplicate events','Compare this email entry with the calendar.', 'email-copies','','calendar');
+    b += rowButton('Matched invitations','See the scheduled activity for this invitation.', 'email-copies','','calendar');
   if (r.clashes?.length)
     b += section(
       'Overlapping commitments',

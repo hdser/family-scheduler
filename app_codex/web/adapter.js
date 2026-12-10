@@ -1,5 +1,6 @@
 import { publicSenderTeam } from './club-symbols.js';
 import { clearReader, personalRows, readerFor, readerSelection } from './import-reader.js';
+import { mailReconciliation } from './mail-reconciliation.js';
 import { deviceReader } from './reader-device.js';
 import { canEdit } from './ui.js';
 import { foregroundMail } from './foreground-mail.js';
@@ -77,6 +78,8 @@ const listeners = new Set();
 let readerMemberVerified = false;
 const savedReader = deviceReader(state, error => {
   if (error) return errorNotice(error);
+  reconciler.select();
+  if (state.foregroundMail?.waitingForReader && readerFor(state).key) mailChecks?.resume();
   for (const callback of listeners) callback(state);
 });
 const mailboxPreferences = state.gmailAvailable ? new BroadcastChannel('kinday-account-mail') : null;
@@ -142,6 +145,7 @@ async function planGmailNotice(message,active,stage,signal) {
   context.sender = message.sender;
   context.publicTeam = await publicSenderTeam(text,message.sender);
   if (!active()) return {};
+  if (await waitingForMailReader() || !active()) return {reason:'reader'};
   let proposed;
   const reader = readerFor(state);
   if (reader.mode === 'personal' && reader.automatic) {
@@ -205,6 +209,7 @@ const mailChecks = state.gmailAvailable ? foregroundMail({
   gmail, online:() => state.online, visible:() => document.visibilityState === 'visible',
   changed(status) {
     state.foregroundMail = status;
+    reconciler.select();
     if (status.reconnect && state.online && !document.hidden) void loadGmailConsent().catch(() => {});
     for (const callback of listeners) callback(state);
   },
@@ -222,6 +227,31 @@ function mailCheckScope() {
   // The tag binds this opt-in to a mailbox without storing the email address a second time.
   return 'gmail-check:' + scope + ':' + address.split('+')[1].split('@')[0];
 }
+const reconciler = mailReconciliation({
+  state,
+  session() {
+    const reader = readerFor(state);
+    if (!mailCheckScope() || !state.foregroundMail?.enabled || !state.online || document.hidden || rememberedAccess ||
+        state.pending.length || (state.privateFamily ? !privateOnline : !readerMemberVerified) ||
+        reader.mode !== 'personal' || !reader.automatic || !reader.key) return;
+    return {scope, reader};
+  },
+  load: key => localGet('mail-comparisons:' + key),
+  save: (key,decisions,active,currentPairs) => updateLocal('mail-comparisons:' + key, history => {
+    if (!active()) throw Error('The active reader changed.');
+    return {data:Object.fromEntries(Object.entries({...history,...decisions}).filter(([hash]) => currentPairs.has(hash)))};
+  }),
+  archive({copy,original}) {
+    return live('records/events/' + encode(copy.id),{revision:copy.revision || 0,create:false,
+      fields:{hidden:true,mailDuplicateOf:original.occurrenceId},base:{hidden:null,mailDuplicateOf:copy.mailDuplicateOf ?? null},
+      idempotencyKey:idOf()},'POST');
+  },
+  changed(status) {
+    if (JSON.stringify(state.mailComparisons) === JSON.stringify(status)) return;
+    state.mailComparisons = status;
+    for (const callback of listeners) callback(state);
+  },
+});
 const notify = () => {
   state.showingSavedCalendar = Boolean(rememberedAccess);
   savedReader.select(canEdit(state) && !state.accountClosing && !state.deletingAccount &&
@@ -236,6 +266,7 @@ const notify = () => {
     }).catch(() => {});
   }
   mailChecks?.select(mailCheckScope(), state.user?.uid || '', gmail.settings?.address || '');
+  reconciler.select();
   for (const callback of listeners) callback(state);
 };
 const idOf = () => crypto.randomUUID();
@@ -1252,6 +1283,7 @@ export const store = {
     const key = 'gmail-reader:' + scope;
     if (reader.automatic) await localSet(key, reader.provider); else await localDelete(key);
     mailChecks?.resume();
+    notify();
   },
   async disableForegroundMail() { gmailHousehold(false); await mailChecks.disable(); },
   async rememberGmailAccess(enabled) { gmailHousehold(false); await mailChecks.setRemember(enabled); },
@@ -1581,7 +1613,7 @@ window.addEventListener('offline', () => {
   mailChecks?.resume();
   notify();
 });
-document.addEventListener('visibilitychange', () => { mailChecks?.resume(); if (calendarSync) calendarSync.resume(); });
+document.addEventListener('visibilitychange', () => { reconciler.select(); mailChecks?.resume(); if (calendarSync) calendarSync.resume(); });
 window.addEventListener('pageshow', event => { if (event.persisted) mailChecks?.resume(); });
 window.addEventListener('storage', async (e) => {
   if (scope !== 'demo:example' || e.key !== demoKey) return;

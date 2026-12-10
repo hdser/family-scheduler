@@ -39,6 +39,13 @@ test('Spark schedule transactions merge independent fields, identify conflicts a
   })) {
     assert.equal((await write(collection, 'sample', { create: true, fields, idempotencyKey: crypto.randomUUID() })).revision, 1);
   }
+  const copy = 'email-' + 'e'.repeat(64), keeper = 'r:weekly:2026-10-17';
+  await write('events',copy,{create:true,fields:{title:'Choir invitation',start:'2026-10-17T17:00'}});
+  await write('events',copy,{revision:1,create:false,fields:{hidden:true,mailDuplicateOf:keeper}});
+  const attached = (await getDocFromServer(doc(db,'households',householdId,'events',copy))).data();
+  assert.equal(attached.mailDuplicateOf,keeper);
+  assert.equal(attached.hidden,true);
+  await write('events',copy,{revision:2,create:false,fields:{hidden:false},base:{hidden:true}});
   const create = {
     create: true, idempotencyKey: crypto.randomUUID(),
     fields: {

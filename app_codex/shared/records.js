@@ -44,7 +44,7 @@ export const collections = ['people', 'events', 'routine', 'todos', 'timetable',
 const fieldLists = {
   people: 'name kind color colour initial useProfileColor',
   events:
-    'title short personIds kid club kind start end meet place notes optional status team series games rsvpBy rsvpUrl infoUrl infoLabel attend attendBy attendAt hidden hiddenAt cancelReason statusByHand cancelsRoutine overrideRoutine',
+    'title short personIds kid club kind start end meet place notes optional status team series games rsvpBy rsvpUrl infoUrl infoLabel attend attendBy attendAt hidden hiddenAt mailDuplicateOf cancelReason statusByHand cancelsRoutine overrideRoutine',
   routine: 'kid personIds club kind label day start end place note yieldsTo from to',
   todos: 'title kid personIds club priority due dueLabel detail url linkLabel eventId done doneAt',
   timetable: 'person personId personIds club kind label day date start end place note from to',
@@ -59,7 +59,7 @@ export function scheduleFields(collection, row) {
     .map(key => [key, row[key]]));
 }
 const humanOnly = new Set(
-  'attend attendBy attendAt statusByHand hidden hiddenAt cancelReason yieldsTo done doneAt cancelsRoutine overrideRoutine useProfileColor'.split(
+  'attend attendBy attendAt statusByHand hidden hiddenAt mailDuplicateOf cancelReason yieldsTo done doneAt cancelsRoutine overrideRoutine useProfileColor'.split(
     ' ',
   ),
 );

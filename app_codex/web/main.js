@@ -677,7 +677,10 @@ async function handle(t) {
   if (a === 'import-reader') {
     const family = s.household?.id, user = s.user?.uid, parent = stack.at(-1);
     await store.readerReady;
-    if (family === s.household?.id && user === s.user?.uid && stack.at(-1) === parent) open({name:a});
+    if (family === s.household?.id && user === s.user?.uid && stack.at(-1) === parent) {
+      const provider = s.foregroundMail?.waitingForReader;
+      open({name:a,...(provider ? {choice:'personal-' + provider,resumeProvider:provider} : {})});
+    }
     return;
   }
   if (a === 'email-copies') return open({name:'email-copies'});
@@ -686,7 +689,9 @@ async function handle(t) {
     const hide = value !== 'show';
     if (!pair || (hide && pair.original?.occurrenceId !== value) || Boolean(pair.copy.hidden) === hide)
       throw Error('The calendar changed. Reopen Duplicate events.');
-    await store.patch('events',id,{hidden:hide},{hidden:pair.copy.hidden ?? null});
+    const fields = hide ? {hidden:true,mailDuplicateOf:value} : {hidden:false};
+    const base = hide ? {hidden:pair.copy.hidden ?? null,mailDuplicateOf:pair.copy.mailDuplicateOf ?? null} : {hidden:true};
+    await store.patch('events',id,fields,base);
     drawSheet(true);
     notify(hide ? 'Email copy hidden.' : 'Email copy is visible again.');
     return;

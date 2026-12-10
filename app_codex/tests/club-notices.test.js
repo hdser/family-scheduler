@@ -100,3 +100,64 @@ test('translated optional invitations keep the original activity, attendance and
   assert.equal(emailCopies(calendar)[0].original.id,original.id);
   assert.equal(original.notes,'Bring knee pads.');
 });
+
+test('two weekly invitations and a translated extra practice keep the family entries',async()=>{
+  const {emailCopies,invitationPair} = await import('../web/notice-matches.js');
+  const {eligiblePair} = await import('../web/mail-reconciliation.js');
+  const {compareMailCopies} = await import('../shared/ai-extract.js');
+  const weekly = (id,day,place) => ({id,day,place,label:'Basket',start:'17:00',end:'18:00',personIds:['max'],club:'hoops'});
+  const dates = ['2026-12-15T17:00','2026-12-17T17:00','2026-12-12T10:30'];
+  const events = dates.map((start,i) => ({id:'email-' + String(i).repeat(64),start,
+    title:['Träning – BB50 Pojkar','*Träning','F15: Extra träning med F16'][i],
+    personIds:[i < 2 ? 'max' : 'mira'],place:['Birch Hall C','Birch Hall B',''][i],club:i < 2 ? 'hoops' : 'volley'}));
+  const canonical = {id:'extra',start:dates[2],end:'2026-12-12T12:00',title:'Extra volleyball training (U16)',
+    personIds:['mira'],optional:true,club:'volley',attendBy:{mira:'going'},place:'Birch Hall'};
+  const s = {...context,household:{timezone:context.timezone},events:[...events,canonical],routine:[weekly('tue',2,'Birch Hall C'),weekly('thu',4,'Birch Hall B')]};
+  const pairs = emailCopies(s);
+  assert.deepEqual(pairs.map(p=>p.original.occurrenceId),['r:tue:2026-12-15','r:thu:2026-12-17','extra']);
+  assert.ok(pairs.every(eligiblePair));
+  const reader = {provider:'anthropic',key:'test',model:'claude-haiku-4-5'};
+  const fake = decisions => async(_url,options) => {
+    const body = JSON.parse(options.body), name = body.tool_choice.name;
+    assert.equal(name,'compare_schedule_invitations');
+    const sent = JSON.parse(body.messages[0].content[0].text);
+    assert.deepEqual(sent.pairs.map(p=>p.scheduled.source),['weekly practice','weekly practice','family calendar event']);
+    assert.ok(!JSON.stringify(sent).includes('attendBy'));
+    return Response.json({stop_reason:'tool_use',content:[{type:'tool_use',name,input:{decisions}}]});
+  };
+  const prompts = pairs.map(p=>invitationPair(s,p));
+  assert.deepEqual(await compareMailCopies(reader,prompts,undefined,fake([{pair:3,outcome:'same'},{pair:1,outcome:'same'},{pair:2,outcome:'separate'}])),['same','separate','same']);
+  await assert.rejects(compareMailCopies(reader,prompts,undefined,fake([{pair:1,outcome:'same'}])),/could not finish/);
+  const [first] = pairs;
+  for (const edit of [{meet:'16:30'},{place:'West Hall'},{attendBy:{max:'not'}},{hidden:false},{end:'2026-12-15T19:00'}])
+    assert.equal(eligiblePair({...first,copy:{...first.copy,...edit}}),false);
+  for (const {copy,original} of pairs) {
+    const [planned] = await planForward('Training invitation',context,s,[{collection:'events',intent:'confirm',matchedId:original.occurrenceId,fields:copy}]);
+    assert.equal(planned.exists,true); assert.equal(planned.id,original.occurrenceId);
+  }
+  assert.equal(canonical.attendBy.mira,'going');
+});
+
+test('a late match from a previous family or a changed venue cannot hide a current event',async()=>{
+  const {mailReconciliation} = await import('../web/mail-reconciliation.js');
+  const start = '2026-12-17T17:00', copy = {id:'email-'+'0'.repeat(64),title:'Training',start,place:'Birch Hall',personIds:['max']};
+  const keeper = {...copy,id:'original',title:'Basket'};
+  const state = {...context,household:{timezone:context.timezone},events:[copy,keeper]};
+  const reader = {provider:'anthropic',automatic:true};
+  let connected = true, archived = 0, saved = 0;
+  for (const change of ['venue','switch']) {
+    keeper.place = copy.place; connected = true;
+    const started = Promise.withResolvers(), decision = Promise.withResolvers();
+    const reconciler = mailReconciliation({state,session:() => connected ? {scope:'one',reader} : null,
+      load:async()=>({}),save:async()=>{ saved++; },archive:async()=>{ archived++; },changed:()=>{},
+      compare:async()=>{ started.resolve(); return decision.promise; }});
+    reconciler.select(); await started.promise;
+    if (change === 'venue') keeper.place = 'South Hall';
+    else { connected = false; reconciler.select(); }
+    decision.resolve(['same']);
+    await new Promise(resolve=>setTimeout(resolve,30));
+    connected = false; reconciler.select();
+  }
+  assert.equal(archived,0);
+  assert.equal(saved,1);
+});

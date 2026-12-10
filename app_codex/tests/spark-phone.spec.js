@@ -753,6 +753,7 @@ test('a caregiver can return to their original household and clear its trusted o
 
 test('the remembered Claude reader compares two differently worded notices after the phone app reopens', async ({page,context}) => {
   const inbox = 'reader.fixture@gmail.com', key = 'fixture-browser-reader-secret', calls = [];
+  const comparisons = [];
   const notices = {one:'Extra volleyball training',two:'F15: Extra träning med F16',fresh:'Club newsletter'};
   let release, arrived;
   const waiting = new Promise(resolve => { release = resolve; });
@@ -778,13 +779,18 @@ test('the remembered Claude reader compares two differently worded notices after
     expect(request.headers()['x-api-key']).toBe(key);
     expect(body.model).toBe('claude-sonnet-4-6');
     const sent = JSON.parse(body.messages[0].content[0].text);
+    if (body.tool_choice.name === 'compare_schedule_invitations') {
+      comparisons.push(sent.pairs);
+      return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:body.tool_choice.name,
+        input:{decisions:sent.pairs.map(({pair})=>({pair,outcome:'same'}))}}]}});
+    }
     calls.push(sent);
     if (sent.notice.includes(notices.fresh))
       return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:'suggest_schedule',input:{candidates:[]}}]}});
     const second = sent.notice.includes(notices.two);
     if (!second) await waiting;
     const person = sent.context.people.find(p => p.name === 'Robin').id;
-    const candidate = {collection:'events',certain:true,intent:'add',
+    const candidate = {collection:'events',certain:true,intent:second ? 'confirm' : 'add',
       ...(second ? {scheduledItem:sent.context.scheduled?.[0]?.id} : {}),
       fields:{title:second ? notices.two : notices.one,personIds:[person],place:'Birch Hall',
         start:'2026-12-12T10:30',end:second ? '2026-12-12' : '2026-12-12T12:00',optional:true}};
@@ -864,20 +870,32 @@ test('the remembered Claude reader compares two differently worded notices after
   await sheet.getByLabel('Place',{exact:true}).fill('Birch Hall');
   await button(sheet,'Add event').click();
   await expect(sheet.getByRole('heading',{name:'Volleyball from family schedule'})).toBeVisible();
-  await openSettings(reopened);
-  await sheet.getByRole('button',{name:/^Email forwarding/}).click();
-  await sheet.getByRole('button',{name:/Review duplicate events/}).click();
-  await expect(sheet.getByRole('heading',{name:notices.one,exact:true})).toBeVisible();
-  await expect(sheet.getByRole('button',{name:/Volleyball from family schedule/})).toBeVisible();
-  await button(sheet,'Hide email copy').click();
-  await expect(button(sheet,'Show email copy again')).toBeVisible();
+  await expect.poll(() => comparisons.length).toBe(1);
+  expect(comparisons[0][0].scheduled).toMatchObject({title:'Volleyball from family schedule',source:'family calendar event'});
+  expect(comparisons[0][0].invitation).toMatchObject({title:notices.one,source:'email invitation'});
   await reopened.goto('/?calendar=day&date=2026-12-12');
   await expect(reopened.locator('.planner-agenda')).toContainText('Volleyball from family schedule');
   await expect(reopened.locator('.planner-agenda')).not.toContainText(notices.one);
+  await openSettings(reopened);
+  await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await sheet.getByRole('button',{name:/Matched invitations/}).click();
+  await expect(sheet.getByRole('heading',{name:'Volleyball from family schedule',exact:true})).toBeVisible();
+  await button(sheet,'Show email copy again').click();
+  await expect(sheet.getByText('Kept as a separate event',{exact:true})).toBeVisible();
+  await reopened.goto('/?calendar=day&date=2026-12-12');
+  await expect(reopened.locator('.planner-agenda')).toContainText(notices.one);
+  expect(comparisons).toHaveLength(1);
   await openSettings(reopened); await sheet.locator('[data-action=import-reader]').click();
   await expect(sheet.getByLabel('Remember API key on this device')).toBeChecked();
   await expect(sheet.getByLabel('Anthropic API key')).toHaveValue('');
   await button(sheet,'Forget saved key').click();
   await expect(button(sheet,'Forget saved key')).toHaveCount(0);
   expect(await readStored(reopened)).toBeNull();
+  await reopened.reload();
+  await openSettings(reopened);
+  await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await button(sheet,'Connect Claude').click();
+  await expect(sheet.locator('[name=reader]')).toHaveValue('personal-anthropic');
+  await expect(sheet.getByLabel(/Use Claude for Gmail checks/)).toBeChecked();
+  await expect(sheet.getByLabel('Remember API key on this device')).not.toBeChecked();
 });

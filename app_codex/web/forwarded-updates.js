@@ -11,7 +11,6 @@ const isReply = title => /\b(?:rsvp|reply|respond|answer|svara|osa)\b/iu.test(ti
 export async function planForward(text, context, schedule, aiRows) {
   if (aiRows) {
     if (aiRows.some(row => row.intent === 'update' || row.intent === 'cancel')) return null;
-    if (aiRows.some(row => row.intent !== 'add') && requiresMailReview(text)) return null;
   } else if (requiresMailReview(text)) return null;
   const candidates = aiRows ? assignNoticeClubs(structuredClone(aiRows),schedule.clubs,text,context.sender,context.publicTeam) : parseClubNotice(text,{...context,clubs:schedule.clubs});
   if (!candidates.length) return [];

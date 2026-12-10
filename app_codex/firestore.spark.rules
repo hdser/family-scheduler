@@ -371,7 +371,7 @@ service cloud.firestore {
           && recordText(d,'color',32) && recordText(d,'colour',32) && recordText(d,'initial',32);
       }
       function recordEvent(d) {
-        return recordKeys(d, ['title','short','personIds','kid','club','kind','start','end','meet','place','notes','optional','status','team','series','games','rsvpBy','rsvpUrl','infoUrl','infoLabel','attend','attendBy','attendAt','hidden','hiddenAt','cancelReason','statusByHand','cancelsRoutine','overrideRoutine','wasPossible'])
+        return recordKeys(d, ['title','short','personIds','kid','club','kind','start','end','meet','place','notes','optional','status','team','series','games','rsvpBy','rsvpUrl','infoUrl','infoLabel','attend','attendBy','attendAt','hidden','hiddenAt','mailDuplicateOf','cancelReason','statusByHand','cancelsRoutine','overrideRoutine','wasPossible'])
           && (recordLabel(d,'title') || recordIdOK(d.get('cancelsRoutine','')) || recordIdOK(d.get('overrideRoutine','')))
           && recordWall(d.start) && recordWallOptional(d,'end') && (d.get('end',null) in [null,''] || d.end >= d.start)
           && (d.get('meet',null) in [null,''] || recordTime(d.meet))
@@ -383,7 +383,7 @@ service cloud.firestore {
           && recordText(d,'short',1000) && recordText(d,'kid',1000) && recordText(d,'club',1000) && recordText(d,'kind',1000)
           && recordText(d,'team',1000) && recordText(d,'series',1000) && recordText(d,'place',1000) && recordText(d,'notes',3000)
           && recordWallOptional(d,'rsvpBy') && recordLink(d,'rsvpUrl') && recordLink(d,'infoUrl') && recordText(d,'infoLabel',1000)
-          && recordText(d,'attendAt',1000) && recordText(d,'hiddenAt',1000) && recordText(d,'cancelReason',1000)
+          && recordText(d,'attendAt',1000) && recordText(d,'hiddenAt',1000) && recordText(d,'mailDuplicateOf',1000) && recordText(d,'cancelReason',1000)
           && recordText(d,'cancelsRoutine',1000) && recordText(d,'overrideRoutine',1000);
       }
       function recordSession(d, c) {

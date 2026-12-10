@@ -308,6 +308,13 @@ test('Claude sees the scheduled practice and its reply stays linked to that Thur
     assert.equal(reply.fields.url,invitation.fields.rsvpUrl);
     const replay = await planForward(text,{sender},{...state,todos:[{...reply.fields,title:'Answer club',done:true,id:reply.id}]},rows);
     assert.ok(replay.every(row => row.exists));
+    const [confirmation] = await read({collection:'events',certain:true,intent:'confirm',scheduledItem:'s1',fields:{}});
+    assert.deepEqual(confirmation.warnings,[]);
+    assert.deepEqual(confirmation.fields.personIds,['secret-id']);
+    assert.equal(confirmation.fields.title,'Basket');
+    assert.equal(confirmation.fields.start,'2026-12-17T17:00');
+    const invalid = await read({collection:'events',certain:true,intent:'confirm',fields:{}});
+    assert.equal(await planForward(text,{sender},state,invalid),null);
     const wrongAlias = await read({...invitation,scheduledItem:'s100'});
     assert.equal(await planForward(text,{sender},state,wrongAlias),null);
   } finally { clearReader(); }
