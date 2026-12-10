@@ -48,39 +48,37 @@ export function forwardedMailView(s, m) {
 }
 
 function weekScanView(s,m) {
-  const title = 'Last 7 days', messages = m.messages || [];
-  if (m.loading) return [title,'<p role="status">Scanning Gmail… ' + messages.length + ' checked.</p>'];
-  const groups = [
-    ['missing','Possibly missing'], ['review','Needs review'],
-    ['scheduled','Already on the schedule'], ['empty','No schedule items found'],
-  ];
-  const sections = groups.map(([key,label]) => {
-    const items = messages.filter(message => weekScanResult(s,message) === key);
-    if (!items.length) return '';
-    return '<section class="form-section"><h3>' + H(label) + ' (' + items.length + ')</h3>' +
-      items.map(mail => {
-        const received = new Date(mail.receivedAt).toLocaleDateString(undefined,{timeZone:s.household.timezone,month:'short',day:'numeric'});
-        const titles = (mail.rows || []).filter(row => key !== 'missing' || !row.exists).map(row => row.fields.title);
-        const row = rowButton(mail.subject || '(No subject)',[received,...titles].join(' · '),'review-forwarded-mail',mail.id);
-        if (key !== 'review' && key !== 'empty') return row;
+  const title = 'Last 7 days', {checked=0,added=0,existing=0,noItems=0} = m.totals || {};
+  const count = (n,one,many) => n + ' ' + (n === 1 ? one : many);
+  if (m.loading) return [title,'<p role="status">Checking Gmail · ' + checked + ' checked · ' + added + ' added</p>'];
+  const heading = added ? 'Added ' + count(added,'calendar item','calendar items') :
+    (!checked && !m.error ? 'No matching emails this week' : 'No new calendar items added');
+  const summary = '<h3>' + heading + '</h3><p class="hint">' +
+    [count(checked,'email','emails') + ' checked', existing && count(existing,'item','items') + ' already on the schedule',
+      noItems && count(noItems,'email','emails') + ' with no schedule items'].filter(Boolean).join(' · ') + '</p>';
+  const preview = (m.addedPreview || []).map(item => H(item.title) + ' · ' +
+    H(dateLabel(item.date,{month:'short',day:'numeric'})));
+  if (added > preview.length) preview.push('And ' + (added - preview.length) + ' more on your schedule');
+  const saved = preview.length ? '<ul>' + preview.map(line => '<li>' + line + '</li>').join('') + '</ul>' : '';
+  const messages = m.messages || [];
+  const review = messages.length ? '<section class="form-section"><h3>Needs review (' + messages.length + ')</h3>' +
+    messages.map(mail => {
+      const subject = mail.subject || '(No subject)';
+      if (mail.reason === 'unreadable') {
         const original = new URL('https://mail.google.com/mail/u/');
         original.searchParams.set('authuser',s.settings.gmailForwarding.address.split('+')[0] + '@gmail.com');
         original.hash = 'all/' + encodeURIComponent(mail.id);
-        return row + external('Open original in Gmail',original.href,'external','text-button');
-      }).join('') + '</section>';
-  }).join('');
-  const summary = m.error ? '<p role="alert">Scan incomplete. ' + H(m.error) + '</p>' :
-    messages.length ? '<p role="status">Checked ' + messages.length + (messages.length === 1 ? ' email.' : ' emails.') + ' Choose a notice to see its details.</p>' :
-    '<p role="status">No matching emails in the last seven days.</p>';
-  const scope = 'Includes mail sent to ' + s.settings.gmailForwarding.address +
-    (s.settings.gmailSources?.length ? ' and notices from your selected senders.' : '.');
-  return [title,summary + '<p class="hint">' + H(scope) + '</p>' + sections + btn('Scan again','gmail-week-retry',{disabled:!s.online})];
-}
-
-export function weekScanResult(s,mail) {
-  if (mail.result === 'missing' && mail.rows.every(row => row.exists || s[row.collection].some(item => item.id === row.id)))
-    return 'scheduled';
-  return mail.result;
+        return external(subject + ' · Read original in Gmail',original.href);
+      }
+      const reasons = {sender:'Confirm this sender’s notice',change:'Choose which event to update',
+        reader:'Your AI reader could not process this notice'};
+      const reason = reasons[mail.reason] || 'Check the schedule details';
+      return rowButton(subject,reason,'review-forwarded-mail',mail.id);
+    }).join('') + '</section>' :
+    (checked && !m.error ? '<p>No notices need review.</p>' : '');
+  const error = m.error ? '<p role="alert">Scan incomplete. ' + H(m.error) + '</p>' +
+    btn('Retry scan','gmail-week-retry',{disabled:!s.online}) : '';
+  return [title,summary + saved + error + review];
 }
 
 function itemDate(row) {

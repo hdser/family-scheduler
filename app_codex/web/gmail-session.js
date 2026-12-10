@@ -188,7 +188,7 @@ export function gmailSession(clientId, isMember, accessChanged) {
         pageToken = await gmailRequest(() => readAutomaticPage(grant.value,address,{from,end,pageToken},async message => {
           signal.throwIfAborted();
           ensure(current);
-          if (seen.has(message.id)) return;
+          if (seen.has(message.id) || hidden.has(message.id)) return;
           seen.add(message.id);
           await onMessage(message,active);
         },signal,isMember,sources,true),current,grant);
@@ -209,7 +209,8 @@ export function gmailSession(clientId, isMember, accessChanged) {
     markApplied(id, label, rows) {
       const target = rows.find(row => row.collection === 'events') || rows.find(row => row.collection === 'todos');
       if (!applied.has(id) || label !== 'Already on the schedule')
-        applied.set(id, {label, action:target && (target.collection === 'events' ? 'event' : 'task'), id:target?.id});
+        applied.set(id, {label, action:target && (target.collection === 'events' ? 'event' : 'task'), id:target?.id,
+          items:rows.map(({collection,id}) => ({collection,id}))});
       reviewed.delete(id);
     },
     scheduleReset() { applied.clear(); },

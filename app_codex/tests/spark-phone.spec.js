@@ -134,10 +134,16 @@ test('an account household combines club senders and remembers their domain on t
   expect(approvals).toBe(beforeRefresh);
 });
 
-test('the seven-day scan reviews every page and imports a missed notice only on request', async ({page}) => {
+test('the seven-day scan adds clear notices and reply deadlines automatically and only lists exceptions', async ({page}) => {
   const inbox = 'scan.fixture@gmail.com', bodies = [];
-  let failSecondPage = true;
-  const subjects = {notice:'Basketball practice', change:'Practice moved', guest:'Visitor notice', old:'Old notice'};
+  let failSecondPage = true, clearOnly = false;
+  const notices = {
+    notice:['Basketball practice','Basketball practice for Robin on 17 December 2026 from 17:00 to 18:00 at Maple Hall.'],
+    invite:['Volleyball training','Optional volleyball training for Robin on 19 December 2026 at 10:30–12:00 at North Hall.\nReply by 19 December at 10:30.'],
+    news:['Club newsletter','Thank you to all volunteers for a wonderful season.'],
+    change:['Practice moved','Practice moved to Friday at 18:00.'],
+    guest:['Visitor notice','Unapproved invitation'],old:['Old notice','Outside the scan window'],
+  };
   await page.route('https://accounts.google.com/gsi/client',route => route.fulfill({contentType:'text/javascript',
     body:"window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken:()=>callback({access_token:'fixture',expires_in:3600})})}}};"}));
   let address;
@@ -149,9 +155,10 @@ test('the seven-day scan reviews every page and imports a missed notice only on 
       const q = url.searchParams.get('q');
       expect(q).toContain('from:club.example');
       address = q.match(/to:([^ ]+)/)[1];
+      if (clearOnly) return route.fulfill({json:{messages:[{id:'notice'},{id:'invite'},{id:'news'}]}});
       if (url.searchParams.get('pageToken')) {
         if (failSecondPage) return route.fulfill({status:503,json:{error:{message:'unavailable'}}});
-        return route.fulfill({json:{messages:[{id:'notice'},{id:'change'},{id:'guest'}]}});
+        return route.fulfill({json:{messages:[{id:'notice'},{id:'invite'},{id:'news'},{id:'change'},{id:'guest'}]}});
       }
       return route.fulfill({json:{messages:[{id:'old'},{id:'notice'}],nextPageToken:'two'}});
     }
@@ -161,9 +168,7 @@ test('the seven-day scan reviews every page and imports a missed notice only on 
       payload:{mimeType:'text/plain',headers:[{name:'To',value:guest ? address : inbox},
         {name:'From',value:guest ? 'visitor@example.org' : 'coach@post.club.example'},
         {name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=post.club.example'},
-        {name:'Subject',value:subjects[id]}],body:{data:Buffer.from(id === 'notice'
-          ? 'Basketball practice for Robin on 17 December 2026 from 17:00 to 18:00 at Maple Hall.'
-          : 'Practice moved to Friday at 18:00.').toString('base64url')}}}});
+        {name:'Subject',value:notices[id][0]}],body:{data:Buffer.from(notices[id][1]).toString('base64url')}}}});
   });
   await page.goto('/');
   await button(page,'Create a private household').click();
@@ -183,27 +188,35 @@ test('the seven-day scan reviews every page and imports a missed notice only on 
   await button(sheet,'Add sender').click();
   await scan();
   await expect(sheet.getByText(/^Scan incomplete/)).toBeVisible();
+  await expect(sheet.getByRole('heading',{name:'Added 1 calendar item',exact:true})).toBeVisible();
+  await expect(sheet.getByRole('listitem').filter({hasText:'Basketball practice'})).toBeVisible();
   failSecondPage = false;
-  await button(sheet,'Scan again').click();
-  await expect(sheet.getByText(/^Checked 3 emails/)).toBeVisible();
-  await expect(sheet.getByRole('heading',{name:'Possibly missing (1)'})).toBeVisible();
+  await button(sheet,'Retry scan').click();
+  await expect(sheet.getByRole('heading',{name:'Added 2 calendar items',exact:true})).toBeVisible();
+  await expect(sheet).toContainText('5 emails checked · 1 item already on the schedule · 1 email with no schedule items');
   await expect(sheet.getByRole('heading',{name:'Needs review (2)'})).toBeVisible();
-  await expect(sheet.locator('a[href$="#all/guest"]')).toHaveAccessibleName('Open original in Gmail');
-  await expect(sheet).toContainText('notices from your selected senders');
+  await expect(sheet.locator('[data-action=review-forwarded-mail]')).toHaveCount(2);
+  await expect(sheet.getByRole('button',{name:/^Practice moved.*Choose which event to update/})).toBeVisible();
+  await expect(sheet.getByRole('button',{name:/^Visitor notice.*Confirm this sender/})).toBeVisible();
+  await expect(sheet).not.toContainText('Club newsletter');
   await expect(sheet).not.toContainText('Old notice');
   await button(sheet,'Back').click();
   await expect(button(sheet,'Turn on checks')).toBeVisible();
-  await scan();
-  await sheet.getByRole('button',{name:/^Basketball practice/}).click();
-  await expect(sheet.getByRole('heading',{name:'Review email'})).toBeVisible();
-  await button(sheet,'Add selected').click();
-  await expect(sheet.getByRole('heading',{name:'Basketball practice'})).toBeVisible();
-  await page.reload(); await expect(page.locator('.household-name')).toHaveText('Week scan family');
+  await page.reload();
+  await expect(page.locator('.household-name')).toHaveText('Week scan family');
   await settings(); await scan();
-  await expect(sheet.getByRole('heading',{name:'Already on the schedule (1)'})).toBeVisible();
-  await expect(sheet.getByRole('heading',{name:/Possibly missing/})).toHaveCount(0);
-  await sheet.getByRole('button',{name:/^Basketball practice/}).click();
-  await expect(sheet.getByRole('heading',{name:'Basketball practice'})).toBeVisible();
+  await expect(sheet.getByRole('heading',{name:'No new calendar items added'})).toBeVisible();
+  await expect(sheet).toContainText('3 items already on the schedule');
+  await expect(sheet.locator('[data-action=review-forwarded-mail]')).toHaveCount(2);
+  clearOnly = true;
+  await button(sheet,'Back').click();
+  await scan();
+  await expect(sheet.getByText('No notices need review.')).toBeVisible();
+  await expect(sheet.locator('[data-action=review-forwarded-mail]')).toHaveCount(0);
+  await page.goto('/?calendar=day&date=2026-12-17');
+  await expect(page.locator('.planner-agenda button').filter({hasText:'Basketball practice'})).toHaveCount(1);
+  await page.goto('/?calendar=day&date=2026-12-19');
+  await expect(page.locator('.planner-agenda button').filter({hasText:'Volleyball training'})).toHaveCount(1);
   expect(bodies).not.toContain('guest');
   expect(bodies).not.toContain('old');
 });

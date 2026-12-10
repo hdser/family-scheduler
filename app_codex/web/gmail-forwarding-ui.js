@@ -86,9 +86,9 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
       ? rowButton(s.settings.gmailSources?.length ? 'Review emails' : 'Review forwarded mail', 'Choose older notices to add or open an item already on your schedule.', 'forwarded-mail', '', 'inbox')
       : '<p>To review mail on this device, connect the Gmail account for this address.</p>' + connect) : '') +
     (owner && s.gmailAvailable && connectedAddress(s) === address ?
-      rowButton('Scan last 7 days', 'Check recent notices against your schedule. ' +
+      rowButton('Scan last 7 days', 'Automatically add clear events and deadlines from approved senders. ' +
         (readerFor(s).mode === 'personal' && readerFor(s).automatic ? 'Approved notices use your AI reader. ' : '') +
-        'You choose what to add.', 'gmail-week-scan', '', 'calendar') +
+        'Review only the notices that need a decision.', 'gmail-week-scan', '', 'calendar') +
       '<div data-device-checks>' + deviceChecks(s) + '</div>' + firstEmailGuide : '') +
     (owner && s.privateFamily && !s.localFamily && connectedAddress(s) === address &&
       (s.gmailSyncAvailable || modal.lastGoogleRun || modal.pairPending) ? googleSyncSetup(modal, s.gmailSyncAvailable, s.online) : '') +

@@ -12,7 +12,7 @@ import { calendarCategories, normalizeCalendarPreferences, normalizeCalendarScop
 import { modalContent, submitFlow, editData, changeEntryType, itemFor, feedTeamOptions } from './flows.js';
 import { updateMemberColor } from './member-colors.js';
 import { updateSeriesPreview } from './weekly-event.js';
-import { canReadForwardedMail, openEmailReview, updateEmailSelection, weekScanResult } from './email-review.js';
+import { canReadForwardedMail, openEmailReview, updateEmailSelection } from './email-review.js';
 import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
 import { exportHouseholdSchedule } from './household-import.js';
@@ -136,9 +136,9 @@ function rememberEntryDraft() {
 function clearForwardedReview(m) {
   if (m?.forwardedId) { m.rows = null; delete m.proposal; delete m.original; }
 }
-function forgetListedMail(id) {
+function forgetListedMail(id, weekOnly = false) {
   for (const modal of stack) {
-    if (modal.name === 'forwarded-mail' && modal.messages)
+    if (modal.name === 'forwarded-mail' && modal.messages && (!weekOnly || modal.weekScan))
       modal.messages = modal.messages.filter(message => message.id !== id);
   }
 }
@@ -148,6 +148,8 @@ function clearWeekScan(list) {
   delete list.scan;
   list.messages = [];
   list.loading = false;
+  delete list.totals;
+  delete list.addedPreview;
   list.error = 'Run the scan to check again.';
 }
 function open(m, replace = false, writeRoute = true) {
@@ -156,7 +158,10 @@ function open(m, replace = false, writeRoute = true) {
   }
   const parent = stack.at(-1);
   if (m.name === 'import-reader') m.fromSettings = parent?.name === 'settings';
-  if (replace && parent?.forwardedId && !parent.rows && !store.forwardedMailOutcome(parent.forwardedId)) forgetListedMail(parent.forwardedId);
+  if (replace && parent?.forwardedId && !parent.rows) {
+    const applied = store.forwardedMailOutcome(parent.forwardedId);
+    forgetListedMail(parent.forwardedId, Boolean(applied));
+  }
   if (m.name === 'describe' && parent?.name === 'add') {
     parent.descriptionDraft ??= m;
     m = parent.descriptionDraft;
@@ -626,15 +631,22 @@ async function loadForwardedMail(list, more) {
 async function scanRecentMail(list) {
   const scan = new AbortController();
   list.scan = scan;
+  list.totals = {checked:0,added:0,existing:0,noItems:0};
+  list.addedPreview = [];
   list.loading = true;
   list.messages = [];
   list.error = '';
   drawSheet(true);
   try {
-    await store.scanRecentMail(scan.signal, message => {
+    await store.scanRecentMail(scan.signal, (result, review) => {
       if (scan.signal.aborted || stack.at(-1) !== list) return;
-      list.messages.push(message);
+      list.totals.checked++;
+      for (const key of ['existing','noItems']) list.totals[key] += result[key] || 0;
+      if (review) list.messages.push(review);
       drawSheet();
+    }, (title,date) => {
+      list.totals.added++;
+      if (list.addedPreview.length < 3) list.addedPreview.push({title,date});
     });
   } catch (error) {
     if (!scan.signal.aborted) list.error = error.message || 'Gmail could not finish this scan.';
@@ -767,23 +779,11 @@ async function handle(t) {
   if (a === 'review-forwarded-mail') {
     const list = stack.at(-1), message = list?.messages?.find(mail => mail.id === id);
     if (!canReadForwardedMail(s) || !message) throw Error('Refresh your forwarded emails and open the message again.');
-    const target = message.rows?.[0];
-    if (list.weekScan && weekScanResult(s,message) === 'scheduled' && target)
-      return open({name:target.collection === 'events' ? 'event' : 'task',id:target.id});
     const outcome = !list.weekScan && store.forwardedMailOutcome(id);
     if (outcome?.action) return open({name:outcome.action,id:outcome.id});
     const active = () => stack.at(-1) === list && canReadForwardedMail(s) &&
       s.user?.uid === list.user && s.household?.id === list.household;
     const {text:source,sender} = await store.readForwardedMail(id);
-    if (active() && list.weekScan && message.result === 'missing') {
-      const rows = structuredClone(message.rows).map(row => {
-        const saved = row.exists || s[row.collection].some(item => item.id === row.id);
-        const relatedEventId = row.fields.eventId;
-        if (relatedEventId && message.rows.some(event => event.id === relatedEventId)) delete row.fields.eventId;
-        return {...row,saved,selected:!saved,needsReview:[],relatedEventId};
-      });
-      return open({name:'email-review',household:list.household,user:list.user,forwardedId:id,rows});
-    }
     if (active() && readerFor(s).mode !== 'rules') {
       return readWithAi({s,store,m:{forwardedId:id,sender,receivedAt:message.receivedAt},open:next => { if (active()) open(next); }}, {text:source});
     }

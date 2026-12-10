@@ -213,7 +213,7 @@ export async function readAutomaticPage(token, address, {from, end, pageToken}, 
         }
         if (!approvedForward(meta,address,approvedLabel,isMember)) {
           const summary = includeForReview && matchingSummary(meta,id,address,sources);
-          if (summary) await onMessage({...summary, needsReview:true});
+          if (summary) await onMessage({...summary, needsReview:true, reviewReason:'sender'});
           continue;
         }
       }
@@ -223,7 +223,7 @@ export async function readAutomaticPage(token, address, {from, end, pageToken}, 
       try { text = messageText(mail); } catch { /* Leave unreadable or oversized notices in review. */ }
       const summary = {id, receivedAt:new Date(received).toISOString(),
         subject:decodeWords(mail.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '')};
-      candidate = text ? {...summary,text,sender:messageSender(mail)} : {...summary,needsReview:true};
+      candidate = text ? {...summary,text,sender:messageSender(mail)} : {...summary,needsReview:true,reviewReason:'unreadable'};
     } catch (error) {
       if (error.status !== 404) throw error;
     }

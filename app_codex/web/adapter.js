@@ -5,6 +5,7 @@ import { calendarConnection } from './calendar-connection.js';
 import { updateTracker } from './schedule-updates.js';
 import { planForward } from './forwarded-updates.js';
 import { dayKey } from '../shared/schedule.js';
+import { mailChangesSchedule } from '../shared/mail-import.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
 import { familyMetadata, initialPrivateRows, importPrivateSchedule, migrationMatches, privateData, privateLink, privateRecord, readPrivateLink, scheduleForMigration } from './private-agenda.js';
 import { deviceFamily, forgetTrustedFamily, hasDeviceFamily, logoStorageKey, readDeviceLogoPack, readTrustedFamily, saveTrustedFamily, updateDeviceLogoPack } from './private-device.js';
@@ -128,12 +129,12 @@ function reportScheduleUpdate(batch) {
 }
 const changes = updateTracker(reportScheduleUpdate);
 async function planGmailNotice(message,active) {
-  if (message.needsReview) return null;
+  if (message.needsReview) return {reason:message.reviewReason};
   const context = {today:dayKey(message.receivedAt,state.household.timezone),timezone:state.household.timezone,people:state.people};
   const text = 'Subject: ' + message.subject + '\nDate: ' + context.today + '\n\n' + message.text;
   context.sender = message.sender;
   context.publicTeam = await publicSenderTeam(text,message.sender);
-  if (!active()) return null;
+  if (!active()) return {};
   let proposed;
   const reader = readerFor(state);
   if (reader.mode === 'personal' && reader.automatic) {
@@ -141,11 +142,43 @@ async function planGmailNotice(message,active) {
     try {
       proposed = await personalRows(state,{text},message.receivedAt,undefined,message.sender);
     } catch {
-      // Preserve the original in Review forwarded mail; repeated Gmail checks must not repeatedly bill for a rejected import.
-      return null;
+      return {reason:'reader'};
     }
   }
-  return planForward(text,context,state,proposed);
+  const rows = await planForward(text,context,state,proposed);
+  if (rows) return {rows};
+  const change = proposed ? proposed.some(row => ['cancel','update'].includes(row.intent)) : mailChangesSchedule(text);
+  return {reason:change ? 'change' : 'details'};
+}
+async function applyGmailNotice(message, authorized, onAdded) {
+  const generation = epoch, address = gmail.settings?.address;
+  const active = () => authorized() && epoch === generation && Boolean(address) &&
+    gmail.settings?.address === address && state.role === 'owner';
+  if (!active()) return;
+  const previous = gmail.outcome(message.id)?.items;
+  if (previous?.length && previous.every(({collection,id}) => state[collection].some(item => item.id === id)))
+    return {existing:previous.length,unchanged:1};
+  const {rows,reason} = await planGmailNotice(message,active);
+  if (!active()) return;
+  if (!rows) return {review:1,reason};
+  if (!rows.length) return {noItems:1};
+  let added = 0;
+  for (const row of rows) {
+    if (!active()) return;
+    if (row.exists || state[row.collection].some(item => item.id === row.id)) continue;
+    try {
+      await live('records/' + row.collection + '/' + row.id, {fields:row.fields,base:{},revision:0,create:true,
+        idempotencyKey:idOf()}, 'POST');
+    } catch (error) {
+      if (error.status === 409) continue;
+      throw error;
+    }
+    added++;
+    if (active()) onAdded?.(row.fields.title, row.fields.start || row.fields.due);
+  }
+  if (!active()) return;
+  gmail.markApplied(message.id, added ? 'Added to schedule' : 'Already on the schedule', rows);
+  return {added, existing:rows.length - added, unchanged:added ? 0 : 1};
 }
 async function waitingForMailReader() {
   const expected = await localGet('gmail-reader:' + scope);
@@ -165,27 +198,7 @@ const mailChecks = state.gmailAvailable ? foregroundMail({
     reportScheduleUpdate({count:1, at:Date.now(), lines:[{title:count === 1 ? 'One email needs review' : count + ' emails need review',
       detail:'Open Email forwarding → Review forwarded mail.'}]});
   },
-  async receive(message,active) {
-    const generation = epoch, address = gmail.settings?.address;
-    if (!active() || !address || state.role !== 'owner') return;
-    const rows = await planGmailNotice(message,() => active() && epoch === generation && gmail.settings?.address === address && state.role === 'owner');
-    if (!rows) return {review:1};
-    if (!rows.length) return {noItems:1};
-    let added = 0;
-    for (const row of rows) {
-      const {id} = row;
-      if (!active() || epoch !== generation || gmail.settings?.address !== address || state.role !== 'owner') return;
-      if (row.exists || state[row.collection].some(item => item.id === id)) continue;
-      try {
-        await live('records/' + row.collection + '/' + id, {fields:row.fields,base:{},revision:0,create:true,
-          idempotencyKey:idOf()}, 'POST');
-        added++;
-      } catch (error) { if (error.status !== 409) throw error; }
-    }
-    if (active() && epoch === generation)
-      gmail.markApplied(message.id, added ? 'Added to schedule' : 'Already on the schedule', rows);
-    return {added, unchanged:added ? 0 : 1};
-  },
+  receive:applyGmailNotice,
 }) : null;
 function mailCheckScope() {
   const address = gmail.settings?.address;
@@ -1255,7 +1268,7 @@ export const store = {
     if (mailChecks?.restoring) await mailChecks.restoring;
     return gmail.list(gmailHousehold(), pageToken);
   },
-  async scanRecentMail(signal, report) {
+  async scanRecentMail(signal, report, onAdded) {
     const household = gmailHousehold(), generation = epoch;
     if (mailChecks?.restoring) await mailChecks.restoring;
     if (await waitingForMailReader()) throw Error('Open Import reader and re-enter your API key to scan with your chosen reader.');
@@ -1263,11 +1276,10 @@ export const store = {
     if (generation !== epoch || gmailHousehold() !== household) throw Error('The active household changed.');
     await gmail.scanWeek(household,async (message, authorized) => {
       const active = () => authorized() && epoch === generation && state.role === 'owner';
-      if (!active()) return;
-      const rows = await planGmailNotice(message,active);
-      if (!active()) return;
-      report({id:message.id,subject:message.subject,receivedAt:message.receivedAt,rows,
-        result:!rows ? 'review' : !rows.length ? 'empty' : rows.every(row => row.exists) ? 'scheduled' : 'missing'});
+      const result = await applyGmailNotice(message,active,onAdded);
+      if (result && active()) report(result,result.review ? {
+        id:message.id,subject:message.subject,receivedAt:message.receivedAt,reason:result.reason,
+      } : undefined);
     },signal);
   },
   get gmailAuthorized() { return gmail.authorized; },
