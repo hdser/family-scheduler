@@ -352,7 +352,7 @@ test('a forward from an unlisted sender can be reviewed and saved to the family 
   await sheet.getByLabel('Anthropic API key').fill('fictional-test-key');
   await button(sheet,'Use this reader').click();
   await sheet.getByRole('button',{name:/^Email forwarding/}).click();
-  await sheet.getByRole('button',{name:/^Review emails/}).click();
+  await sheet.getByRole('button',{name:/^Review forwarded mail/}).click();
   await sheet.getByRole('button',{name:/Concert venue/}).click();
   await button(sheet,'Update an existing event').click();
   const select = sheet.getByLabel('Existing event');
