@@ -26,6 +26,7 @@ function emptyForwardedMail(address, hasMatches, sources) {
 
 export function forwardedMailView(s, m) {
   if (!canReadForwardedMail(s)) return ['Forwarded emails', empty('Connect Gmail in Email forwarding first.')];
+  if (m.weekScan) return weekScanView(s,m);
   const messages = m.messages || [];
   const list = messages.map(message => {
     const subject = message.subject || '(No subject)';
@@ -44,6 +45,42 @@ export function forwardedMailView(s, m) {
       (!messages.length && m.loaded && !m.nextPageToken ? emptyForwardedMail(s.settings.gmailForwarding.address, m.hasMatches, sources) : '')) +
     '<div class="actions">' + btn('Refresh', 'refresh-forwarded-mail') +
     (m.nextPageToken ? btn('Show more', 'more-forwarded-mail') : '') + '</div>')];
+}
+
+function weekScanView(s,m) {
+  const title = 'Last 7 days', messages = m.messages || [];
+  if (m.loading) return [title,'<p role="status">Scanning Gmail… ' + messages.length + ' checked.</p>'];
+  const groups = [
+    ['missing','Possibly missing'], ['review','Needs review'],
+    ['scheduled','Already on the schedule'], ['empty','No schedule items found'],
+  ];
+  const sections = groups.map(([key,label]) => {
+    const items = messages.filter(message => weekScanResult(s,message) === key);
+    if (!items.length) return '';
+    return '<section class="form-section"><h3>' + H(label) + ' (' + items.length + ')</h3>' +
+      items.map(mail => {
+        const received = new Date(mail.receivedAt).toLocaleDateString(undefined,{timeZone:s.household.timezone,month:'short',day:'numeric'});
+        const titles = (mail.rows || []).filter(row => key !== 'missing' || !row.exists).map(row => row.fields.title);
+        const row = rowButton(mail.subject || '(No subject)',[received,...titles].join(' · '),'review-forwarded-mail',mail.id);
+        if (key !== 'review' && key !== 'empty') return row;
+        const original = new URL('https://mail.google.com/mail/u/');
+        original.searchParams.set('authuser',s.settings.gmailForwarding.address.split('+')[0] + '@gmail.com');
+        original.hash = 'all/' + encodeURIComponent(mail.id);
+        return row + external('Open original in Gmail',original.href,'external','text-button');
+      }).join('') + '</section>';
+  }).join('');
+  const summary = m.error ? '<p role="alert">Scan incomplete. ' + H(m.error) + '</p>' :
+    messages.length ? '<p role="status">Checked ' + messages.length + (messages.length === 1 ? ' email.' : ' emails.') + ' Choose a notice to see its details.</p>' :
+    '<p role="status">No matching emails in the last seven days.</p>';
+  const scope = 'Includes mail sent to ' + s.settings.gmailForwarding.address +
+    (s.settings.gmailSources?.length ? ' and notices from your selected senders.' : '.');
+  return [title,summary + '<p class="hint">' + H(scope) + '</p>' + sections + btn('Scan again','gmail-week-retry',{disabled:!s.online})];
+}
+
+export function weekScanResult(s,mail) {
+  if (mail.result === 'missing' && mail.rows.every(row => row.exists || s[row.collection].some(item => item.id === row.id)))
+    return 'scheduled';
+  return mail.result;
 }
 
 function itemDate(row) {

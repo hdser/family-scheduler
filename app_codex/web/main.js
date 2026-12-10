@@ -12,7 +12,7 @@ import { calendarCategories, normalizeCalendarPreferences, normalizeCalendarScop
 import { modalContent, submitFlow, editData, changeEntryType, itemFor, feedTeamOptions } from './flows.js';
 import { updateMemberColor } from './member-colors.js';
 import { updateSeriesPreview } from './weekly-event.js';
-import { canReadForwardedMail, openEmailReview, updateEmailSelection } from './email-review.js';
+import { canReadForwardedMail, openEmailReview, updateEmailSelection, weekScanResult } from './email-review.js';
 import { downloadCalendar } from './match-calendars.js';
 import { saveFile } from './file-export.js';
 import { exportHouseholdSchedule } from './household-import.js';
@@ -142,6 +142,14 @@ function forgetListedMail(id) {
       modal.messages = modal.messages.filter(message => message.id !== id);
   }
 }
+function clearWeekScan(list) {
+  if (!list?.weekScan) return;
+  list.scan?.abort();
+  delete list.scan;
+  list.messages = [];
+  list.loading = false;
+  list.error = 'Run the scan to check again.';
+}
 function open(m, replace = false, writeRoute = true) {
   if (s.household && !canEdit(s) && ['edit', 'add', 'describe', 'calendar-entry', 'email-review', 'import', 'ai-review', 'import-reader'].includes(m.name)) {
     m = { name: 'unavailable', message: 'A caregiver with edit access can add or change household items.' };
@@ -249,6 +257,7 @@ function dismiss() {
       if (modal.name === 'private-link') delete modal.link;
       if (modal.name === 'comparison-result') delete modal.report;
       if (modal.name === 'forwarded-mail') {
+        clearWeekScan(modal);
         delete modal.messages;
         delete modal.nextPageToken;
         delete modal.loaded;
@@ -477,6 +486,7 @@ function draw() {
   loadSymbols(s, draw);
   if (stack.some(m => (m.name === 'forwarded-mail' || m.forwardedId) &&
       (!canReadForwardedMail(s) || m.household !== s.household?.id || m.user !== s.user?.uid))) dismiss();
+  if (stack.some(m => m.weekScan && m.sourceScope !== JSON.stringify([familyMailAddress(s),s.settings?.gmailSources]))) dismiss();
   void syncScheduleSymbols(s, store.importSchedule, notify);
   if (scope && s.household?.id !== scope) {
     historyModals.clear();
@@ -613,9 +623,32 @@ async function loadForwardedMail(list, more) {
     }
   }
 }
+async function scanRecentMail(list) {
+  const scan = new AbortController();
+  list.scan = scan;
+  list.loading = true;
+  list.messages = [];
+  list.error = '';
+  drawSheet(true);
+  try {
+    await store.scanRecentMail(scan.signal, message => {
+      if (scan.signal.aborted || stack.at(-1) !== list) return;
+      list.messages.push(message);
+      drawSheet();
+    });
+  } catch (error) {
+    if (!scan.signal.aborted) list.error = error.message || 'Gmail could not finish this scan.';
+  } finally {
+    if (list.scan === scan) {
+      delete list.scan;
+      list.loading = false;
+      if (stack.at(-1) === list) drawSheet(true);
+    }
+  }
+}
 function refreshVisibleForwardedMail() {
   const list = stack.at(-1);
-  if (list?.name !== 'forwarded-mail' || list.paged || document.hidden || !s.online ||
+  if (list?.name !== 'forwarded-mail' || list.weekScan || list.paged || document.hidden || !s.online ||
       !store.gmailAuthorized || !canReadForwardedMail(s) || list.household !== s.household?.id || list.user !== s.user?.uid) return;
   if (list.loading) list.refreshOnReturn = true;
   else void loadForwardedMail(list, false);
@@ -716,6 +749,14 @@ async function handle(t) {
       });
     return;
   }
+  if (a === 'gmail-week-scan' || a === 'gmail-week-retry') {
+    if (!canReadForwardedMail(s)) throw Error('Open Email forwarding as the connected household owner.');
+    if (a === 'gmail-week-scan') open({name:'forwarded-mail',weekScan:true,loading:true,
+      sourceScope:JSON.stringify([familyMailAddress(s),s.settings.gmailSources]),household:s.household.id,user:s.user.uid});
+    const list = stack.at(-1);
+    if (list?.weekScan && !list.scan) void scanRecentMail(list);
+    return;
+  }
   if (['forwarded-mail', 'refresh-forwarded-mail', 'more-forwarded-mail'].includes(a)) {
     if (!canReadForwardedMail(s)) throw Error('Open Email forwarding and connect Gmail as the household owner.');
     if (a === 'forwarded-mail') open({ name: a, household: s.household.id, user: s.user.uid, outcome:store.forwardedMailOutcome });
@@ -726,11 +767,23 @@ async function handle(t) {
   if (a === 'review-forwarded-mail') {
     const list = stack.at(-1), message = list?.messages?.find(mail => mail.id === id);
     if (!canReadForwardedMail(s) || !message) throw Error('Refresh your forwarded emails and open the message again.');
-    const outcome = store.forwardedMailOutcome(id);
+    const target = message.rows?.[0];
+    if (list.weekScan && weekScanResult(s,message) === 'scheduled' && target)
+      return open({name:target.collection === 'events' ? 'event' : 'task',id:target.id});
+    const outcome = !list.weekScan && store.forwardedMailOutcome(id);
     if (outcome?.action) return open({name:outcome.action,id:outcome.id});
     const active = () => stack.at(-1) === list && canReadForwardedMail(s) &&
       s.user?.uid === list.user && s.household?.id === list.household;
     const {text:source,sender} = await store.readForwardedMail(id);
+    if (active() && list.weekScan && message.result === 'missing') {
+      const rows = structuredClone(message.rows).map(row => {
+        const saved = row.exists || s[row.collection].some(item => item.id === row.id);
+        const relatedEventId = row.fields.eventId;
+        if (relatedEventId && message.rows.some(event => event.id === relatedEventId)) delete row.fields.eventId;
+        return {...row,saved,selected:!saved,needsReview:[],relatedEventId};
+      });
+      return open({name:'email-review',household:list.household,user:list.user,forwardedId:id,rows});
+    }
     if (active() && readerFor(s).mode !== 'rules') {
       return readWithAi({s,store,m:{forwardedId:id,sender,receivedAt:message.receivedAt},open:next => { if (active()) open(next); }}, {text:source});
     }
@@ -1544,6 +1597,7 @@ window.addEventListener('popstate', () => {
   rememberEntryDraft();
   const trail = historyModals.get(pageDepth());
   const previous = stack.at(-1);
+  if (previous?.weekScan && !trail?.includes(previous)) clearWeekScan(previous);
   if (previous?.name === 'private-link' && previous !== trail?.at(-1)) delete previous.link;
   if (previous !== trail?.at(-1)) clearForwardedReview(previous);
   if (trail) {

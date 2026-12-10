@@ -174,6 +174,28 @@ export function gmailSession(clientId, isMember, accessChanged) {
       return { ...page, hasMatches:page.messages.length > 0,
         messages:page.messages.filter(row => !hidden.has(row.id)) };
     },
+    async scanWeek(householdId, onMessage, signal) {
+      const current = generation, grant = await access(householdId,current);
+      const end = Date.now(), from = end - 7 * 24 * 60 * 60 * 1000;
+      const seen = new Set(), pages = new Set();
+      const active = () => generation === current && !signal.aborted;
+      let pageToken = '';
+      do {
+        signal.throwIfAborted();
+        ensure(current);
+        if (pages.has(pageToken)) throw Error('Gmail repeated a page of results. Run the scan again.');
+        pages.add(pageToken);
+        pageToken = await gmailRequest(() => readAutomaticPage(grant.value,address,{from,end,pageToken},async message => {
+          signal.throwIfAborted();
+          ensure(current);
+          if (seen.has(message.id)) return;
+          seen.add(message.id);
+          await onMessage(message,active);
+        },signal,isMember,sources,true),current,grant);
+      } while (pageToken);
+      signal.throwIfAborted();
+      ensure(current);
+    },
     async read(householdId, id) {
       const current = generation, grant = await access(householdId, current);
       const row = await gmailRequest(() => readGmailMessage(grant.value, address, id, sources), current, grant);

@@ -65,6 +65,7 @@ export async function planForward(text, context, schedule, aiRows) {
       t.due === f.due && peopleKey(t.personIds) === peopleKey(f.personIds)));
     if (!similar.length) continue;
     if (similar.length > 1 || similar[0].due !== f.due || (f.eventId && similar[0].eventId !== f.eventId)) return null;
+    task.id = similar[0].id;
     task.exists = true;
   }
   return [...events,...tasks];

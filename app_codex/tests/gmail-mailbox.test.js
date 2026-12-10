@@ -185,6 +185,31 @@ test('a selected club domain includes its authenticated subdomains during review
   assert.deepEqual(bodies,['nested','club','mail','nested','changed']);
 });
 
+test('historical review uses delivery time and exposes only the subject of an unapproved family forward', async t => {
+  const end = Date.parse(sent) + 567, from = end - 7 * 86400000;
+  const dates = {before:from-1, first:from, last:end-1, after:end, guest:end-1, unrelated:end-1};
+  const bodies = [], found = [];
+  mockApi(t, url => {
+    if (url.pathname.endsWith('/messages')) {
+      assert.ok(url.searchParams.get('q').endsWith(' after:'+(Math.floor(from/1000)-1)+' before:'+Math.ceil(end/1000)));
+      return {messages:Object.keys(dates).map(id => ({id}))};
+    }
+    if (url.pathname.endsWith('/labels')) return {labels:[]};
+    const id = url.pathname.split('/').pop(), guest = id === 'guest' || id === 'unrelated';
+    const row = envelope(id,'To',id === 'unrelated' ? mailbox : alias,guest ? ['INBOX'] : ['SENT']);
+    row.internalDate = String(dates[id]);
+    row.payload.headers.push({name:'From',value:guest ? 'visitor@example.org' : mailbox});
+    if (url.searchParams.get('format') === 'full') bodies.push(id);
+    return row;
+  });
+  await readAutomaticPage('simulated-token',alias,{from,end},mail => found.push(mail),undefined,undefined,[],true);
+  assert.deepEqual(bodies,['first','last']);
+  assert.deepEqual(found.map(mail => mail.id),['first','last','guest']);
+  assert.equal(found[2].subject,'Game day');
+  assert.equal(found[2].needsReview,true);
+  assert.equal(found[2].text,undefined);
+});
+
 test('one bounded page verifies To, Cc and Delivered-To per message before returning any subject', async t => {
   const entries = [
     envelope('one', 'To', 'Family: "Parents, Jr." <' + alias.toUpperCase() + '>;'),

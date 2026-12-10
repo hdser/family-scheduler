@@ -134,6 +134,80 @@ test('an account household combines club senders and remembers their domain on t
   expect(approvals).toBe(beforeRefresh);
 });
 
+test('the seven-day scan reviews every page and imports a missed notice only on request', async ({page}) => {
+  const inbox = 'scan.fixture@gmail.com', bodies = [];
+  let failSecondPage = true;
+  const subjects = {notice:'Basketball practice', change:'Practice moved', guest:'Visitor notice', old:'Old notice'};
+  await page.route('https://accounts.google.com/gsi/client',route => route.fulfill({contentType:'text/javascript',
+    body:"window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken:()=>callback({access_token:'fixture',expires_in:3600})})}}};"}));
+  let address;
+  await page.route('https://gmail.googleapis.com/**',route => {
+    const url = new URL(route.request().url()), path = url.pathname;
+    if (path.endsWith('/profile')) return route.fulfill({json:{emailAddress:inbox}});
+    if (path.endsWith('/labels')) return route.fulfill({json:{labels:[]}});
+    if (path.endsWith('/messages')) {
+      const q = url.searchParams.get('q');
+      expect(q).toContain('from:club.example');
+      address = q.match(/to:([^ ]+)/)[1];
+      if (url.searchParams.get('pageToken')) {
+        if (failSecondPage) return route.fulfill({status:503,json:{error:{message:'unavailable'}}});
+        return route.fulfill({json:{messages:[{id:'notice'},{id:'change'},{id:'guest'}]}});
+      }
+      return route.fulfill({json:{messages:[{id:'old'},{id:'notice'}],nextPageToken:'two'}});
+    }
+    const id = path.split('/').pop(), guest = id === 'guest';
+    if (url.searchParams.get('format') === 'full') bodies.push(id);
+    return route.fulfill({json:{id,internalDate:String(Date.now() - (id === 'old' ? 8 : 3)*86400000),labelIds:['INBOX'],
+      payload:{mimeType:'text/plain',headers:[{name:'To',value:guest ? address : inbox},
+        {name:'From',value:guest ? 'visitor@example.org' : 'coach@post.club.example'},
+        {name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=post.club.example'},
+        {name:'Subject',value:subjects[id]}],body:{data:Buffer.from(id === 'notice'
+          ? 'Basketball practice for Robin on 17 December 2026 from 17:00 to 18:00 at Maple Hall.'
+          : 'Practice moved to Friday at 18:00.').toString('base64url')}}}});
+  });
+  await page.goto('/');
+  await button(page,'Create a private household').click();
+  const sheet = dialog(page);
+  await expect(sheet.getByRole('radio',{name:'On this device'})).toBeChecked();
+  await sheet.getByLabel('Household name').fill('Week scan family');
+  await sheet.getByLabel('Children’s names').fill('Robin');
+  await button(sheet,'Create household').click();
+  await expect(page.locator('.household-name')).toHaveText('Week scan family');
+  const settings = async () => {
+    await openSettings(page);
+    await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  };
+  const scan = () => sheet.getByRole('button',{name:/^Scan last 7 days/}).click();
+  await settings(); await button(sheet,'Connect family Gmail').click();
+  await sheet.getByLabel('Club or school email address or domain').fill('club.example');
+  await button(sheet,'Add sender').click();
+  await scan();
+  await expect(sheet.getByText(/^Scan incomplete/)).toBeVisible();
+  failSecondPage = false;
+  await button(sheet,'Scan again').click();
+  await expect(sheet.getByText(/^Checked 3 emails/)).toBeVisible();
+  await expect(sheet.getByRole('heading',{name:'Possibly missing (1)'})).toBeVisible();
+  await expect(sheet.getByRole('heading',{name:'Needs review (2)'})).toBeVisible();
+  await expect(sheet.locator('a[href$="#all/guest"]')).toHaveAccessibleName('Open original in Gmail');
+  await expect(sheet).toContainText('notices from your selected senders');
+  await expect(sheet).not.toContainText('Old notice');
+  await button(sheet,'Back').click();
+  await expect(button(sheet,'Turn on checks')).toBeVisible();
+  await scan();
+  await sheet.getByRole('button',{name:/^Basketball practice/}).click();
+  await expect(sheet.getByRole('heading',{name:'Review email'})).toBeVisible();
+  await button(sheet,'Add selected').click();
+  await expect(sheet.getByRole('heading',{name:'Basketball practice'})).toBeVisible();
+  await page.reload(); await expect(page.locator('.household-name')).toHaveText('Week scan family');
+  await settings(); await scan();
+  await expect(sheet.getByRole('heading',{name:'Already on the schedule (1)'})).toBeVisible();
+  await expect(sheet.getByRole('heading',{name:/Possibly missing/})).toHaveCount(0);
+  await sheet.getByRole('button',{name:/^Basketball practice/}).click();
+  await expect(sheet.getByRole('heading',{name:'Basketball practice'})).toBeVisible();
+  expect(bodies).not.toContain('guest');
+  expect(bodies).not.toContain('old');
+});
+
 async function changeVenue(page, place) {
   const sheet = dialog(page);
   await sheet.locator('button[data-action=edit][data-value=events]').click();

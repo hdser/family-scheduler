@@ -188,9 +188,9 @@ function messageText(message) {
 
 // Keep the search window fixed as Gmail pages through it. Validate recipients and sender
 // approval from metadata before fetching a body, then recheck the full message.
-export async function readAutomaticPage(token, address, {from, end, pageToken}, onMessage, signal, isMember, sources = []) {
+export async function readAutomaticPage(token, address, {from, end, pageToken}, onMessage, signal, isMember, sources = [], includeForReview = false) {
   const q = familyMailQuery(address, sources) + ' after:' +
-    (Math.floor(from / 1000) - 1) + ' before:' + Math.floor(end / 1000);
+    (Math.floor(from / 1000) - 1) + ' before:' + Math.ceil(end / 1000);
   const params = new URLSearchParams({q, maxResults:String(pageSize), fields:'messages(id),nextPageToken'});
   if (pageToken) params.set('pageToken',pageToken);
   const page = await gmailGet(token,'messages',params,signal);
@@ -202,23 +202,28 @@ export async function readAutomaticPage(token, address, {from, end, pageToken}, 
     try {
       const fields = new URLSearchParams({format:'metadata',fields:'id,internalDate,labelIds,payload(headers)'});
       for (const h of ['To','Cc','Delivered-To','From','Authentication-Results']) fields.append('metadataHeaders',h);
+      if (includeForReview) fields.append('metadataHeaders','Subject');
       const meta = await gmailGet(token,path,fields,signal);
       const received = Number(meta.internalDate);
       if (meta.id !== id || !Number.isFinite(received) || received < from || received >= end) continue;
       if (!approvedDirectNotice(meta,sources) && !approvedForward(meta,address,approvedLabel,isMember)) {
-        if (!isFamilyForward(meta,address)) continue;
-        if (approvedLabel === undefined) {
+        if (isFamilyForward(meta,address) && approvedLabel === undefined) {
           const labels = await gmailGet(token,'labels',new URLSearchParams({fields:'labels(id,name)'}),signal);
           approvedLabel = labels.labels?.find(label => label.name === 'KinDay/Auto')?.id || '';
         }
-        if (!approvedForward(meta,address,approvedLabel,isMember)) continue;
+        if (!approvedForward(meta,address,approvedLabel,isMember)) {
+          const summary = includeForReview && matchingSummary(meta,id,address,sources);
+          if (summary) await onMessage({...summary, needsReview:true});
+          continue;
+        }
       }
       const mail = await gmailGet(token,path,new URLSearchParams({format:'full',fields:'id,internalDate,labelIds,payload'}),signal);
       if (mail.id !== id || (!approvedDirectNotice(mail,sources) && !approvedForward(mail,address,approvedLabel,isMember))) continue;
       let text;
       try { text = messageText(mail); } catch { /* Leave unreadable or oversized notices in review. */ }
-      candidate = text ? {id, text, sender:messageSender(mail), receivedAt:new Date(received).toISOString(),
-        subject:decodeWords(mail.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '')} : {id,needsReview:true};
+      const summary = {id, receivedAt:new Date(received).toISOString(),
+        subject:decodeWords(mail.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '')};
+      candidate = text ? {...summary,text,sender:messageSender(mail)} : {...summary,needsReview:true};
     } catch (error) {
       if (error.status !== 404) throw error;
     }
