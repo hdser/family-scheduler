@@ -258,7 +258,7 @@ function eventTitle(s, row, states) {
     ? 'All day'
     : [
         row.meet && hm(row.practical) !== hm(row.start) ? 'Meet ' + displayTime(row.practical) : '',
-        start + '–' + end,
+        row.differentEnds ? start + ' · End times differ' : start + '–' + end,
       ]
         .filter(Boolean)
         .join(' · ');
@@ -279,7 +279,7 @@ function block(s, item, range, status, position, compact, laneIndex, laneCount, 
     visibleStates = states.filter((v) => v.key !== 'work-overlap'),
     key = personLane(r);
   const long = eventTitle(s, r, states),
-    time = clockAt(item.start) + '–' + clockAt(item.end);
+    time = r.differentEnds ? clockAt(item.start) + ' · End times differ' : clockAt(item.start) + '–' + clockAt(item.end);
   const col = (laneIndex + position.column / position.total) / laneCount,
     w = 1 / (laneCount * position.total);
   const classes = [
@@ -460,34 +460,6 @@ function timetableGroups(s, items) {
   return [...groups].filter(([, periods]) => periods.length);
 }
 
-function timetableDay(s, day, range, status, schoolChoice) {
-  const minutes = (range.hi - range.lo) * 60;
-  const midpoint = Math.floor((range.lo + range.hi) / 2);
-  const ruler = [range.lo, midpoint, range.hi].map(hour => '<span style="left:' +
-    percent((hour - range.lo) / (range.hi - range.lo)) + '">' + H(clockAt(hour * 60)) + '</span>').join('');
-  const groups = timetableGroups(s, [...day.items, ...day.work]).map(([id, periods]) => {
-    periods.sort((a,b) => a.start - b.start || a.end - b.end);
-    const layout = positions(periods);
-    const bands = Math.max(...[...layout.values()].map(value => value.total));
-    const bars = periods.map(item => '<i style="left:' + percent((item.start - range.lo * 60) / minutes) +
-      ';width:' + percent((item.end - item.start) / minutes) + ';top:' + (layout.get(item).column * 7) + 'px"></i>').join('');
-    const rows = periods.map(({row,start,end}) => {
-      const note = (row.schoolLessons || []).filter(lesson => lesson.notes?.trim() && !schoolTransport.test(lesson.title))
-        .map(lesson => [displayTime(lesson.start), lesson.title, lesson.notes].join(' · ')).join(' / ');
-      return '<button type="button" class="planner-block timetable-period" ' + eventAction(row) +
-        ' data-start-minute="' + start + '" data-end-minute="' + end + '" aria-label="' + H(eventTitle(s,row,status(row))) + '">' +
-        '<b>' + H(row.title) + '</b><span>' + H(clockAt(start) + '–' + clockAt(end)) + '</span>' +
-        (note ? '<small>' + H(note) + '</small>' : '') + '</button>';
-    }).join('');
-    return '<section class="person-timetable" style="--person-color:' + personColor(s,id) + '"><h3>' +
-      H(laneName(s,id)) + '</h3><div class="timetable-strip" style="height:' + (bands * 7) +
-      'px" aria-hidden="true">' + bars + '</div>' + rows + '</section>';
-  }).join('');
-  return '<section class="time-planner timetable-day planner-agenda" data-layout="timetable" data-period="day" aria-label="Day time grid">' +
-    '<h2>' + H(shortDate(day.date)) + '</h2>' + schoolChoice + allDayRow(s,[day],status) +
-    '<div class="timetable-ruler" aria-hidden="true">' + ruler + '</div>' + groups + '</section>';
-}
-
 function summaryColumn(s, day, range, status, week) {
   const activities = day.items.filter(item => !timetableContext(item));
   const context = [...day.items.filter(timetableContext), ...day.work];
@@ -499,7 +471,8 @@ function summaryColumn(s, day, range, status, week) {
       rails += '<button type="button" class="planner-block context-rail" ' + eventAction(row) +
         ' data-start-minute="' + item.start + '" data-end-minute="' + item.end +
         '" style="' + topAndHeight(item,range) + ';--track:' + (railCount + layout.get(item).column) +
-        ';--person-color:' + personColor(s,person) + '" aria-label="' + label + '" title="' + label + '"></button>';
+        ';--person-color:' + personColor(s,person) + '" aria-label="' + label + '" title="' + label + '">' +
+        (!week && item.end-item.start >= 75 ? '<span aria-hidden="true">' + H(row.title + ' · ' + who(s,row)) + '</span>' : '') + '</button>';
     }
     railCount += Math.max(...[...layout.values()].map(position => position.total));
   }
@@ -513,7 +486,12 @@ function summaryColumn(s, day, range, status, week) {
     const item = rangeOnDate(lesson);
     return {...item, end:Math.min(item.end,item.start + 30)};
   });
-  const layout = positions([...activities,...notes]);
+  const foreground = [...activities,...notes];
+  // Captions explain the rails in open space. A shift starting during practice
+  // must never narrow the practice blocks into another column.
+  const captions = week ? [] : context.map(item => ({...item, period:item, end:Math.min(item.end,item.start + 45)}))
+    .filter(caption => !foreground.some(item => item.start < caption.end && caption.start < item.end));
+  const layout = positions([...foreground,...captions]);
   const cards = activities.map(item => block(s,item,range,status,layout.get(item),layout.get(item),0,1,true)).join('');
   const reminders = notes.map(item => {
     const {row} = item, {column,total} = layout.get(item);
@@ -522,8 +500,16 @@ function summaryColumn(s, day, range, status, week) {
       ' style="' + topAndHeight(item,range) + ';--left:' + percent(column/total) + ';--width:' + percent(1/total) +
       '" title="' + label + '">' + label + '</button>';
   }).join('');
+  const labels = captions.map(item => {
+    const {row, period} = item, {column,total} = layout.get(item);
+    const person = who(s,row), times = clockAt(period.start) + '–' + clockAt(period.end);
+    return '<button type="button" class="context-label" ' + eventAction(row) +
+      ' data-start-minute="' + period.start + '" data-end-minute="' + period.end + '" style="' + topAndHeight(item,range) + ';--left:' + percent(column/total) + ';--width:' + percent(1/total) +
+      ';--person-color:' + personColor(s,personLane(row)) + '" aria-label="' + H(eventTitle(s,row,status(row))) +
+      '"><b>' + H(row.title) + '</b> · ' + H(person) + '<small>' + H(times) + '</small></button>';
+  }).join('');
   return '<div class="summary-timeline" style="--tracks:' + railCount + '"><div class="timeline-rails">' + rails +
-    '</div><div class="timeline-activities">' + cards + reminders + '</div></div>';
+    '</div><div class="timeline-activities">' + cards + labels + reminders + '</div></div>';
 }
 function dayColumn({ s, day, lanes, range, today, now, status, summary, week }) {
   let out = summary ? summaryColumn(s,day,range,status,week) : personColumns(s,day,lanes,range,status);
@@ -547,7 +533,7 @@ function dayColumn({ s, day, lanes, range, today, now, status, summary, week }) 
     '</div>'
   );
 }
-export function timePlanner({ s, u, dates, rows, workContext = [], status, dayAgenda = '', schoolChoice = '' }) {
+export function timePlanner({ s, u, dates, rows, workContext = [], status, dayAgenda = '' }) {
   const local = atLocal(s.now, s.household.timezone),
     today = local.slice(0, 10),
     now = minute(local);
@@ -556,8 +542,6 @@ export function timePlanner({ s, u, dates, rows, workContext = [], status, dayAg
   const range = u.calendarPreferences?.timelineHours === 'full' ? { lo: 0, hi: 24 } : hoursFor(days, u.period, today, now),
     week = u.period === 'week',
     summary = u.calendarPreferences?.schoolSchedule !== 'lessons';
-  if (summary && !week && days[0].items.length && days[0].items.every(timetableContext))
-    return timetableDay(s, days[0], range, status, schoolChoice);
   const headers = days
     .map((day) => {
       const label = H(shortDate(day.date));

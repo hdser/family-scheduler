@@ -7,6 +7,7 @@ import { pruneDrafts } from './local.js';
 import { canUseFamilyGmail, deviceChecks, familyMailAddress } from './gmail-forwarding-ui.js';
 import { calendarSyncStatus } from './calendar-connections-ui.js';
 import { bindCalendarNavigation } from './calendar-navigation.js';
+import { validDate } from '../shared/records.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, planner, onboarding, todayOf, monthMove, entries } from './screens.js';
 import { calendarCategories, normalizeCalendarPreferences, normalizeCalendarScopes } from './calendar.js';
@@ -45,7 +46,7 @@ let s = store.state,
   lastMarkup = openingScreen,
   sheetVersion = '',
   pendingLink = false;
-const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion'];
+const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion', 'schoolBreak', 'through'];
 navigator.serviceWorker?.addEventListener('message', ({data}) => {
   if (data?.type === 'open-schedule-updates' && s.recentUpdates?.some(batch => batch.id === data.id))
     open({name:'schedule-updates'});
@@ -474,6 +475,20 @@ function applyQuery() {
       });
     return;
   }
+  if (p.has('schoolBreak') && canEdit(s)) {
+    const from = p.get('schoolBreak'), to = p.get('through') || from;
+    if (!validDate(from) || !validDate(to) || to < from) {
+      open({name:'unavailable',message:'Choose valid start and end dates for the school holiday.'}, false, false);
+      return;
+    }
+    const who = s.people.filter(p => ['kid','child'].includes(p.kind)).map(p => p.id);
+    const existing = s.breaks?.find(row => row.from <= from && (row.to || row.from) >= to &&
+      (!(row.who?.length || row.personIds?.length) || who.length && who.every(id => (row.who?.length ? row.who : row.personIds).includes(id))));
+    if (existing) open({name:'event',id:'b:' + existing.id + ':' + from}, false, false);
+    else open({name:'calendar-entry',value:'breaks',description:true,needsReview:[],
+      entryDrafts:{breaks:{label:'School holiday',from,to,who}}}, false, false);
+    return;
+  }
   if (p.has('event') || p.has('task')) {
     const name = p.has('event') ? 'event' : 'task';
     open({ name, id: p.get(name) }, false, false);
@@ -684,6 +699,16 @@ async function handle(t) {
     return;
   }
   if (a === 'email-copies') return open({name:'email-copies',id,value});
+  if (a === 'separate-meeting') {
+    const meeting = canEdit(s) && itemFor(s,id);
+    const notice = meeting?.meetingNotices?.find(n => n.id === value && n.id !== id);
+    if (!notice) throw Error('This meeting has changed. Reopen its details.');
+    await store.patch('events',notice.id,{hidden:false,mailDuplicateOf:id},
+      {hidden:notice.hidden ?? null,mailDuplicateOf:notice.mailDuplicateOf ?? null});
+    drawSheet(true);
+    notify('Both notices now appear separately.');
+    return;
+  }
   if (a === 'toggle-email-copy') {
     const hide = value !== 'show';
     const pair = canEdit(s) && emailCopies(s,id,undefined,true).find(p => !hide || p.original?.occurrenceId === value);
@@ -919,7 +944,6 @@ async function handle(t) {
   }
   if (a === 'demo') {
     await store.demo();
-    close();
     return;
   }
   if (a === 'signout' || a === 'switch-invite-account') {

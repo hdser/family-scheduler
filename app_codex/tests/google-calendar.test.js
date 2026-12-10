@@ -213,3 +213,24 @@ test('opted-in Google reminders follow a corrected meeting on the same event, re
   data.events[0].status = 'cancelled';
   await sync('kinday'); assert.equal(api.rows.get(id).status,'cancelled');
 });
+
+test('a translated meeting reuses the linked Google copy and either board ID prevents a second Google entry',async () => {
+  const data = household(), api = fixtureApi(), start = '2026-12-14T18:00';
+  data.events = [{id:'original',title:'Birch HC volunteer training meeting',club:'birch',personIds:['kid'],start,end:'2026-12-14T20:30'}];
+  const sync = () => syncCalendar(api,data,calendar,now);
+  assert.equal((await sync()).added,1);
+  data.events.push({id:'invite',title:'Utbildningsmötet för Birch HC-föräldrar',club:'birch',personIds:['parent'],
+    start,end:'2026-12-14T19:30',place:'Teams'});
+  assert.equal((await sync()).added,0);
+  assert.equal(api.rows.size,1);
+  const [copy] = api.rows.values();
+  assert.match(copy.description,/19:30 \/ 20:30/);
+  const writes = api.writes.length;
+  await sync();
+  assert.equal(writes,api.writes.length);
+  api.rows.set('board',{id:'board',description:'[team-sheet:ev:original]'});
+  const result = await sync();
+  assert.equal(result.board,1);
+  assert.equal(result.removed,1);
+  assert.equal(api.rows.get('board').status,undefined);
+});

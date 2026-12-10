@@ -90,3 +90,23 @@ test('shared classes group once per child while notices that need attention and 
     assert.equal(rows.some(r => r.id === 'home'), person !== 'theo');
   }
 });
+
+test('school closures suppress weekly school and buses for the selected children and preserve dated exceptions and shifts', () => {
+  const holiday = {id:'winter', label:'Winter break', from:'2026-12-18',to:'2027-01-06',who:[],personIds:['a']};
+  const slots = [{id:'bus',kind:'school',day:5,label:'Bus home',personId:'a',start:'14:30',end:'15:00'},
+    {id:'pe',kind:'school',day:5,label:'PE',personIds:['a','b'],start:'10:00',end:'11:00'},
+    {id:'shift',kind:'work',day:5,label:'Shift',person:'adult',start:'13:00',end:'21:00'},
+    {id:'visit',kind:'school',date:'2026-12-25',label:'Booked visit',person:'a',start:'12:00',end:'12:30'}];
+  const data = {timetable:slots,breaks:[holiday],events:[]};
+  const rows = day => entries(data,day,day).filter(r=>r.collection === 'timetable');
+  assert.deepEqual(rows('2026-12-25').map(r=>[r.id,r.personIds]),[['pe',['b']],['visit',['a']],['shift',['adult']]]);
+  assert.deepEqual(entries(data,'2026-12-25','2026-12-25','a').map(r=>r.id),['winter','visit']);
+  assert.deepEqual(rows('2027-01-08').map(r=>r.id),['pe','shift','bus']);
+  data.breaks = [{...holiday,from:'2026-12-25',to:undefined}];
+  assert.deepEqual(rows('2026-12-25').map(r=>r.id),['pe','visit','shift']);
+  data.breaks = [];
+  data.events = [{id:'legacy',kind:'school',title:'Christmas break',start:holiday.from,end:holiday.to,personIds:['a']}];
+  assert.deepEqual(rows('2026-12-25').map(r=>r.id),['pe','visit','shift']);
+  data.events[0].title = 'Training during Christmas break';
+  assert.deepEqual(rows('2026-12-25').map(r=>r.id),['pe','visit','shift','bus']);
+});

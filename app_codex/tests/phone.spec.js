@@ -1740,7 +1740,7 @@ test('a school-day slot opens each original lesson and the preferred view surviv
   const slot = page.locator('.planner-block[data-id="school-day:alva:' + day + '"]');
   await expect(slot).toHaveAttribute('data-start-minute', '495');
   await expect(slot).toHaveAttribute('data-end-minute', '860');
-  await expect(page.locator('.planner-agenda .timetable-period')).toHaveCount(2);
+  await expect(page.locator('.time-planner .context-label')).toHaveCount(2);
   await expect(page.locator('.planner-block[data-id="s:travel:' + day + '"]')).toHaveCount(0);
   await slot.click();
   await expect(page.getByRole('dialog', { name: 'School day' })).toBeVisible();
@@ -2825,18 +2825,22 @@ test('a timetable-only day groups each child’s buses and school hours together
   await demo.or(page.locator('.today-dashboard')).first().waitFor({timeout:30000});
   if (await demo.isVisible()) await demo.click();
   await page.locator('[data-action="nav"][data-id="calendar"]:visible').click();
-  const grid = page.locator('.timetable-day');
-  await expect(grid.locator('h3')).toHaveText(['Alva','Theo']);
+  const grid = page.locator('.time-planner[data-layout="summary"]');
+  await expect(grid.locator('.context-label b')).toHaveText(['Bus to school','Bus to school','School','School','Bus home','Bus home']);
   for (const width of [320,393,1280]) {
     await page.setViewportSize({width,height:820});
-    for (const group of await grid.locator('.person-timetable').all()) {
-      await expect(group.locator('button b')).toHaveText(['Bus to school','School','Bus home']);
-      expect(await group.locator('button').first().evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(48);
-      expect(await group.evaluate(el=>el.scrollWidth <= el.clientWidth)).toBe(true);
+    for (const child of ['Alva','Theo']) {
+      const blocks = grid.locator('.context-label').filter({hasText:child});
+      await expect(blocks).toHaveCount(3);
+      await expect(blocks.locator('small').first()).toHaveText(/7:00.*7:30/);
     }
+    const buses = await grid.locator('.context-label').filter({hasText:'Bus to school'}).evaluateAll(els =>
+      els.map(el => ({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right})).sort((a,b)=>a.left-b.left));
+    expect(buses[0].right).toBeLessThanOrEqual(buses[1].left);
+    expect(await grid.locator('.planner-scroll').evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
     if (width === 393) await grid.screenshot({path:test.info().outputPath('school-day.png')});
   }
-  const slot = grid.locator('.person-timetable').first().getByRole('button',{name:/^School · Alva/});
+  const slot = grid.locator('.context-label[data-id="school-day:a:'+date+'"]');
   await expect(slot).toHaveAttribute('data-start-minute','490');
   await slot.click();
   await expect(page.getByRole('dialog',{name:'School day'})).toContainText('Maths');
@@ -2868,4 +2872,48 @@ test('expired tasks and answered RSVPs stay in History while packing stays on To
   await expect(page.locator('[data-action="task"][data-id="cancel"]')).toContainText('Event cancelled');
   await page.getByRole('button',{name:/Buy early tickets/}).click();
   await expect(page.getByRole('dialog',{name:'Buy early tickets'})).toContainText('Deadline passed');
+});
+
+test('two saved meeting notices share one block and a saved school holiday removes the buses @description', async ({page}) => {
+  const day = '2026-10-17', family = familyMorning(day);
+  family.routine = [];
+  family.events = [
+    {id:'program',title:'Northside volunteer training meeting for Vintercupen',source:'manual',personIds:['kid'],club:'north',
+      optional:true,start:day+'T18:00',end:day+'T20:30'},
+    {id:'invite',title:'Utbildningsmötet – Northside-föräldrar inför Vintercupen',source:'manual',personIds:['adult'],
+      place:'Microsoft Teams (online)',club:'north',start:day+'T18:00',end:day+'T19:30'},
+    {id:'swim',title:'Swimming',personIds:['kid'],start:day+'T19:30',end:day+'T20:15'},
+  ];
+  await page.addInitScript(seed => {
+    if (!localStorage.getItem('teamsheet-demo-v1')) localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed));
+  },family);
+  await page.goto('/');
+  const demo = page.getByRole('button',{name:'Explore the demo'});
+  await demo.or(page.locator('.today-dashboard')).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  await page.locator('[data-action="nav"][data-id="calendar"]:visible').click();
+  const grid = page.locator('.time-planner'), meeting = grid.locator('.planner-block[data-id="invite"]');
+  await expect(grid.locator('.planner-block[data-id="program"]')).toHaveCount(0);
+  await expect(grid.locator('.planner-block[data-id="swim"]')).toBeVisible();
+  await expect(meeting).toContainText('End times differ');
+  await meeting.click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading',{name:'Meeting notices'})).toBeVisible();
+  for (const time of ['7:30 PM','8:30 PM']) await expect(sheet).toContainText(time);
+  await closeSheet(page);
+  await page.goto('/?schoolBreak=2026-10-16&through=2026-10-18');
+  await demo.or(sheet).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  await expect(sheet.getByRole('heading',{name:'Review school holiday'})).toBeVisible();
+  await expect(sheet.getByLabel('From',{exact:true})).toHaveValue('2026-10-16');
+  await expect(sheet.getByRole('checkbox',{name:'Alva'})).toBeChecked();
+  await sheet.locator('button[type="submit"]').click();
+  await expect(sheet.getByRole('heading',{name:'School holiday',exact:true})).toBeVisible();
+  await closeSheet(page);
+  await page.locator('[data-action="nav"][data-id="calendar"]:visible').click();
+  await page.getByRole('button',{name:/Sat, Oct 17,/}).click();
+  await expect(grid.locator('.context-label').filter({hasText:'Bus to school'})).toHaveCount(0);
+  await expect(grid.getByRole('button',{name:/PE · Gym clothes/})).toHaveCount(0);
+  await expect(grid.locator('.context-label').filter({hasText:'Reception'})).toBeVisible();
+  await expect(grid.locator('.planner-block[data-id="swim"]')).toBeVisible();
 });

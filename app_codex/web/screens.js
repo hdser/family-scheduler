@@ -143,7 +143,7 @@ function memberBadge(s, row) {
 }
 export function eventRow(s, r, person = 'all', inProgress = false, includeChanges = false, overview = null) {
   const key = itemKey(r), states = eventStates(s, r, person);
-  const showEnd = !r.allDay && !overview && (inProgress || r.continuation);
+  const showEnd = !r.differentEnds && !r.allDay && !overview && (inProgress || r.continuation);
   const time = displayTime(showEnd ? r.end : r.practical || r.start) || 'All day';
   const meet = hm(r.practical) && hm(r.practical) !== hm(r.start);
   const clockLabel = showEnd ? (r.estimatedEnd ? 'Est. end' : 'Ends') : meet ? 'Meet' : '';
@@ -153,7 +153,7 @@ export function eventRow(s, r, person = 'all', inProgress = false, includeChange
     .filter(Boolean).join(' · ');
   const timing = [
     meet && !r.continuation ? 'Starts ' + displayTime(r.start) : '',
-    !showEnd && !r.allDay && !r.estimatedEnd ? 'until ' + end : '',
+    r.differentEnds ? 'Notices list different end times' : !showEnd && !r.allDay && !r.estimatedEnd ? 'until ' + end : '',
     showEnd && dateOf(r.end) !== r.date ? 'Ends ' + shortDate(r.end) : '',
     r.allDay && r.end > addDays(r.date, 1) ? 'Through ' + shortDate(addDays(r.end, -1)) : '',
   ].filter(Boolean).join(' · ');
@@ -236,8 +236,8 @@ function hero(s, r, selectedPerson, local, now, activityFirst) {
   let startNote = meet ? 'Starts ' + displayTime(r.start) : '';
   if (hasStarted) {
     status = 'In progress';
-    clock = r.end;
-    clockLabel = dateOf(r.end) === today ? 'Ends' : 'Ends ' + shortDate(r.end);
+    clock = r.differentEnds ? r.start : r.end;
+    clockLabel = r.differentEnds ? 'Started' : dateOf(r.end) === today ? 'Ends' : 'Ends ' + shortDate(r.end);
     startNote = 'Started ' + (dateOf(r.start) === today ? displayTime(r.start) : displayDateTime(r.start));
   } else if (meet && r.practical <= local) {
     status = 'Meeting now';
@@ -250,7 +250,7 @@ function hero(s, r, selectedPerson, local, now, activityFirst) {
   const monday = weekStart(r.date);
   const context = cardContext(s,r,selectedPerson,local,entries(s,monday,addDays(monday,6)));
   const states = eventStates(s,{...r,workOverlap:context.remainingWork},selectedPerson);
-  const badge = r.allDay ? '' : countdown(clock, now, s.household.timezone, hasStarted);
+  const badge = r.allDay || (hasStarted && r.differentEnds) ? '' : countdown(clock, now, s.household.timezone, hasStarted);
   const finish = dateOf(r.end) === r.date ? displayTime(r.end) : displayDateTime(r.end);
   return (
     '<section class="hero" style="--card-color:' + background + '">' +
@@ -261,7 +261,7 @@ function hero(s, r, selectedPerson, local, now, activityFirst) {
     '</div><div class="hero-time">' +
     heroClock(clock) +
     (clockLabel ? ' <small>' + H(clockLabel) + '</small>' : '') +
-    (!r.allDay && !hasStarted ? ' <span class="hero-until">until ' + H(finish) + '</span>' : '') +
+    (!r.allDay && !hasStarted && !r.differentEnds ? ' <span class="hero-until">until ' + H(finish) + '</span>' : '') +
     '</div><h2><button data-action="event" data-id="' +
     H(itemKey(r)) +
     '" data-value="' +
@@ -274,7 +274,7 @@ function hero(s, r, selectedPerson, local, now, activityFirst) {
       [
         who(s, r),
         timetableLabel(r),
-        startNote,
+        r.differentEnds ? 'Notices list different end times' : startNote,
         r.allDay && r.end > addDays(r.date, 1) ? 'Through ' + shortDate(addDays(r.end, -1)) : '',
         r.place,
       ]
@@ -564,7 +564,7 @@ export function planner(s, u, preview = false) {
           dates,
           rows: all,
           workContext,
-          dayAgenda, schoolChoice: preview ? '' : choice,
+          dayAgenda,
           status: (r) => eventStates(s, r, u.person),
         });
   const summary = [...scopes.map((id) => calendarCategories[id]),

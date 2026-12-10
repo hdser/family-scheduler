@@ -253,3 +253,44 @@ test('two legacy email entries can describe one shared meeting with two stated f
   const legacy = {...unmarked,events:[unmarked.events[0],{...unmarked.events[1],id:'ev-20261214-hand-volunteers'},practice]};
   assert.deepEqual(emailCopies(legacy).map(p=>[p.copy.id,p.original.id]),[['old-mail','ev-20261214-hand-volunteers']]);
 });
+
+test('saved bilingual meeting notices appear once without a Gmail or model session and retain conflicting details', async () => {
+  const {entries} = await import('../web/screens.js');
+  const {itemFor} = await import('../web/flows.js');
+  const date = '2026-12-14', start = date+'T18:00';
+  const briefing = {id:'brief',title:'Birch HC volunteer training meeting for Vintercupen',source:'manual',personIds:['child'],
+    club:'hand',optional:true,start,end:date+'T20:30'};
+  const invite = {id:'notice',title:'Utbildningsmötet – Birch HC-föräldrar inför Vintercupen 2026',source:'manual',personIds:['adult'],
+    club:'hand',place:'Microsoft Teams (online)',start,end:date+'T19:30'};
+  const swim = {id:'swim',title:'Swimming',start:date+'T19:30',end:date+'T20:15',personIds:['child']};
+  const practice = {...swim,id:'practice',title:'Practice',start};
+  const s = {...context,events:[briefing,invite,swim,practice]};
+  const rows = () => entries(s,date,date);
+  const meeting = rows().find(r=>r.meetingNotices);
+  assert.deepEqual(meeting.meetingNotices.map(r=>r.id).sort(),['brief','notice']);
+  assert.equal(meeting.differentEnds,true);
+  assert.equal(meeting.eligible,true);
+  assert.equal(rows().length,3);
+  assert.equal(itemFor(s,'brief').id,'brief');
+  assert.equal(itemFor(s,'notice').id,'notice');
+  assert.deepEqual(entries(s,date,date,'adult').map(r=>r.id),['notice']);
+  assert.deepEqual(entries(s,date,date,'child').map(r=>r.id).sort(),['brief','practice','swim']);
+  const incoming = {collection:'events',intent:'confirm',fields:{...invite}};
+  const baseline = {...s,events:[briefing,practice,swim]};
+  assert.equal(await planForward('Club meeting',context,baseline,[incoming]),null);
+  const sameTimes = {...incoming,fields:{...invite,place:'',end:briefing.end}};
+  const [confirmation] = await planForward('Club meeting',context,baseline,[sameTimes]);
+  assert.equal(confirmation.exists,true);
+  assert.equal(confirmation.id,briefing.id);
+  s.events[0] = {...briefing,hidden:false,mailDuplicateOf:'notice'};
+  assert.equal(rows().length,4);
+  s.events[0] = briefing;
+  s.events.push({...invite,id:'second'});
+  assert.equal(rows().length,5);
+  s.events.pop();
+  s.events[0] = {...briefing,team:'Team A'};
+  s.events[1] = {...invite,team:'Team B'};
+  assert.equal(rows().length,4);
+  s.events[0] = {...briefing,title:'Birch HC volunteer training meeting for Sommarcupen'};
+  assert.equal(rows().length,4);
+});

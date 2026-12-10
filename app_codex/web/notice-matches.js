@@ -1,13 +1,13 @@
 import { addDays, agenda, persons } from '../shared/schedule.js';
 import { emailDates } from '../shared/email-dates.js';
+import { groupMeetingNotices, mentionsAdults, preferredKeeper, sameOrganizer } from '../shared/meeting-notices.js';
 import { normalizeName } from '../shared/club-symbols.js';
 
 const samePeople = (a,b) => [...(a || [])].sort().join('|') === [...(b || [])].sort().join('|');
 const name = value => normalizeName(value || '');
 const same = (a,b) => Boolean(a && b && name(a) === name(b));
-const mentionsAdults = text => /\b(?:parent(?:s|al)?|volunteer\w*|foraldr\w*|funktionar\w*|volontar\w*)\b/u.test(name(text));
 const isTraining = f => f.kind === 'training' || /\b(training|practice|traning)\b/u.test(name(f.title || f.label));
-const eventRows = (s,d) => agenda(s,d,d).filter(r => ['events','routine'].includes(r.collection));
+const eventRows = (s,d) => agenda(s,d,d,'all',{groupMeetings:false}).filter(r => ['events','routine'].includes(r.collection));
 const imported = id => /^email-[a-f0-9]{64}$/.test(id);
 const mailEntry = row => imported(row.id) || row.source === 'email' || row.source === 'forward' || /^fw-[a-f0-9]{12,}$/i.test(row.id);
 // Old board imports kept their record IDs even when they lost the source field.
@@ -17,18 +17,6 @@ function origin(row) {
   return mailEntry(row) ? 'email invitation' : 'family calendar event';
 }
 
-function mentionsClub(text,club) {
-  const words = ' ' + name(text) + ' ';
-  return [club.short,club.name].some(label => name(label).length > 1 && words.includes(' ' + name(label) + ' '));
-}
-
-// A parent can file a club-wide meeting under their own profile or the child's team.
-function sameOrganizer(s,a,b) {
-  if (a.club && b.club) return a.club === b.club;
-  const linked = a.club || b.club;
-  return (s.clubs || []).some(club => linked ? club.id === linked && mentionsClub(a.club ? b.title : a.title,club) :
-    mentionsClub(a.title,club) && mentionsClub(b.title,club));
-}
 function clubMeetingCandidate(s,fields,row) {
   return row.collection === 'events' && row.start === fields.start && !row.allDay && sameOrganizer(s,fields,row);
 }
@@ -37,7 +25,7 @@ export function mayShareMeeting(s, {copy, original}) {
   return clubMeetingCandidate(s, copy, original) && (mentionsAdults(copy.title) || mentionsAdults(original.title));
 }
 
-export const pairKey = ({copy,original}) => JSON.stringify([copy.id,original?.occurrenceId]);
+export { pairKey } from '../shared/meeting-notices.js';
 
 export function nearbyMailEvents(s,text,reference,sender) {
   const notice = text.replace(/^(?:Date|Datum|Sent|Skickat):[^\n]*$/gimu,'');
@@ -46,7 +34,7 @@ export function nearbyMailEvents(s,text,reference,sender) {
   const dates = emailDates(notice,reference,undefined,/(?:träning|kallad|tors|mån|plats|december den)/iu.test(notice),s.household.timezone).dates;
   const days = dates.filter(Boolean).slice(0,8);
   const candidates = days.length ? days.flatMap(date => eventRows(s,date)) :
-    agenda(s,reference,addDays(reference,14)).filter(r => ['events','routine'].includes(r.collection));
+    agenda(s,reference,addDays(reference,14),'all',{groupMeetings:false}).filter(r => ['events','routine'].includes(r.collection));
   const matches = new Map();
   for (const event of candidates) {
     const club = (s.clubs || []).find(c => c.id === event.club);
@@ -72,12 +60,22 @@ export function matchNoticeEvent(s,event) {
   if (!date) return;
   const visible = eventRows(s,date);
   const known = s.events?.find(e => e.id === event.id && !e.hidden);
+  // The same calendar evidence is available when Gmail has no model or
+  // occurrence ID. A changed time, place, or deadline still goes to review.
+  let existingBriefing;
+  if (!known && !event.matchedId && (!event.intent || event.intent === 'confirm') && mentionsAdults(f.title)) {
+    const probe = {...f,id:event.id,occurrenceId:event.id,collection:'events',status:f.status || 'confirmed',
+      allDay:!f.start.includes('T'),eligible:true,estimatedEnd:!f.end};
+    const group = groupMeetingNotices(s,[...visible,probe]).find(row => row.meetingNotices?.includes(probe));
+    existingBriefing = group?.meetingNotices.find(row => row !== probe);
+  }
   const matches = visible.filter(row => {
     if (event.matchedId) return event.matchedId === row.occurrenceId;
+    if (known) return row.collection === 'events' && row.id === known.id;
+    if (existingBriefing) return row === existingBriefing;
     if (event.sharedClubMeeting && clubMeetingCandidate(s,f,row)) return true;
     if (!known && !samePeople(row.personIds,f.personIds) && clubMeetingCandidate(s,f,row) &&
         mentionsAdults(f.title) && mentionsAdults(row.title)) return true;
-    if (known) return row.collection === 'events' && row.id === known.id;
     if (row.club && f.club && row.club !== f.club) return false;
     if (!samePeople(row.personIds,f.personIds)) return (!row.personIds.length || !f.personIds?.length ||
       row.personIds.some(p => f.personIds.includes(p))) &&
@@ -97,23 +95,16 @@ export function matchNoticeEvent(s,event) {
   const ambiguous = modelMatch && !imported(r.id) && visible.some(other => other.occurrenceId !== r.occurrenceId &&
     !imported(other.id) && other.start === r.start && other.collection === r.collection && same(other.title,r.title) &&
     other.club === r.club && other.place === r.place && samePeople(other.personIds,r.personIds));
-  const confirmedMeeting = modelMatch && event.intent === 'confirm' && event.sharedClubMeeting && clubMeetingCandidate(s,f,r);
+  const confirmedMeeting = r === existingBriefing || (modelMatch && event.intent === 'confirm' && event.sharedClubMeeting && clubMeetingCandidate(s,f,r));
   if (ambiguous || matches.length !== 1 || r.status !== 'confirmed' || (!samePeople(r.personIds,f.personIds) && !confirmedMeeting) ||
       (event.matchedId && event.matchedId !== r.occurrenceId) ||
-      !(known || same(r.title,f.title) || sameSlot || modelMatch) ||
+      !(known || same(r.title,f.title) || sameSlot || modelMatch || confirmedMeeting) ||
       r.start !== f.start || (f.club && r.club && f.club !== r.club) || (f.team && r.team && !same(f.team,r.team) && !modelMatch) ||
       (f.team && !f.club && r.club && !same(f.team,r.team) && !modelMatch) ||
       (f.end && r.end !== (r.allDay && f.end.length === 10 ? addDays(f.end,1) : f.end)) || (f.place && !same(r.place,f.place)) ||
       (f.optional === true && !r.optional) || (f.meet && (r.meet || r.start.slice(11)) !== f.meet) ||
       (f.rsvpBy && r.rsvpBy && r.rsvpBy !== f.rsvpBy)) return null;
   return r;
-}
-
-function preferredKeeper(a, b) {
-  // Keep the family's response, then the more complete schedule. IDs break ties consistently.
-  const rank = r => [r.attend || Object.keys(r.attendBy || {}).length || r.games?.length ? 1 : 0,
-    r.optional ? 1 : 0, r.end && !r.estimatedEnd ? 1 : 0, r.rsvpUrl ? 1 : 0, r.place ? 1 : 0].join('');
-  return rank(a) > rank(b) || (rank(a) === rank(b) && a.id < b.id);
 }
 
 // Only propose hiding an imported copy. An existing family record or weekly occurrence is the keeper.

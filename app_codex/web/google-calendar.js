@@ -1,3 +1,4 @@
+import { noticeEndTimes } from '../shared/meeting-notices.js';
 import { addDays, agenda, calendarFeedRows, dayKey, instant, remindersFor } from '../shared/schedule.js';
 import { loadGmailConsent } from './gmail-session.js';
 import { boardPalette, familyCalendarStyle } from './google-calendar-style.js';
@@ -80,7 +81,7 @@ function sameReminders(a,b) {
 function payload(row, style, zone, stream, item, reminders) {
   const when = value => row.allDay ? {date:value} : {dateTime:instant(value,zone).toISOString(), timeZone:zone};
   const description = !row.allDay && row.practical < row.start ? 'Meet ' + row.practical.slice(11,16) + ' · Starts ' + row.start.slice(11,16) : '';
-  return {...style(row), ...(reminders ? {reminders} : {}), location:row.place || '', description,
+  return {...style(row), ...(reminders ? {reminders} : {}), location:row.place || '', description:[description,noticeEndTimes(row)].filter(Boolean).join('\n'),
     start:when(row.practical), end:when(row.end), extendedProperties:{private:{kindayStream:stream,kindayItem:item}}};
 }
 export async function syncCalendar(api, data, {calendarId, type, personId = '', styleCache = {}, reminderChoice, calendarZone}, now = new Date()) {
@@ -136,8 +137,10 @@ export async function syncCalendar(api, data, {calendarId, type, personId = '', 
   // Yesterday's overnight shift can still be in progress when today's sync runs.
   for (const row of rows) {
     const key = row.collection === 'events' ? 'ev:' + row.id : row.occurrenceId;
-    if (legacyKeys.has(key)) { stats.board++; continue; }
-    const item = await opaqueCalendarId(JSON.stringify([stream,key]));
+    const keys = row.meetingNotices ? row.meetingNotices.map(notice => 'ev:' + notice.id) : [key];
+    if (keys.some(key => legacyKeys.has(key))) { stats.board++; continue; }
+    const items = await Promise.all(keys.map(id => opaqueCalendarId(JSON.stringify([stream,id]))));
+    const item = items.find(id => existing.has(id)) || items[0];
     const reminders = type === 'family' ? eventReminders(row,zone,reminderChoice,calendarZone) : undefined;
     const body = payload(row,style,zone,stream,item,reminders);
     const prior = existing.get(item);

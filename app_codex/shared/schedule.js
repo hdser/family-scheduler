@@ -1,3 +1,5 @@
+import { groupMeetingNotices, noticeEndTimes } from './meeting-notices.js';
+
 // Date strings describe household wall time. Convert to instants only at a boundary.
 const DAY = 86_400_000;
 const formatters = new Map();
@@ -54,7 +56,7 @@ function wallMinutes(wall, minutes) {
 export function persons(row) {
   if (Array.isArray(row.personIds)) return row.personIds;
   if (Array.isArray(row.kids)) return row.kids;
-  const person = row.person || row.kid;
+  const person = row.person || row.personId || row.kid;
   return person && person !== 'both' ? [person] : [];
 }
 export function attendanceAnswer(row, id) {
@@ -145,10 +147,20 @@ export function eventCalendarRows(events, { from, person = 'all', club = '', tea
     (a, b) => a.practical.localeCompare(b.practical) || a.title.localeCompare(b.title),
   );
 }
-export function agenda(data, from, to, person = 'all') {
+// Legacy imports can carry a school closure as a dated, all-day event.
+function isSchoolClosure(event) {
+  if (event.hidden || event.optional || (event.status && event.status !== 'confirmed') ||
+      event.start?.length !== 10 || (event.kind && !['school','other'].includes(event.kind))) return false;
+  return /^(?:(?:school )?(?:christmas|winter|spring|easter|summer|autumn|fall)(?: school)? (?:break|holidays?)|school (?:break|holidays?|closed)|no school|(?:jul|sport|vinter|påsk|sommar|höst|läs|skol)lov(?:et)?)$/iu.test((event.title || '').trim());
+}
+function breakMembers(row) {
+  return row.who?.length ? row.who : persons(row);
+}
+export function agenda(data, from, to, person = 'all', {groupMeetings = true} = {}) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) return [];
   const events = data.events || [];
   const result = datedEvents(events, from, to, person);
+  const closures = events.filter(isSchoolClosure);
   const shiftsByDate = new Map();
   const marks = events.filter((r) => !r.hidden && (r.cancelsRoutine || r.overrideRoutine));
   for (let date = from; date <= to; date = addDays(date, 1)) {
@@ -179,9 +191,9 @@ export function agenda(data, from, to, person = 'all') {
       });
     }
     result.push(...routines);
-    const breaks = (data.breaks || []).filter((b) => b.from <= date && b.to >= date);
+    const breaks = (data.breaks || []).filter((b) => b.from <= date && (b.to || b.from) >= date);
     for (const br of breaks) {
-      const ids = br.who || br.personIds || [];
+      const ids = breakMembers(br);
       if (applies({ personIds: ids }, person))
         result.push(
           item(
@@ -195,24 +207,31 @@ export function agenda(data, from, to, person = 'all') {
           ),
         );
     }
+    const affected = [
+      ...breaks.map(breakMembers),
+      ...closures.filter(e => e.start <= date && date <= (e.end || e.start)).map(persons),
+    ];
+    const schoolClosed = id => affected.some(ids => !ids.length || ids.includes(id));
     const shifts = [];
     for (const slot of data.timetable || []) {
       const visible = applies(slot, person);
       if (!slot.start || !fallsOn(slot, date, weekday) || (!visible && slot.kind !== 'work')) continue;
-      if (
-        slot.kind === 'school' &&
-        !slot.date &&
-        breaks.some((b) => !(b.who || b.personIds)?.length || (b.who || b.personIds).includes(slot.person))
-      )
-        continue;
-      const row = scheduledSlot(slot, 'timetable', date, person);
+      let scheduled = slot;
+      if (slot.kind === 'school' && !slot.date && affected.length) {
+        const ids = persons(slot);
+        const attending = ids.filter(id => !schoolClosed(id));
+        if (schoolClosed(person) || (ids.length && !attending.length)) continue;
+        if (attending.length !== ids.length) scheduled = { ...slot, personIds: attending };
+      }
+      const row = scheduledSlot(scheduled, 'timetable', date, person);
       if (visible) result.push(row);
       if (row.eligible && row.kind === 'work') shifts.push(row);
     }
     if (shifts.length) shiftsByDate.set(date, shifts);
   }
+  const visible = groupMeetings ? groupMeetingNotices(data,result) : result;
   const byDate = new Map();
-  for (const row of result) {
+  for (const row of visible) {
     if (!byDate.has(row.date)) byDate.set(row.date, []);
     byDate.get(row.date).push(row);
   }
@@ -242,7 +261,7 @@ export function agenda(data, from, to, person = 'all') {
       ];
     }
   }
-  return result.sort((a, b) => a.practical.localeCompare(b.practical) || a.title.localeCompare(b.title));
+  return visible.sort((a, b) => a.practical.localeCompare(b.practical) || a.title.localeCompare(b.title));
 }
 export function nextUpcomingCommitment(items, local) {
   return items.find((r) => r.eligible && !r.allDay && r.practical > local) || null;
@@ -340,6 +359,7 @@ export function calendarDescription(row) {
   const details = [];
   if (!row.allDay && row.practical < row.start)
     details.push('Meet ' + row.practical.slice(11, 16) + ' · Starts ' + row.start.slice(11, 16));
+  if (row.differentEnds) details.push(noticeEndTimes(row));
   if (row.team) details.push(row.team);
   if (row.notes) details.push(row.notes);
   for (const game of row.games || []) {
@@ -360,7 +380,7 @@ export function calendarFile(rows, { timezone, origin, householdId, excluded = [
   if (name) lines.push('X-WR-CALNAME:' + icsText(name));
   for (const row of rows) {
     const key = row.collection === 'events' ? 'ev:' + row.id : row.occurrenceId;
-    if (omit.has(key)) continue;
+    if (omit.has(key) || row.meetingNotices?.some(n => omit.has('ev:' + n.id))) continue;
     const modified =
       typeof row.updatedAt === 'string' && Number.isFinite(Date.parse(row.updatedAt))
         ? new Date(row.updatedAt)

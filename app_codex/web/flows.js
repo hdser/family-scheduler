@@ -164,7 +164,9 @@ export function itemFor(s, id, date) {
   if (ev?.hidden && (ev.mailDuplicateOf || id.startsWith('email-') || ev.source === 'email'))
     return emailCopies(s,id)[0]?.original;
   const d = dated?.[1] || ev?.start?.slice(0, 10) || date || todayOf(s);
-  return entries(s, d, d).find((r) => itemKey(r) === id || r.id === id);
+  const rows = entries(s, d, d);
+  return rows.find(r => itemKey(r) === id || r.id === id) ||
+    rows.flatMap(r => r.meetingNotices || []).find(r => r.id === id);
 }
 function attrs(values) {
   return (
@@ -222,7 +224,7 @@ function eventDetail(s, id, date) {
   const weekly = Boolean(original.day && !original.date && (isRoutine || r.collection === 'timetable'));
   const weeklyName = isRoutine && !original.kind ? 'weekly practice' : 'weekly event';
   const rangeDate = value => dateLabel(value, { day: 'numeric', month: 'short', year: 'numeric' });
-  const time = r.allDay ? 'All day' : displayTime(r.start) + (r.end ? '–' + displayTime(r.end) : '') +
+  const time = r.allDay ? 'All day' : displayTime(r.start) + (r.differentEnds ? ' · End times differ' : r.end ? '–' + displayTime(r.end) : '') +
     (weekly && r.end?.slice(0, 10) > r.date ? ' (next day)' : '');
   let b =
     savedPhotos(s, r.collection, original) +
@@ -234,7 +236,7 @@ function eventDetail(s, id, date) {
     (r.games?.length ? '' : opponents(s, r)) +
     attrs([
       ...(r.collection === 'breaks'
-        ? [['From', rangeDate(original.from)], ['Through', rangeDate(original.to)]]
+        ? [['From', rangeDate(original.from)], ['Through', rangeDate(original.to || original.from)]]
         : [['Date', shortDate(r.date)]]),
       ['Meet', displayTime(r.meet)],
       ['Time', time],
@@ -258,6 +260,12 @@ function eventDetail(s, id, date) {
     external('Open email', r.sourceUrl, 'mail') +
     '</div>';
   const invitations = s.events.filter(e => e.hidden && e.mailDuplicateOf === r.occurrenceId);
+  if (r.meetingNotices) b += section('Meeting notices', r.meetingNotices.map(notice =>
+    '<strong>' + H(notice.title) + '</strong>' + attrs([['Listed for',who(s,notice)],
+      ['Time',displayTime(notice.start) + (notice.estimatedEnd ? '' : '–' + displayTime(notice.end))],
+      ['Place',notice.place],['Notes',notice.notes]]) + external('Answer the club',notice.rsvpUrl) +
+    external('Open email',notice.sourceUrl,'mail')).join('') +
+    (can ? btn('Show as two separate events','separate-meeting',{id:r.id,value:r.meetingNotices[1].id,cls:'text-button'}) : ''));
   if (invitations.length) b += section('Club invitations', invitations.map(e =>
     '<strong>' + H(e.title) + '</strong>' + attrs([['Listed for',who(s,e)],['Meet',e.meet && e.meet !== r.meet ? displayTime(e.meet) : ''],
       ['Invitation ends',e.end && (r.estimatedEnd || e.end !== r.end) ? displayDateTime(e.end) : ''],
