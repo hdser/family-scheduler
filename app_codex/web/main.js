@@ -148,7 +148,7 @@ function open(m, replace = false, writeRoute = true) {
   }
   const parent = stack.at(-1);
   if (m.name === 'import-reader') m.fromSettings = parent?.name === 'settings';
-  if (replace && parent?.forwardedId && !parent.rows) forgetListedMail(parent.forwardedId);
+  if (replace && parent?.forwardedId && !parent.rows && !store.forwardedMailOutcome(parent.forwardedId)) forgetListedMail(parent.forwardedId);
   if (m.name === 'describe' && parent?.name === 'add') {
     parent.descriptionDraft ??= m;
     m = parent.descriptionDraft;
@@ -599,6 +599,7 @@ async function loadForwardedMail(list, more) {
     const messages = [...(more ? list.messages : []), ...result.messages];
     list.messages = [...new Map(messages.map(message => [message.id, message])).values()];
     list.hasMatches = Boolean((more && list.hasMatches) || result.hasMatches || result.messages.length);
+    list.paged = more;
     list.nextPageToken = result.nextPageToken;
     list.loaded = true;
   } catch (error) {
@@ -606,7 +607,18 @@ async function loadForwardedMail(list, more) {
   } finally {
     list.loading = false;
     if (stack.at(-1) === list) drawSheet(true);
+    if (stack.at(-1) === list && list.refreshOnReturn) {
+      list.refreshOnReturn = false;
+      refreshVisibleForwardedMail();
+    }
   }
+}
+function refreshVisibleForwardedMail() {
+  const list = stack.at(-1);
+  if (list?.name !== 'forwarded-mail' || list.paged || document.hidden || !s.online ||
+      !store.gmailAuthorized || !canReadForwardedMail(s) || list.household !== s.household?.id || list.user !== s.user?.uid) return;
+  if (list.loading) list.refreshOnReturn = true;
+  else void loadForwardedMail(list, false);
 }
 async function handle(t) {
   const { action: a, id = '', value = '', person = '' } = t.dataset,
@@ -706,7 +718,7 @@ async function handle(t) {
   }
   if (['forwarded-mail', 'refresh-forwarded-mail', 'more-forwarded-mail'].includes(a)) {
     if (!canReadForwardedMail(s)) throw Error('Open Email forwarding and connect Gmail as the household owner.');
-    if (a === 'forwarded-mail') open({ name: a, household: s.household.id, user: s.user.uid });
+    if (a === 'forwarded-mail') open({ name: a, household: s.household.id, user: s.user.uid, outcome:store.forwardedMailOutcome });
     const list = stack.at(-1);
     if (list?.name === 'forwarded-mail' && !list.loading) void loadForwardedMail(list, a === 'more-forwarded-mail');
     return;
@@ -714,6 +726,8 @@ async function handle(t) {
   if (a === 'review-forwarded-mail') {
     const list = stack.at(-1), message = list?.messages?.find(mail => mail.id === id);
     if (!canReadForwardedMail(s) || !message) throw Error('Refresh your forwarded emails and open the message again.');
+    const outcome = store.forwardedMailOutcome(id);
+    if (outcome?.action) return open({name:outcome.action,id:outcome.id});
     const active = () => stack.at(-1) === list && canReadForwardedMail(s) &&
       s.user?.uid === list.user && s.household?.id === list.household;
     const {text:source,sender} = await store.readForwardedMail(id);
@@ -1506,6 +1520,7 @@ window.addEventListener('pageshow', event => {
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
+    refreshVisibleForwardedMail();
     void pruneDrafts().catch(() => {});
     if (s.household && ui.view === 'today' && !sheet.open) draw();
   }

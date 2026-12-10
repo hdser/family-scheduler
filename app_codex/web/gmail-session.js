@@ -37,7 +37,7 @@ function requestToken(clientId, mailbox) {
 // The token and message IDs live only within the active signed-in household session.
 export function gmailSession(clientId, isMember) {
   let token, address = '', mailbox = '', generation = 0, sources = [];
-  const hidden = new Set(), applied = new Set(), reviewed = new Set();
+  const hidden = new Set(), applied = new Map(), reviewed = new Set();
   function clear() {
     generation++;
     token = null; address = ''; mailbox = ''; sources = []; hidden.clear(); applied.clear(); reviewed.clear();
@@ -94,6 +94,7 @@ export function gmailSession(clientId, isMember) {
       mailbox = address.split('+')[0] + '@gmail.com';
     },
     get settings() { return address ? { status: 'connected', address } : null; },
+    get sources() { return [...sources]; },
     async connect(householdId, existingTag = '') {
       const current = ++generation;
       await authorize(householdId, current, existingTag);
@@ -116,7 +117,7 @@ export function gmailSession(clientId, isMember) {
       const page = await gmailRequest(() => listGmailMessages(value, address, { pageToken, sources }), current);
       ensure(current);
       return { ...page, hasMatches:page.messages.length > 0,
-        messages:page.messages.filter(row => !hidden.has(row.id) && !applied.has(row.id)) };
+        messages:page.messages.filter(row => !hidden.has(row.id)) };
     },
     async read(householdId, id) {
       const current = generation, value = await access(householdId, current);
@@ -127,7 +128,13 @@ export function gmailSession(clientId, isMember) {
     },
     hasRead(id) { return reviewed.has(id); },
     hide(id) { hidden.add(id); reviewed.delete(id); },
-    markApplied(id) { applied.add(id); reviewed.delete(id); },
+    outcome(id) { return applied.get(id); },
+    markApplied(id, label, rows) {
+      const target = rows.find(row => row.collection === 'events') || rows.find(row => row.collection === 'todos');
+      if (!applied.has(id) || label !== 'Already on the schedule')
+        applied.set(id, {label, action:target && (target.collection === 'events' ? 'event' : 'task'), id:target?.id});
+      reviewed.delete(id);
+    },
     scheduleReset() { applied.clear(); },
   };
 }

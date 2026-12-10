@@ -10,7 +10,7 @@ import { familyMetadata, initialPrivateRows, importPrivateSchedule, migrationMat
 import { deviceFamily, forgetTrustedFamily, hasDeviceFamily, logoStorageKey, readDeviceLogoPack, readTrustedFamily, saveTrustedFamily, updateDeviceLogoPack } from './private-device.js';
 import { keepDeviceStorage, prepareOfflineLaunch } from './offline-install.js';
 import { runtime } from './firebase-config.js';
-import { clearLocal, localGet, localSet, localDelete, ownedDraft, saveDraft, listDrafts } from './local.js';
+import { clearLocal, localGet, localSet, localDelete, updateLocal, ownedDraft, saveDraft, listDrafts } from './local.js';
 import { readEmailFile } from './email-file.js';
 import { readDemo, updateDemo, demoJSON, demoKey, demoImport, applyDemoReview } from './demo.js';
 import { editBase, reviewedEdit } from './edits.js';
@@ -69,6 +69,31 @@ let remote = empty(),
   stopUser,
   draining = false;
 const listeners = new Set();
+const mailboxPreferences = state.gmailAvailable ? new BroadcastChannel('kinday-account-mail') : null;
+if (mailboxPreferences) mailboxPreferences.onmessage = ({data}) => {
+  if (data === scope) void restoreAccountMail(scope).catch(errorNotice);
+};
+async function restoreAccountMail(householdScope) {
+  const saved = await localGet('gmail-account:' + householdScope);
+  if (!saved || scope !== householdScope || state.privateFamily || state.role !== 'owner') return;
+  if (saved.address) {
+    gmail.restore(saved);
+    gmail.setSources(saved.sources || []);
+  } else gmail.clear();
+  state.settings.gmailForwarding = gmail.settings;
+  state.settings.gmailSources = gmail.sources;
+  notify();
+}
+async function saveAccountMail(change) {
+  const current = scope, address = gmail.settings?.address;
+  await updateLocal('gmail-account:' + current, saved => {
+    if (scope !== current || state.privateFamily || state.role !== 'owner' || gmail.settings?.address !== address)
+      throw Error('Open the connected family mailbox again.');
+    return {data:change(saved)};
+  });
+  mailboxPreferences.postMessage(current);
+  await restoreAccountMail(current);
+}
 const encode = encodeURIComponent;
 let alertScope = '';
 const calendarSync = state.googleCalendarAvailable && calendarConnection({
@@ -150,7 +175,8 @@ const mailChecks = state.gmailAvailable ? foregroundMail({
         added++;
       } catch (error) { if (error.status !== 409) throw error; }
     }
-    if (rows.length && active() && epoch === generation) gmail.markApplied(message.id);
+    if (active() && epoch === generation)
+      gmail.markApplied(message.id, added ? 'Added to schedule' : 'Already on the schedule', rows);
     return {added, unchanged:added ? 0 : 1};
   },
 }) : null;
@@ -356,6 +382,7 @@ async function attach(hid) {
     notify();
   }
   const h = ['households', hid];
+  let accountMailLoaded = false;
   if (state.online)
     void refreshSettings(hid, active).catch((e) => {
       if (e.status !== 403 && active === epoch) errorNotice(e);
@@ -390,11 +417,19 @@ async function attach(hid) {
           fail({ code: 'permission-denied', message: 'Household access ended.' });
           return;
         }
+        const becameOwner = member.role === 'owner' && !accountMailLoaded;
         if (member.role !== 'owner') {
           gmail.clear();
           delete state.settings.gmailForwarding;
+          delete state.settings.gmailSources;
+          accountMailLoaded = false;
+          if (state.gmailAvailable) void localDelete('gmail-account:' + target).catch(errorNotice);
         }
         state.role = member.role;
+        if (becameOwner && state.gmailAvailable) {
+          accountMailLoaded = true;
+          void restoreAccountMail(target).catch(errorNotice);
+        }
         state.settings = { ...state.settings, ...member.preferences, ...member.notify };
         retain();
         void drain();
@@ -559,6 +594,7 @@ async function refreshSettings(hid = state.household?.id, active = epoch) {
     ...settings,
     forwardingAddress: settings.address,
     gmailForwarding: gmail.settings,
+    gmailSources: gmail.sources || [],
     deviceEnabled: Boolean(localStorage.getItem('ts-push:' + scope)),
     trustedDevice: trusted(),
   };
@@ -1132,6 +1168,9 @@ export const store = {
         if (current.gmailAddress && current.gmailAddress !== address) throw Error('Disconnect the existing family mailbox first.');
         return { ...current, gmailAddress: address };
       });
+    } else {
+      const address = gmail.settings.address;
+      await saveAccountMail(saved => ({address, sources:saved?.address === address ? saved.sources : []}));
     }
     if (active !== epoch) return;
     state.settings.gmailForwarding = gmail.settings;
@@ -1147,16 +1186,23 @@ export const store = {
   async updateGmailSource(value, remove = false) {
     gmailHousehold(!state.localFamily);
     const session = privateSession, address = gmail.settings?.address;
-    if (!session || !address) throw Error('Connect Gmail in your private household first.');
+    if (!address) throw Error('Connect your Gmail inbox first.');
     const sender = value.trim().toLowerCase();
     if (!plainMailbox(sender)) throw Error('Enter one complete sender email address, such as coach@example.com.');
-    await session.write('household','settings', current => {
-      if (current.gmailAddress !== address) throw Error('The receiving inbox changed. Reopen Email forwarding.');
-      const sources = new Set(current.gmailSources || []);
+    function updatedSources(previous) {
+      const sources = new Set(previous || []);
       if (remove) sources.delete(sender);
       else sources.add(sender);
       if (sources.size > 20) throw Error('A household can select up to 20 direct senders.');
-      return {...current, gmailSources:[...sources].sort()};
+      return [...sources].sort();
+    }
+    if (!session) return saveAccountMail(saved => {
+      if (saved && saved.address !== address) throw Error('The receiving inbox changed. Reopen Email forwarding.');
+      return {address, sources:updatedSources(saved?.sources)};
+    });
+    await session.write('household','settings', current => {
+      if (current.gmailAddress !== address) throw Error('The receiving inbox changed. Reopen Email forwarding.');
+      return {...current, gmailSources:updatedSources(current.gmailSources)};
     });
   },
   async rememberMailReader() {
@@ -1201,12 +1247,16 @@ export const store = {
       const { gmailAddress, gmailSources, ...settings } = current;
       return settings;
     });
+    else await saveAccountMail(() => ({address:'',sources:[]}));
     gmail.clear();
+    state.settings.gmailSources = [];
     state.settings.gmailForwarding = null;
     notify();
     await snapshot();
   },
   listForwardedMail: pageToken => gmail.list(gmailHousehold(), pageToken),
+  get gmailAuthorized() { return gmail.authorized; },
+  forwardedMailOutcome: id => gmail.outcome(id),
   readForwardedMail: id => gmail.read(gmailHousehold(), id),
   finishForwardedMail(id) { gmailHousehold(); gmail.hide(id); },
   async patchFromMail(mailId,eventId,fields,base,finish) {
@@ -1214,7 +1264,7 @@ export const store = {
     gmailHousehold();
     if (!gmail.hasRead(mailId)) throw Error('Open the email again before saving.');
     await live('records/events/' + encode(eventId),{fields,base,create:false,idempotencyKey:idOf()},'POST');
-    if (finish && active === epoch) gmail.markApplied(mailId);
+    if (finish && active === epoch) gmail.markApplied(mailId,'Updated on the schedule',[{collection:'events',id:eventId}]);
   },
   async saveForwardedMail(id, rows, finish = true) {
     const active = epoch;
@@ -1223,7 +1273,7 @@ export const store = {
       if (active !== epoch || !gmail.hasRead(id)) throw Error('Open the forwarded message again before saving.');
       await store.addEmailItem(row.collection, row.id, row.fields);
     }
-    if (finish && active === epoch) gmail.markApplied(id);
+    if (finish && active === epoch) gmail.markApplied(id,'Saved to schedule',rows);
   },
   state,
   subscribe(fn) {
