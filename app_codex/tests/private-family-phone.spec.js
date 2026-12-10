@@ -370,9 +370,10 @@ test('a forward from an unlisted sender can be reviewed and saved to the family 
   await openSettings(page);
   await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
   await expect(field).toHaveValue(address);
-  await sheet.getByText('Manage connection', { exact: true }).click();
   await button(sheet, 'Disconnect Gmail').click();
-  await button(sheet, 'Disconnect').click();
+  await expect(sheet.getByRole('heading', {name:'Disconnect Gmail on this device?'})).toBeVisible();
+  await expect(sheet).toContainText(address);
+  await button(sheet, 'Disconnect Gmail').click();
   await expect(button(sheet, 'Connect family Gmail')).toBeVisible();
   await expect(button(sheet, 'Copy address')).toHaveCount(0);
   expect(await storedRecords(page)).not.toMatch(/Fictional confidential footer|fictional-token/);
@@ -452,18 +453,25 @@ test('fresh setup from an empty browser to the first shared event on a second ph
 
 test('an on-device family catches up visible Gmail forwards, pauses offline and reconnects without a hosted calendar', async ({page,context}) => {
   const inbox = 'device.fixture@gmail.com', cloud = [], full = [];
-  let address, searches = 0, selections = 0, serverError = false, delivered, subject, forwardedBody, onlyApplied = false;
+  let address, searches = 0, selections = 0, serverError = false, readDenied = false, delivered, subject, forwardedBody, onlyApplied = false;
   page.on('request',req=>{
     if (/firestore\.googleapis|identitytoolkit\.googleapis|script\.google\.com|:(18089|19089)\//.test(req.url())) cloud.push(req.url());
   });
   await page.route('https://accounts.google.com/gsi/client',route=>route.fulfill({contentType:'text/javascript',
-    body:"window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken:()=>{window.chooserCount=(window.chooserCount||0)+1;callback({access_token:'foreground-fixture',expires_in:3600})}})}}};"}));
+    body:`window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback,error_callback})=>({
+      requestAccessToken:({prompt})=>{
+        window.chooserPrompt=prompt;
+        if(window.blockChooser) error_callback({type:'popup_failed_to_open'});
+        else callback({access_token:'foreground-fixture',expires_in:3600});
+      }
+    })}}};`}));
   await page.route('https://gmail.googleapis.com/**',async route=>{
     const url = new URL(route.request().url()), path = url.pathname;
     if(path.endsWith('/profile')) { selections++; return route.fulfill({json:{emailAddress:inbox}}); }
     if(path.endsWith('/labels')) return route.fulfill({json:{labels:[]}});
     if(path.endsWith('/messages')) {
       searches++;
+      if(readDenied) return route.fulfill({status:403,json:{error:{errors:[{reason:'insufficientPermissions'}]}}});
       if(serverError) return route.fulfill({status:503,body:''});
       if (!delivered) return route.fulfill({status:204});
       if (onlyApplied) return route.fulfill({json:{messages:[{id:'one'}]}});
@@ -597,11 +605,39 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await expect(sheet).toContainText('Swimming practice');
   await page.reload(); await expect(page.getByText(/Gmail checks are paused/)).toBeVisible();
   expect(selections).toBe(1);
-  await button(page,'Reconnect Gmail').click(); await expect(page.getByText(/Gmail checks are paused/)).toHaveCount(0);
+  await page.evaluate(() => { window.blockChooser = true; });
+  await button(page,'Reconnect Gmail').click();
+  await expect(page.locator('.gmail-connection-banner')).toContainText('Allow pop-ups for KinDay');
+  await visibility(true); await visibility(false);
+  await expect(page.locator('.gmail-connection-banner')).toContainText('Allow pop-ups for KinDay');
+  expect(selections).toBe(1);
   await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
-  await expect(button(sheet,'Turn off checks')).toBeVisible(); expect(selections).toBe(2);
+  await expect(sheet.getByRole('status').filter({hasText:'Allow pop-ups'})).toBeVisible();
+  await button(sheet,'Close').click();
+  readDenied = true;
+  await page.clock.setSystemTime(new Date(base+960000));
+  await page.evaluate(() => { window.blockChooser = false; });
+  await button(page,'Reconnect Gmail').click();
+  await expect(page.locator('.gmail-connection-banner')).toContainText('allow read access');
+  readDenied = false;
+  await button(page,'Reconnect Gmail').click();
+  await expect(page.locator('.gmail-connection-banner')).toHaveCount(0);
+  expect(await page.evaluate(() => window.chooserPrompt)).toBe('consent');
+  await openSettings(page); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await expect(sheet.getByText(/^Last checked/)).toBeVisible();
+  await expect(button(sheet,'Turn off checks')).toBeVisible(); expect(selections).toBe(3);
+  const senderRow = sheet.locator('.mail-sender-row').filter({hasText:'office@school.example'});
+  const addressBox = await senderRow.locator('span').boundingBox();
+  const removeBox = await button(senderRow,'Remove office@school.example').boundingBox();
+  expect(removeBox.x).toBeGreaterThanOrEqual(addressBox.x + addressBox.width);
+  expect(removeBox.height).toBeGreaterThanOrEqual(48);
   await button(sheet,'Remove office@school.example').click();
   await expect(button(sheet,'Remove office@school.example')).toHaveCount(0);
+  await button(sheet,'Undo removal of office@school.example').click();
+  await expect(button(sheet,'Remove office@school.example')).toBeVisible();
+  await button(sheet,'Disconnect Gmail').click();
+  await button(sheet,'Go back').click();
+  await expect(sheet.getByLabel('Household forwarding address')).toHaveValue(address);
   await button(sheet,'Turn off checks').click();
   await expect(button(sheet,'Turn on checks')).toBeVisible();
   const stopped=searches;

@@ -1004,17 +1004,24 @@ async function handle(t) {
     if (s.settings?.gmailForwarding?.status === 'connected') notify('Your household forwarding address is ready.');
     return;
   }
-  if (a === 'gmail-check-enable' || a === 'gmail-check-disable') {
-    const current = stack.at(-1);
-    if (a === 'gmail-check-enable') await store.enableForegroundMail();
-    else await store.disableForegroundMail();
-    if (current && stack.at(-1) === current) drawSheet(true);
+  if (a === 'gmail-check-enable') {
+    // The mailbox publishes progress and deduplicates taps while Google owns the window.
+    void store.enableForegroundMail().catch(fail);
     return;
   }
-  if (a === 'gmail-source-remove') {
+  if (a === 'gmail-check-disable') {
+    await store.disableForegroundMail();
+    return;
+  }
+  if (a === 'gmail-source-remove' || a === 'gmail-source-undo') {
     const current = stack.at(-1);
-    await store.updateGmailSource(value, true);
-    if (stack.at(-1) === current) drawSheet(true);
+    if (current?.name !== 'forwarding') return;
+    const remove = a === 'gmail-source-remove';
+    await store.updateGmailSource(remove ? value : current.removedSender, remove);
+    if (stack.at(-1) === current) {
+      current.removedSender = remove ? value : '';
+      drawSheet(true);
+    }
     return;
   }
   if (a === 'gmail-sync-enable') {
@@ -1047,13 +1054,14 @@ async function handle(t) {
   }
   if (a === 'gmail-disconnect') {
     const household = s.household?.id, user = s.user?.uid;
-    confirm(s.privateFamily ? 'Disconnect family Gmail?' : 'Disconnect Gmail on this device?',
-      (s.privateFamily ? 'The family address will be removed from household settings. ' : '') +
-      'This clears the saved connection and hidden messages on this device. Your mail stays in Gmail.', 'Disconnect', async () => {
+    const shared = s.privateFamily && !s.localFamily;
+    confirm(shared ? 'Disconnect Gmail for this family?' : 'Disconnect Gmail on this device?',
+      'Remove ' + familyMailAddress(s) + ' and its saved senders ' + (shared ? 'from the household' : 'from this device') +
+      '? KinDay will stop checking this inbox. Existing events and Gmail messages stay where they are.', 'Disconnect Gmail', async () => {
       if (s.household?.id !== household || s.user?.uid !== user) throw Error('Reopen the intended household first.');
       await store.disconnectGmailForwarding();
       back();
-      notify('Gmail disconnected from this device.');
+      notify(shared ? 'Gmail disconnected for this family.' : 'Gmail disconnected on this device.');
     });
     return;
   }

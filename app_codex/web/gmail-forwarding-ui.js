@@ -26,8 +26,9 @@ export function deviceChecks(s) {
   const check = s.foregroundMail || {};
   const reader = readerFor(s);
   const model = check.waitingForReader ? (check.waitingForReader === 'anthropic' ? 'Claude' : 'OpenAI') : reader.mode === 'personal' && reader.automatic ? reader.model : 'On-device rules';
-  const status = !check.enabled ? 'Off' : s.online === false ? 'Waiting for internet' : check.reconnect ? 'Reconnect Gmail to resume'
-    : check.waitingForReader ? 'Checks paused. Re-enter your API key in Import reader to resume.' : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() + (check.lastCheckEmpty ? ' · No new approved notices.' : '') : 'On · Waiting for new forwards');
+  const status = s.online === false ? 'Waiting for internet' : check.connecting ? 'Waiting for Google…' : check.connectionError ||
+    (!check.enabled ? 'Off' : check.reconnect ? 'Reconnect Gmail to resume'
+    : check.waitingForReader ? 'Checks paused. Re-enter your API key in Import reader to resume.' : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() + (check.lastCheckEmpty ? ' · No new approved notices.' : '') : 'On · Waiting for new forwards'));
   const b = check.lastBatch;
   const summary = b ? '<p><strong>Last email check with activity</strong><br>' + H(new Date(b.at).toLocaleString()) +
     ' · ' + H(b.checked) + ' checked · ' + H(b.added) + (b.added === 1 ? ' calendar item added · ' : ' calendar items added · ') + H(b.unchanged) +
@@ -36,7 +37,7 @@ export function deviceChecks(s) {
   return section('Check Gmail while KinDay is open', '<p role="status">' + H(status) + '</p>' + summary + '<p>Reader for these checks · ' + H(model) + '</p>' +
     '<p>Checks every five minutes and when you come back. Clear events and deadlines from selected senders and approved forwards go straight onto the calendar. Unclear notices stay available for review.</p>' +
     '<div class="actions">' + btn(check.enabled ? (check.reconnect ? 'Reconnect Gmail' : 'Check now') : 'Turn on checks',
-      'gmail-check-enable',{cls:'button primary',disabled:!s.online || check.running}) +
+      'gmail-check-enable',{cls:'button primary',disabled:!s.online || check.running || check.connecting}) +
     (check.waitingForReader ? btn('Open import reader','import-reader') : '') +
     (check.enabled ? btn('Turn off checks','gmail-check-disable') : '') + '</div>');
 }
@@ -64,12 +65,15 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
   const share = typeof globalThis.navigator?.share === 'function' ? btn('Share address', 'gmail-share', { value: address }) : '';
   return [title, localNotice + (owner && s.gmailAvailable && connectedAddress(s) === address ? section('Club and school senders',
       '<p>Open an original notice in Gmail and copy its From email address here. KinDay reads new notices from that sender directly while checks are on and the app is open.</p>' +
-      (s.settings?.gmailSources || []).map(sender => '<div class="actions"><span>' + H(sender) + '</span>' +
-        btn('Remove', 'gmail-source-remove', { value:sender, title:'Remove ' + sender }) + '</div>').join('') +
+      (s.settings?.gmailSources || []).map(sender => '<div class="mail-sender-row"><span>' + H(sender) + '</span>' +
+        btn('Remove', 'gmail-source-remove', { cls:'text-button mail-remove', value:sender, title:'Remove ' + sender }) + '</div>').join('') +
+      (modal.removedSender && !s.settings?.gmailSources?.includes(modal.removedSender) ? '<div class="mail-sender-row"><span role="status">Sender removed.</span>' +
+        btn('Undo', 'gmail-source-undo', {cls:'text-button', title:'Undo removal of ' + modal.removedSender}) + '</div>' : '') +
       '<form data-form="gmail-source" data-sources="' + H(JSON.stringify(s.settings?.gmailSources || [])) + '"><label class="field">Club or school email address<input name="sender" type="email" placeholder="coach@example.com" required></label>' +
       submit('Add sender') + '</form>') : '') +
     section('Your household address', copyBox(address, 'Copy address', 'Household forwarding address') + share +
-      '<p>For a one-off notice, anyone in the family can forward it to this address. It lands in the connected Gmail inbox.</p>') +
+      '<p>For a one-off notice, anyone in the family can forward it to this address. It lands in the connected Gmail inbox.</p>' +
+      (owner ? btn('Disconnect Gmail', 'gmail-disconnect', { cls:'text-button mail-remove', disabled:s.privateFamily && !s.localFamily && s.online === false }) : '')) +
     (owner && s.gmailAvailable ? (connectedAddress(s) === address
       ? rowButton(s.settings.gmailSources?.length ? 'Review emails' : 'Review forwarded mail', 'Choose older notices to add or open an item already on your schedule.', 'forwarded-mail', '', 'inbox')
       : '<p>To review mail on this device, connect the Gmail account for this address.</p>' + connect) : '') +
@@ -90,7 +94,5 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
       submit('Download Gmail filter') + '<p class="hint">In the sending account, open Filters and Blocked Addresses → Import filters, then choose the file.</p></form>' +
       '<p>If the original already comes to the connected inbox, add its From address under Club and school senders.</p>' +
       external('Gmail forwarding instructions', 'https://support.google.com/mail/answer/10957?hl=en') + '</section>' +
-    '<section class="form-section"><h3>A forwarded notice is missing</h3><p>Open the receiving family inbox in Gmail and check that the notice arrived at the exact tagged address. Check Spam and Trash. In KinDay, review mail as the owner and reconnect the receiving account if asked. To import the notice once, use Settings → Add from email.</p></section>' +
-    (owner ? '<section class="form-section"><h3>Manage connection</h3><p>On another device, choose the same Gmail account to use this family address.</p>' +
-      btn('Disconnect Gmail', 'gmail-disconnect', { disabled: s.privateFamily && !s.localFamily && s.online === false }) + '</section>' : '')];
+    '<section class="form-section"><h3>A forwarded notice is missing</h3><p>Open the receiving family inbox in Gmail and check that the notice arrived at the exact tagged address. Check Spam and Trash. In KinDay, review mail as the owner and reconnect the receiving account if asked. To import the notice once, use Settings → Add from email.</p></section>'];
 }

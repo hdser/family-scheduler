@@ -1178,10 +1178,8 @@ export const store = {
     await snapshot();
   },
   async enableForegroundMail() {
-    const id = gmailHousehold(), active = epoch;
-    if (!gmail.authorized) await gmail.connect(id);
-    if (active !== epoch || !mailCheckScope()) throw Error('Open the current family mailbox.');
-    await mailChecks.enable();
+    const id = gmailHousehold();
+    await mailChecks.enable(() => gmail.connect(id));
   },
   async updateGmailSource(value, remove = false) {
     gmailHousehold(!state.localFamily);

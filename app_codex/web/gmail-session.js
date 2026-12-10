@@ -4,54 +4,84 @@ import { isFamilyGmailAddress } from '../shared/gmail-approval.js';
 const gmailScope = 'https://www.googleapis.com/auth/gmail.readonly';
 let loading;
 export function loadGmailConsent() {
-  if (globalThis.google?.accounts?.oauth2) return Promise.resolve();
+  if (globalThis.google?.accounts?.oauth2?.initTokenClient) return Promise.resolve();
   if (!loading) loading = new Promise((resolve, reject) => {
     const script = document.createElement('script');
     script.src = 'https://accounts.google.com/gsi/client';
     script.async = true;
-    script.referrerPolicy = 'no-referrer';
-    script.onload = () => resolve();
-    script.onerror = () => { script.remove(); loading = null; reject(Error('Google sign-in could not load. Check your connection and try again.')); };
+    script.referrerPolicy = 'strict-origin';
+    const failed = () => {
+      clearTimeout(timeout);
+      script.onload = script.onerror = null;
+      script.remove();
+      loading = null;
+      reject(Error('Google sign-in could not load. Check your connection and try again.'));
+    };
+    const timeout = setTimeout(failed, 15000);
+    script.onload = () => {
+      clearTimeout(timeout);
+      if (globalThis.google?.accounts?.oauth2?.initTokenClient) resolve();
+      else failed();
+    };
+    script.onerror = failed;
     document.head.append(script);
   });
   return loading;
 }
 
-function requestToken(clientId, mailbox) {
+function requestToken(clientId, mailbox, reconnect) {
+  let timeout;
   return new Promise((resolve, reject) => {
     const oauth = globalThis.google.accounts.oauth2;
     const client = oauth.initTokenClient({
       client_id: clientId, scope: gmailScope, include_granted_scopes: false,
       ...(mailbox ? { login_hint: mailbox } : {}),
       callback: result => {
-        if (!result.access_token || result.error || !oauth.hasGrantedAllScopes(result, gmailScope))
-          reject(Error('Google read access is needed to review forwarded mail.'));
-        else resolve({ value: result.access_token, until: Date.now() + Number(result.expires_in) * 1000 - 30000 });
+        if (result.error === 'access_denied' || (!result.error && result.access_token && !oauth.hasGrantedAllScopes(result, gmailScope)))
+          return reject(Error('Gmail read access was not granted. On the Google screen, allow KinDay to view your email.'));
+        if (result.error || !result.access_token)
+          return reject(Error('Google could not finish connecting the account. Try again with the Gmail account linked to this family.'));
+        const lifetime = Number(result.expires_in) * 1000;
+        if (!Number.isFinite(lifetime) || lifetime <= 30000)
+          return reject(Error('Google returned an expired or incomplete session. Please connect again.'));
+        resolve({ value: result.access_token, until: Date.now() + lifetime - 30000 });
       },
-      error_callback: () => reject(Error('The Google window closed or could not open. Tap Connect and try again.')),
+      error_callback: error => reject(Error(error?.type === 'popup_failed_to_open'
+        ? 'The Google window was blocked. Allow pop-ups for KinDay in your browser and try again.'
+        : error?.type === 'popup_closed' ? 'The Google window closed before you finished. Open it again and complete the Google prompt.'
+        : 'KinDay lost contact with the Google window. Open the connection again.')),
     });
-    client.requestAccessToken({ prompt: mailbox ? '' : 'select_account' });
-  });
+    timeout = setTimeout(() => reject(Error('Google did not return to KinDay. Reopen the connection to finish.')), 120000);
+    client.requestAccessToken({ prompt: reconnect ? 'consent' : mailbox ? '' : 'select_account' });
+  }).finally(() => clearTimeout(timeout));
 }
 
 // The token and message IDs live only within the active signed-in household session.
 export function gmailSession(clientId, isMember) {
-  let token, address = '', mailbox = '', generation = 0, sources = [];
+  let token, address = '', mailbox = '', generation = 0, mailboxVersion = 0, sources = [];
   const hidden = new Set(), applied = new Map(), reviewed = new Set();
   function clear() {
-    generation++;
+    generation++; mailboxVersion++;
     token = null; address = ''; mailbox = ''; sources = []; hidden.clear(); applied.clear(); reviewed.clear();
   }
   function ensure(current) {
     if (generation !== current) throw Error('The active mailbox changed. Open Email forwarding again.');
   }
-  async function authorize(householdId, current, existingTag) {
-    await loadGmailConsent();
-    ensure(current);
-    const fresh = await requestToken(clientId, mailbox);
-    ensure(current);
+  async function authorize(householdId, existingTag, reconnect = false) {
+    const version = mailboxVersion;
+    function sameMailbox() {
+      if (version !== mailboxVersion) throw Error('The active mailbox changed. Open Email forwarding again.');
+    }
+    if (!globalThis.google?.accounts?.oauth2?.initTokenClient) {
+      await loadGmailConsent();
+      sameMailbox();
+      if (globalThis.navigator?.userActivation?.isActive === false)
+        throw Error('Google sign-in is ready. Tap again to open the Google window.');
+    }
+    const fresh = await requestToken(clientId, mailbox, reconnect);
+    sameMailbox();
     const account = await gmailMailboxProfile(fresh.value);
-    ensure(current);
+    sameMailbox();
     if (mailbox && account.split('@')[0].replaceAll('.', '') !== mailbox.split('@')[0].replaceAll('.', '')) throw Error('Choose the Gmail account connected to this family address.');
     if (existingTag) {
       const requested = existingGmailAddress(account, existingTag);
@@ -59,7 +89,7 @@ export function gmailSession(clientId, isMember) {
       address = requested;
     } else if (!address) {
       const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(['Team Sheet family mail v1', householdId, account].join('\n')));
-      ensure(current);
+      sameMailbox();
       const tag = Array.from(new Uint8Array(bytes).slice(0, 12), n => n.toString(16).padStart(2, '0')).join('');
       address = newGmailAddress(account, tag);
     }
@@ -75,7 +105,7 @@ export function gmailSession(clientId, isMember) {
   }
   async function access(householdId, current) {
     if (!address) throw Error('Connect the family Gmail account first.');
-    if (!token || Date.now() >= token.until) await authorize(householdId, current);
+    if (!token || Date.now() >= token.until) await authorize(householdId);
     ensure(current);
     return token.value;
   }
@@ -96,9 +126,8 @@ export function gmailSession(clientId, isMember) {
     get settings() { return address ? { status: 'connected', address } : null; },
     get sources() { return [...sources]; },
     async connect(householdId, existingTag = '') {
-      const current = ++generation;
-      await authorize(householdId, current, existingTag);
-      ensure(current);
+      generation++; mailboxVersion++;
+      await authorize(householdId, existingTag, Boolean(mailbox));
     },
     get authorized() { return Boolean(token && Date.now() < token.until); },
     async poll(window, onMessage, signal) {

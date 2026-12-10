@@ -8,10 +8,10 @@ const interval = 5 * 60 * 1000;
 export function foregroundMail({ gmail, online, visible, receive, changed, waitingForReader, reviewed }) {
   const tabs = new BroadcastChannel('kinday-foreground-mail');
   let key = '', saved, timer, run, loading, readVersion = 0;
-  let status = {};
+  let status = {}, connectionAttempt, connectionError = '';
   function publish(extra = {}) {
     status = {enabled:Boolean(saved), lastChecked:saved?.lastChecked || 0, lastCheckEmpty:saved?.lastCheckEmpty, lastBatch:saved?.lastBatch,
-      reconnect:Boolean(saved && !gmail.authorized), ...extra};
+      reconnect:Boolean(saved && !gmail.authorized), connecting:Boolean(connectionAttempt), connectionError:gmail.authorized ? '' : connectionError, ...extra};
     changed(status);
   }
   function cancel() {
@@ -35,7 +35,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
   function select(current) {
     if (key === current) return;
     cancel();
-    key = current; saved = null;
+    key = current; saved = null; connectionAttempt = null; connectionError = '';
     publish();
     loading = current ? load(current).catch(() => {
       if (key === current) publish({error:'Device storage is unavailable.'});
@@ -93,8 +93,11 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
       if (outcome.result && reviewBatch) reviewed?.(reviewBatch.review);
       if (saved.end) delay = 1000;
     } catch (error) {
-      if (active() && error.name !== 'AbortError' && gmail.authorized) {
-        publish({error:error instanceof GmailRequestError ? error.message : 'KinDay could not finish processing this check. It will retry from the same point.'});
+      if (active() && error.name !== 'AbortError') {
+        if (error instanceof GmailRequestError && error.reconnect) {
+          connectionError = error.message;
+          publish();
+        } else publish({error:error instanceof GmailRequestError ? error.message : 'KinDay could not finish processing this check. It will retry from the same point.'});
         return;
       }
     } finally {
@@ -107,9 +110,24 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
   }
   return {
     select,
-    async enable() {
+    async enable(authorize) {
       const current = key;
       if (!current) throw Error('Open the connected family mailbox.');
+      if (!gmail.authorized) {
+        if (connectionAttempt) return;
+        const attempt = Symbol();
+        connectionAttempt = attempt; connectionError = '';
+        publish();
+        try {
+          await authorize();
+          if (connectionAttempt !== attempt) return;
+        } catch (error) {
+          if (connectionAttempt === attempt) connectionError = error.message;
+          return;
+        } finally {
+          if (connectionAttempt === attempt) { connectionAttempt = null; publish(); }
+        }
+      }
       await loading;
       if (key !== current) throw Error('The active mailbox changed.');
       if (!saved) {
@@ -125,7 +143,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
     async disable() {
       const current = key;
       if (!current) return;
-      readVersion++; cancel(); saved = null; publish();
+      readVersion++; cancel(); saved = null; connectionAttempt = null; connectionError = ''; publish();
       await localDelete(current);
       tabs.postMessage(current);
     },

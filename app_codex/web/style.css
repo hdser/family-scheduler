@@ -971,6 +971,21 @@ select {
   font-size: 0.85rem;
   margin-bottom: 12px;
 }
+.gmail-connection-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  max-width: 46rem;
+}
+.mail-sender-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.mail-sender-row > span { overflow-wrap: anywhere; }
+.mail-sender-row + form { margin-top: 16px; }
+.mail-remove { color: var(--warn); min-height: 48px; padding-inline: 8px; }
 .actions {
   flex-wrap: wrap;
   margin-top: 16px;

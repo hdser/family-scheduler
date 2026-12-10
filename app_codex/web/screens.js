@@ -688,7 +688,9 @@ export function shell(s, u) {
         )
       : '') +
     (s.foregroundMail?.enabled && s.foregroundMail.reconnect && s.online && s.role === 'owner'
-      ? '<div class="sync-banner">' + icon('mail') + 'Gmail checks are paused. ' + btn('Reconnect Gmail', 'gmail-check-enable', {cls:'text-button'}) + '</div>' : '') +
+      ? '<div class="sync-banner gmail-connection-banner">' + icon('mail') + '<span role="status">' +
+        H(s.foregroundMail.connecting ? 'Waiting for Google…' : s.foregroundMail.connectionError || 'Gmail checks are paused.') + '</span>' +
+        (s.foregroundMail.connecting ? '' : btn('Reconnect Gmail', 'gmail-check-enable', {cls:'text-button'})) + '</div>' : '') +
     (sync ? '<div class="sync-banner">' + icon('clock') + H(sync) + '</div>' : '') +
     (zone ? '<div class="zone-note">' + icon('clock') + 'Household time · ' + H(zone) + '</div>' : '') +
     contents +
