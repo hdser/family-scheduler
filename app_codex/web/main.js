@@ -685,8 +685,8 @@ async function handle(t) {
   }
   if (a === 'email-copies') return open({name:'email-copies'});
   if (a === 'toggle-email-copy') {
-    const pair = canEdit(s) && emailCopies(s,id)[0];
     const hide = value !== 'show';
+    const pair = canEdit(s) && emailCopies(s,id).find(p => !hide || p.original?.occurrenceId === value);
     if (!pair || (hide && pair.original?.occurrenceId !== value) || Boolean(pair.copy.hidden) === hide)
       throw Error('The calendar changed. Reopen Duplicate events.');
     const fields = hide ? {hidden:true,mailDuplicateOf:value} : {hidden:false};

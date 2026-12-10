@@ -22,7 +22,7 @@ export async function planForward(text, context, schedule, aiRows) {
     try { fields = complete(candidate.collection,cleanFields(candidate.collection,candidate.fields,true)); }
     catch { return null; }
     if (!(candidate.collection === 'events' ? fields.start : fields.due)) return null;
-    rows.push({collection:candidate.collection,fields,matchedId:candidate.matchedId,id:await emailItemId({collection:candidate.collection,fields})});
+    rows.push({collection:candidate.collection,fields,matchedId:candidate.matchedId,intent:candidate.intent,sharedClubMeeting:candidate.sharedClubMeeting === true,id:await emailItemId({collection:candidate.collection,fields})});
   }
   const events = rows.filter(row => row.collection === 'events');
   const proposedSchedule = {...schedule,events:[...(schedule.events || [])]};

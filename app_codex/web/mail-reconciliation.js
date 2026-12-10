@@ -1,14 +1,21 @@
 import { compareMailCopies } from '../shared/ai-extract.js';
 import { digestResetKey, resetRecordKey } from '../shared/schedule-reset.js';
-import { emailCopies, invitationPair } from './notice-matches.js';
+import { emailCopies, invitationPair, pairKey } from './notice-matches.js';
 
 // A model decision can only archive the email-derived half of an unchanged pair.
-export function eligiblePair({copy,original}) {
-  if (!original || copy.hidden != null || original.status !== 'confirmed' || (copy.status && copy.status !== 'confirmed')) return false;
-  if (copy.cancelsRoutine || copy.overrideRoutine || copy.statusByHand || copy.games?.length || copy.attend || Object.keys(copy.attendBy || {}).length) return false;
-  return !(copy.end && !original.estimatedEnd && copy.end !== original.end) &&
-    !(copy.meet && copy.meet !== (original.meet || original.start.slice(11))) &&
-    !(copy.place && original.place && copy.place.trim().toLowerCase() !== original.place.trim().toLowerCase());
+export function reviewDifference({copy,original}) {
+  if (!original || original.status !== 'confirmed' || (copy.status && copy.status !== 'confirmed'))
+    return 'Check the activity’s current status.';
+  if (copy.cancelsRoutine || copy.overrideRoutine || copy.statusByHand || copy.games?.length || copy.attend || Object.keys(copy.attendBy || {}).length)
+    return 'The email entry has its own attendance, programme or schedule change.';
+  if (copy.end && !original.estimatedEnd && copy.end !== original.end) return 'The entries give different finish times.';
+  if (copy.meet && copy.meet !== (original.meet || original.start.slice(11))) return 'The entries give different meeting times.';
+  if (copy.place && original.place && copy.place.trim().toLowerCase() !== original.place.trim().toLowerCase())
+    return 'The entries give different venues.';
+  return '';
+}
+export function eligiblePair(pair) {
+  return pair.copy.hidden == null && !reviewDifference(pair);
 }
 
 export function mailReconciliation({state, session, load, save, archive, changed, compare = compareMailCopies}) {
@@ -25,10 +32,13 @@ export function mailReconciliation({state, session, load, save, archive, changed
     timer = setTimeout(run, Math.max(250,retryAt - Date.now()));
   }
   function candidates(onlyId) {
-    return emailCopies(state,onlyId).filter(eligiblePair).map(pair => {
+    const pairs = emailCopies(state,onlyId).filter(({copy,original}) => original && copy.hidden == null).map(pair => {
       const data = invitationPair(state,pair);
-      return {...pair,data,signature:resetRecordKey([pair.copy.id,pair.original.occurrenceId,pair.original.personIds,data])};
+      return {...pair,data,signature:resetRecordKey([pair.copy.id,pair.original.occurrenceId,pair.original.personIds,data]),
+        eligible:eligiblePair(pair)};
     });
+    const actionable = new Set(pairs.filter(p => p.eligible).map(p => p.copy.id));
+    return pairs.filter(p => actionable.has(p.copy.id));
   }
   async function run() {
     const current = selected;
@@ -55,13 +65,29 @@ export function mailReconciliation({state, session, load, save, archive, changed
       }
       const outcomes = {...history,...decisions};
       const classifications = {};
+      const byCopy = new Map();
       for (const pair of all) {
+        if (!byCopy.has(pair.copy.id)) byCopy.set(pair.copy.id,[]);
+        byCopy.get(pair.copy.id).push(pair);
+      }
+      for (const [id,options] of byCopy) {
         if (!active()) return;
-        const outcome = outcomes[pair.hash];
-        if (!outcome) { dirty = true; continue; }
-        if (outcome !== 'same') { classifications[pair.copy.id] = outcome; continue; }
-        const now = candidates(pair.copy.id).find(p => p.signature === pair.signature);
-        if (now && active()) await archive(now);
+        for (const option of options) {
+          const outcome = outcomes[option.hash];
+          // A positive match needs a unique keeper across all batches.
+          if (outcome) classifications[pairKey(option)] = outcome === 'same' ? 'uncertain' : outcome;
+        }
+        if (options.some(p => !outcomes[p.hash])) { dirty = true; continue; }
+        const possible = options.filter(p => outcomes[p.hash] !== 'separate');
+        if (possible.length > 1) {
+          for (const p of possible) classifications[pairKey(p)] = 'ambiguous';
+          continue;
+        }
+        if (possible.length !== 1 || outcomes[possible[0].hash] !== 'same' || !possible[0].eligible) continue;
+        const latest = candidates(id);
+        if (latest.length !== options.length || latest.some(p => !options.some(o => o.signature === p.signature))) continue;
+        const match = latest.find(p => p.signature === possible[0].signature);
+        if (match?.eligible && active()) await archive(match);
       }
       if (active()) changed({classifications});
     };

@@ -782,7 +782,8 @@ test('the remembered Claude reader compares two differently worded notices after
     if (body.tool_choice.name === 'compare_schedule_invitations') {
       comparisons.push(sent.pairs);
       return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:body.tool_choice.name,
-        input:{decisions:sent.pairs.map(({pair})=>({pair,outcome:'same'}))}}]}});
+        input:{decisions:sent.pairs.map(({pair,differentProfiles,scheduled})=>({pair,
+          outcome:differentProfiles ? (scheduled.title === 'Club volunteer training' ? 'sharedMeeting' : 'separate') : 'same'}))}}]}});
     }
     calls.push(sent);
     if (sent.notice.includes(notices.fresh))
@@ -885,6 +886,31 @@ test('the remembered Claude reader compares two differently worded notices after
   await reopened.goto('/?calendar=day&date=2026-12-12');
   await expect(reopened.locator('.planner-agenda')).toContainText(notices.one);
   expect(comparisons).toHaveLength(1);
+  // The notice is under an adult. The established meeting and a separate practice are under a child.
+  const day = '2026-12-14', start = day + 'T18:00', invitation = 'Utbildningsmötet för Birch HC-föräldrar';
+  const records = {
+    people:{robin:{name:'Robin',kind:'child'},alex:{name:'Alex',kind:'adult'}},
+    clubs:{birch:{name:'Birch HC',sport:'Handball'}},
+    events:{meeting:{title:'Club volunteer training',start,kind:'fan',optional:true,club:'birch',personIds:['robin']},
+      practice:{title:'Goalkeeper practice',start,club:'birch',personIds:['robin']},
+      ['email-'+'4'.repeat(64)]:{title:invitation,start,club:'birch',personIds:['alex']}},
+  };
+  await openSettings(reopened);
+  await sheet.locator('[data-action=schedule-import]').click();
+  await sheet.getByLabel('Schedule or logo file').setInputFiles({name:'fictional.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({format:'family-team-sheet',version:1,records}))});
+  await button(sheet,'Preview import').click();
+  await button(sheet,'Import').click();
+  await button(sheet,'Done').click();
+  await reopened.goto('/?calendar=day&date='+day);
+  await expect.poll(()=>comparisons.flat().filter(p=>p.differentProfiles).map(p=>p.scheduled.title).sort())
+    .toEqual(['Club volunteer training','Goalkeeper practice']);
+  await expect(reopened.locator('.planner-agenda')).toContainText('Club volunteer training');
+  await expect(reopened.locator('.planner-agenda')).toContainText('Goalkeeper practice');
+  await expect(reopened.locator('.planner-agenda')).not.toContainText(invitation);
+  await reopened.goto('/?event=meeting');
+  await expect(sheet.getByRole('heading',{name:'Club invitations'})).toBeVisible();
+  await expect(sheet).toContainText(invitation);
   await openSettings(reopened); await sheet.locator('[data-action=import-reader]').click();
   await expect(sheet.getByLabel('Remember API key on this device')).toBeChecked();
   await expect(sheet.getByLabel('Anthropic API key')).toHaveValue('');

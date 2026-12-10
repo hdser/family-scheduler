@@ -256,7 +256,9 @@ function eventDetail(s, id, date) {
     '</div>';
   const invitations = s.events.filter(e => e.hidden && e.mailDuplicateOf === r.occurrenceId);
   if (invitations.length) b += section('Club invitations', invitations.map(e =>
-    '<strong>' + H(e.title) + '</strong>' + attrs([['Notes',e.notes],['Reply by',displayDateTime(e.rsvpBy)]]) +
+    '<strong>' + H(e.title) + '</strong>' + attrs([['Listed for',who(s,e)],['Meet',e.meet && e.meet !== r.meet ? displayTime(e.meet) : ''],
+      ['Invitation ends',e.end && (r.estimatedEnd || e.end !== r.end) ? displayDateTime(e.end) : ''],
+      ['Place',e.place !== r.place && e.place],['Notes',e.notes],['Reply by',displayDateTime(e.rsvpBy)]]) +
     external('Answer the club',e.rsvpUrl) + external('Open email',e.sourceUrl,'mail')).join(''));
   if (!['cancelled', 'skipped'].includes(r.status)) {
     b += section('Add to your calendar', personalCalendarActions(r, s.household.timezone));

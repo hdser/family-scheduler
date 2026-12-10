@@ -161,3 +161,61 @@ test('a late match from a previous family or a changed venue cannot hide a curre
   assert.equal(archived,0);
   assert.equal(saved,1);
 });
+
+test('one club volunteer meeting can be filed under a parent, a child or the whole family',async()=>{
+  const {emailCopies,invitationPair} = await import('../web/notice-matches.js');
+  const start = '2026-12-14T18:00', keeper = {id:'club-meeting',title:'Birch HC volunteer training',
+    personIds:['mira'],club:'hand',kind:'fan',optional:true,start};
+  const copy = {id:'email-'+'4'.repeat(64),title:'Utbildningsmötet för Birch HC-föräldrar inför vintercupen',
+    personIds:['adult'],club:'hand',start};
+  const other = {id:'keepers',title:'Goalkeeper practice',club:'hand',personIds:['mira'],start};
+  const data = {...context,household:{timezone:context.timezone},people:[...context.people,{id:'adult',kind:'adult',name:'Alex'}],
+    events:[copy,keeper,other],todos:[]};
+  for (const assignments of [['adult'],[]]) {
+    const notice = {...copy,personIds:assignments};
+    const s = {...data,events:[notice,keeper,other]};
+    const pairs = emailCopies(s);
+    assert.deepEqual(pairs.map(p=>p.original.id).sort(),['club-meeting','keepers']);
+    const pair = invitationPair(s,pairs.find(p=>p.original.id===keeper.id));
+    assert.equal(pair.differentProfiles,true);
+    assert.equal(pair.scheduled.end,undefined);
+    assert.doesNotMatch(JSON.stringify(pair),/Alex|mira|email-444/);
+    const message = {collection:'events',intent:'confirm',matchedId:keeper.id,sharedClubMeeting:true,fields:notice};
+    const [existing] = await planForward('Subject: Parents and volunteers',context,s,[message]);
+    assert.equal(existing.id,keeper.id);
+    assert.equal(existing.exists,true);
+    assert.equal(await planForward('Subject: Training',context,s,[{...message,sharedClubMeeting:false}]),null);
+  }
+  assert.equal(keeper.optional,true);
+  assert.deepEqual(keeper.personIds,['mira']);
+});
+
+test('cross-profile matching requires an explicit shared meeting and checks every alternative before hiding a copy',async()=>{
+  const {mailReconciliation} = await import('../web/mail-reconciliation.js');
+  const {compareMailCopies} = await import('../shared/ai-extract.js');
+  const start = '2026-12-14T18:00', copy = {id:'email-'+'d'.repeat(64),title:'Birch HC föräldramöte',start,personIds:['parent'],club:'hand'};
+  const base = {title:'Birch HC volunteer training',start,club:'hand',personIds:['mira']};
+  const competing = Array.from({length:12},(_,i)=>({...base,title:'Group '+i,id:'other'+i}));
+  const state = {...context,household:{timezone:context.timezone},events:[copy,...competing,{...base,id:'meeting'}]};
+  const reader = {provider:'anthropic',key:'test',model:'claude-haiku-4-5'};
+  for (const [result,expected] of [['sharedMeeting',['meeting']],['twoMatches',[]],['same',[]],['uncertain',[]]]) {
+    let connected = true, batches = 0, cache = {}, hidden = [];
+    const done = Promise.withResolvers();
+    const flow = mailReconciliation({state,session:()=>connected ? {scope:'one',reader} : null,
+      load:async()=>cache, save:async(_k,outcomes)=>Object.assign(cache,outcomes),
+      compare:(r,pairs,signal)=>compareMailCopies(r,pairs,signal,async(_url,options)=>{
+        const body = JSON.parse(options.body), {pairs:items} = JSON.parse(body.messages[0].content[0].text);
+        batches++;
+        return Response.json({stop_reason:'tool_use',content:[{type:'tool_use',name:body.tool_choice.name,input:{
+          decisions:items.map(p=>({pair:p.pair,outcome:result==='twoMatches' ?
+            ([base.title,'Group 0'].includes(p.scheduled.title) ? 'sharedMeeting' : 'separate') :
+            (p.scheduled.title===base.title ? result : 'separate')}))}}]});
+      }),
+      archive:async p=>{assert.equal(batches,2);hidden.push(p.original.id);},
+      changed:status=>{if(status.classifications && batches===2)done.resolve();},
+    });
+    flow.select(); await done.promise; connected=false; flow.select();
+    assert.deepEqual(hidden,expected);
+  }
+  assert.equal(await planForward('Training',context,state,[{collection:'events',intent:'add',fields:copy}]),null);
+});

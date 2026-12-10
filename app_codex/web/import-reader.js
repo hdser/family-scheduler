@@ -282,6 +282,7 @@ export async function personalRows(s, input, reference, request, sender, signal)
         eventIndex: candidate.eventIndex,
         intent: candidate.intent,
         matchedId: candidate.matchedId,
+        sharedClubMeeting: candidate.sharedClubMeeting === true,
         issuingClub: typeof candidate.issuingClub === 'string' ? candidate.issuingClub.slice(0,120) : '',
       };
     }),

@@ -1,10 +1,11 @@
-import { addDays, agenda } from '../shared/schedule.js';
+import { addDays, agenda, persons } from '../shared/schedule.js';
 import { emailDates } from '../shared/email-dates.js';
 import { normalizeName } from '../shared/club-symbols.js';
 
 const samePeople = (a,b) => [...(a || [])].sort().join('|') === [...(b || [])].sort().join('|');
 const name = value => normalizeName(value || '');
 const same = (a,b) => Boolean(a && b && name(a) === name(b));
+const mentionsAdults = text => /\b(?:parent(?:s|al)?|volunteer\w*|foraldr\w*|funktionar\w*|volontar\w*)\b/u.test(name(text));
 const isTraining = f => f.kind === 'training' || /\b(training|practice|traning)\b/u.test(name(f.title || f.label));
 const eventRows = (s,d) => agenda(s,d,d).filter(r => ['events','routine'].includes(r.collection));
 const imported = id => /^email-[a-f0-9]{64}$/.test(id);
@@ -12,6 +13,24 @@ function origin(row) {
   if (row.collection === 'routine') return 'weekly practice';
   return imported(row.id) ? 'email invitation' : 'family calendar event';
 }
+
+function mentionsClub(text,club) {
+  const words = ' ' + name(text) + ' ';
+  return [club.short,club.name].some(label => name(label).length > 1 && words.includes(' ' + name(label) + ' '));
+}
+
+// A parent can file a club-wide meeting under their own profile or the child's team.
+function sameOrganizer(s,a,b) {
+  if (a.club && b.club) return a.club === b.club;
+  const linked = a.club || b.club;
+  return (s.clubs || []).some(club => linked ? club.id === linked && mentionsClub(a.club ? b.title : a.title,club) :
+    mentionsClub(a.title,club) && mentionsClub(b.title,club));
+}
+function clubMeetingCandidate(s,fields,row) {
+  return row.collection === 'events' && row.start === fields.start && !row.allDay && sameOrganizer(s,fields,row);
+}
+
+export const pairKey = ({copy,original}) => JSON.stringify([copy.id,original?.occurrenceId]);
 
 export function nearbyMailEvents(s,text,reference,sender) {
   const notice = text.replace(/^(?:Date|Datum|Sent|Skickat):[^\n]*$/gimu,'');
@@ -24,7 +43,11 @@ export function nearbyMailEvents(s,text,reference,sender) {
   const matches = new Map();
   for (const event of candidates) {
     const club = (s.clubs || []).find(c => c.id === event.club);
-    const activity = [event.title,club?.short,club?.name].some(mentions);
+    const titleWords = name(event.title).split(' ');
+    const clubWords = name(club?.name).split(' ');
+    // Club abbreviations often occur inside a translated or hyphenated subject.
+    const activity = [event.title,club?.short,club?.name].some(mentions) ||
+      clubWords.some(word => word.length >= 3 && titleWords.includes(word) && mentions(word));
     const venue = mentions(event.place);
     const person = (s.people || []).some(p => event.personIds.includes(p.id) && mentions(p.name.split(' ')[0]));
     const time = event.start.includes('T') && mentions(event.start.slice(11));
@@ -44,6 +67,9 @@ export function matchNoticeEvent(s,event) {
   const known = s.events?.find(e => e.id === event.id && !e.hidden);
   const matches = visible.filter(row => {
     if (event.matchedId) return event.matchedId === row.occurrenceId;
+    if (event.sharedClubMeeting && clubMeetingCandidate(s,f,row)) return true;
+    if (!known && !samePeople(row.personIds,f.personIds) && clubMeetingCandidate(s,f,row) &&
+        mentionsAdults(f.title) && mentionsAdults(row.title)) return true;
     if (known) return row.collection === 'events' && row.id === known.id;
     if (row.club && f.club && row.club !== f.club) return false;
     if (!samePeople(row.personIds,f.personIds)) return (!row.personIds.length || !f.personIds?.length ||
@@ -64,7 +90,8 @@ export function matchNoticeEvent(s,event) {
   const ambiguous = modelMatch && !imported(r.id) && visible.some(other => other.occurrenceId !== r.occurrenceId &&
     !imported(other.id) && other.start === r.start && other.collection === r.collection && same(other.title,r.title) &&
     other.club === r.club && other.place === r.place && samePeople(other.personIds,r.personIds));
-  if (ambiguous || matches.length !== 1 || r.status !== 'confirmed' || !samePeople(r.personIds,f.personIds) ||
+  const confirmedMeeting = modelMatch && event.intent === 'confirm' && event.sharedClubMeeting && clubMeetingCandidate(s,f,r);
+  if (ambiguous || matches.length !== 1 || r.status !== 'confirmed' || (!samePeople(r.personIds,f.personIds) && !confirmedMeeting) ||
       (event.matchedId && event.matchedId !== r.occurrenceId) ||
       !(known || same(r.title,f.title) || sameSlot || modelMatch) ||
       r.start !== f.start || (f.club && r.club && f.club !== r.club) || (f.team && r.team && !same(f.team,r.team) && !modelMatch) ||
@@ -89,17 +116,19 @@ export function emailCopies(s, onlyId) {
       copies.push({copy,original:days.get(day).find(r => r.occurrenceId === copy.mailDuplicateOf)});
       continue;
     }
-    const ownPeople = copy.personIds || (copy.kid && copy.kid !== 'both' ? [copy.kid] : []);
-    const matches = days.get(date).filter(r => (r.collection === 'routine' || !imported(r.id)) &&
-      r.start === copy.start && ownPeople.length && samePeople(r.personIds,ownPeople) &&
-      !(copy.club && r.club && copy.club !== r.club) &&
-      (same(copy.place,r.place) || (copy.club && copy.club === r.club) || (!copy.place || !r.place)));
-    if (matches.length === 1) copies.push({copy,original:matches[0]});
+    const participants = persons(copy);
+    for (const original of days.get(date)) {
+      if (imported(original.id) || original.start !== copy.start || (copy.club && original.club && copy.club !== original.club)) continue;
+      const sameProfiles = samePeople(original.personIds,participants);
+      const comparableSlot = sameProfiles && participants.length > 0 &&
+        (same(copy.place,original.place) || sameOrganizer(s,copy,original) || !copy.place || !original.place);
+      if (comparableSlot || clubMeetingCandidate(s,copy,original)) copies.push({copy,original});
+    }
   }
   return copies;
 }
 
-// Each pair has already been scoped to the same people, local date and start time.
+// Profile roles help distinguish a shared parent meeting from two simultaneous practices.
 export function invitationPair(s,{copy,original}) {
   const describe = row => {
     const club = (s.clubs || []).find(c => c.id === row.club);
@@ -107,5 +136,17 @@ export function invitationPair(s,{copy,original}) {
       venue:row.place,club:club?.short || club?.name,sport:club?.sport,team:row.team,kind:row.kind,
       meeting:row.meet,optional:row.optional,status:row.status || 'confirmed'};
   };
-  return {invitation:describe(copy),scheduled:describe(original)};
+  const pair = {invitation:describe(copy),scheduled:describe(original)};
+  if (!samePeople(persons(copy),original.personIds)) {
+    const roles = ids => ids.length ? ids.map(id => {
+      const kind = s.people?.find(p => p.id === id)?.kind;
+      if (['adult','caregiver'].includes(kind)) return 'adult';
+      if (['child','kid'].includes(kind)) return 'child';
+      return 'unspecified';
+    }) : ['whole household'];
+    pair.differentProfiles = true;
+    pair.invitation.profileRoles = roles(persons(copy));
+    pair.scheduled.profileRoles = roles(original.personIds);
+  }
+  return pair;
 }

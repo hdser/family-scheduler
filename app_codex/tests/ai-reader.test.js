@@ -319,3 +319,28 @@ test('Claude sees the scheduled practice and its reply stays linked to that Thur
     assert.equal(await planForward(text,{sender},state,wrongAlias),null);
   } finally { clearReader(); }
 });
+
+test('fresh mail can confirm a club briefing filed under the child even when the reader identifies the parent',async()=>{
+  const {planForward} = await import('../web/forwarded-updates.js');
+  const start='2026-12-14T18:00', sender='Birch HC <mail@club.example>';
+  const state={...family,people:[{id:'secret-child',name:'Ava',kind:'child'},{id:'secret-parent',name:'Robin',kind:'adult'}],
+    clubs:[{id:'secret-club',name:'Birch HC',short:'BHC'}],events:[{id:'secret-meeting',club:'secret-club',
+      title:'BHC volunteer training',personIds:['secret-child'],start,optional:true}]};
+  const text='Subject: Utbildningsmöte för BHC-föräldrar 14 december\n\nRobin, välkommen kl 18 till genomgången för cupens funktionärer.';
+  selectReader(state,'personal-anthropic','fictional-test-key',true);
+  try {
+    const rows = await personalRows(state,{text},'2026-12-10',(_url,{body})=>{
+      const sent=JSON.parse(JSON.parse(body).messages[0].content[0].text);
+      const [slot]=sent.context.scheduled;
+      assert.equal(slot.title,'BHC volunteer training');
+      assert.doesNotMatch(JSON.stringify(sent),/secret-/);
+      return response('anthropic',[{collection:'events',intent:'confirm',scheduledItem:slot.id,certain:true,
+        sharedClubMeeting:true,issuingClub:'BHC',fields:{title:'BHC parent briefing',start,personIds:['p2']}}]);
+    },sender);
+    assert.deepEqual(rows[0].warnings,[]);
+    const [existing]=await planForward(text,{sender},state,rows);
+    assert.equal(existing.id,'secret-meeting');
+    assert.equal(existing.exists,true);
+    assert.deepEqual(state.events[0].personIds,['secret-child']);
+  } finally {clearReader();}
+});
