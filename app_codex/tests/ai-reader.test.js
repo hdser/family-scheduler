@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aiModels, extractSchedule } from '../shared/ai-extract.js';
+import { aiModels, extractSchedule, testClaudeAccess } from '../shared/ai-extract.js';
 import {
   clearReader,
   personalRows,
@@ -116,6 +116,25 @@ test('missing dates, cancelled events and unknown people require review', async 
   const rows = await personalRows(family, { text: 'Mixed dates' }, null, () => response('openai', uncertain));
   assert.ok(rows.every((row) => !row.selected && row.warnings.length));
   clearReader();
+});
+
+test('the Claude access test uses a fictional prompt and distinguishes credential and workspace failures',async () => {
+  const credentials = {key:'fixture-api-key',model:'claude-haiku-5-5'};
+  for (const [status,message,expected] of [
+    [401,'invalid x-api-key',/authenticate.*API key.*401/],
+    [401,'CORS requests are not allowed for this Organization because of its settings',/direct browser requests.*401/],
+    [403,'permission denied',/denied access to claude-haiku-5-5.*403/],
+    [404,'unknown model',/find model claude-haiku-5-5.*404/],
+    [402,'payment',/billing.*402/],
+  ]) await assert.rejects(testClaudeAccess(credentials,() => Response.json({error:{message}},{status})),expected);
+  await testClaudeAccess(credentials,(url,init) => {
+    const body = JSON.parse(init.body);
+    assert.equal(url,'https://api.anthropic.com/v1/messages');
+    assert.equal(init.headers['x-api-key'],credentials.key);
+    assert.equal(body.model,credentials.model);
+    assert.deepEqual(body.messages,[{role:'user',content:[{type:'text',text:'Connection test.'}]}]);
+    return Response.json({stop_reason:'tool_use',content:[{type:'tool_use',name:'check_connection',input:{ok:true}}]});
+  });
 });
 
 test('provider failures and partial reads never become schedule rows', async () => {

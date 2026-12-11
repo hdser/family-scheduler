@@ -67,10 +67,13 @@ function weekScanView(s,m) {
       (m.messages?.length || 0) + ' need review</small></section>'];
   }
   const heading = added ? 'Added ' + count(added,'calendar item','calendar items') :
-    (!checked && !m.error ? 'No matching emails this week' : 'No new calendar items added');
+    m.error ? 'Scan interrupted' : !checked ? 'No matching emails this week' : 'No new calendar items added';
+  const processed = m.error && Number.isInteger(m.progress?.total)
+    ? checked + ' of ' + count(m.progress.total,'email','emails') + ' processed'
+    : count(checked,'email','emails') + ' checked';
   const summary = '<h3>' + heading + '</h3><p class="hint">' +
-    [count(checked,'email','emails') + ' checked', existing && count(existing,'item','items') + ' already on the schedule',
-      noItems && count(noItems,'email','emails') + ' with no schedule items'].filter(Boolean).join(' · ') + '</p>';
+    [processed, existing && count(existing,'item','items') + ' already on the schedule',
+      noItems && count(noItems,'email','emails') + ' with no schedule items',m.deviceOnly && 'On-device rules'].filter(Boolean).join(' · ') + '</p>';
   const preview = (m.addedPreview || []).map(item => H(item.title) + ' · ' +
     H(dateLabel(item.date,{month:'short',day:'numeric'})));
   if (added > preview.length) preview.push('And ' + (added - preview.length) + ' more on your schedule');
@@ -93,8 +96,10 @@ function weekScanView(s,m) {
       return rowButton(subject,reason,'review-forwarded-mail',mail.id);
     }).join('') + '</section>' :
     (checked && !m.error ? '<p>No notices need review.</p>' : '');
-  const error = m.error ? '<p role="alert">Scan incomplete. ' + H(m.error) + '</p>' +
-    btn('Retry scan','gmail-week-retry',{disabled:!s.online}) : '';
+  const error = m.error ? '<p role="alert">Scan incomplete. ' + H(m.error) + '</p><div class="actions">' +
+    (m.readerFailed ? btn('Open Import reader','import-reader') : '') +
+    btn('Retry scan','gmail-week-retry',{disabled:!s.online}) +
+    (m.readerFailed ? btn('Use on-device rules for this scan','gmail-week-device',{disabled:!s.online}) : '') + '</div>' : '';
   return [title,summary + saved + error + review];
 }
 

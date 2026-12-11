@@ -1,5 +1,6 @@
 import { emailCopies } from './notice-matches.js';
-import { readerFor, readWithAi } from './import-reader.js';
+import { checkClaudeForm, readerFor, readWithAi } from './import-reader.js';
+import { ReaderRequestError } from '../shared/ai-extract.js';
 import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
 import { schoolNoticeDraft } from './school-notice.js';
@@ -669,6 +670,7 @@ async function scanRecentMail(list) {
   list.loading = true;
   list.messages = [];
   list.error = '';
+  list.readerFailed = false;
   drawSheet(true);
   try {
     await store.scanRecentMail(scan.signal, (result, review) => {
@@ -684,9 +686,12 @@ async function scanRecentMail(list) {
       if (scan.signal.aborted || stack.at(-1) !== list) return;
       list.progress = progress;
       drawSheet();
-    });
+    },list.deviceOnly === true);
   } catch (error) {
-    if (!scan.signal.aborted) list.error = error.message || 'Gmail could not finish this scan.';
+    if (!scan.signal.aborted) {
+      list.error = error.message || 'Gmail could not finish this scan.';
+      list.readerFailed = error instanceof ReaderRequestError;
+    }
   } finally {
     if (list.scan === scan) {
       delete list.scan;
@@ -712,6 +717,10 @@ async function handle(t) {
       const provider = s.foregroundMail?.waitingForReader;
       open({name:a,...(provider ? {choice:'personal-' + provider,resumeProvider:provider} : {})});
     }
+    return;
+  }
+  if (a === 'test-claude-access' && t.form?.dataset.form === 'reader-settings') {
+    void checkClaudeForm(s,t.form).catch(fail);
     return;
   }
   if (a === 'email-copies') return open({name:'email-copies',id,value});
@@ -836,12 +845,15 @@ async function handle(t) {
       });
     return;
   }
-  if (a === 'gmail-week-scan' || a === 'gmail-week-retry') {
+  if (['gmail-week-scan','gmail-week-retry','gmail-week-device'].includes(a)) {
     if (!canReadForwardedMail(s)) throw Error('Open Email forwarding as the connected household owner.');
     if (a === 'gmail-week-scan') open({name:'forwarded-mail',weekScan:true,loading:true,
       sourceScope:JSON.stringify([familyMailAddress(s),s.settings.gmailSources]),household:s.household.id,user:s.user.uid});
     const list = stack.at(-1);
-    if (list?.weekScan && !list.scan) void scanRecentMail(list);
+    if (list?.weekScan && !list.scan) {
+      if (a === 'gmail-week-device') list.deviceOnly = true;
+      void scanRecentMail(list);
+    }
     return;
   }
   if (['forwarded-mail', 'refresh-forwarded-mail', 'more-forwarded-mail'].includes(a)) {
@@ -1489,6 +1501,10 @@ function currentSymbolSearch(target, page = 0) {
 }
 document.addEventListener('input', (e) => {
   updateMemberColor(e.target);
+  if (e.target.form?.dataset.form === 'reader-settings') {
+    const status = e.target.form.querySelector('[data-claude-test]');
+    if (status) status.textContent = '';
+  }
   if (e.target.form?.dataset.form === 'gmail-filter' && e.target.name === 'sender')
     stack.at(-1).sender = e.target.value;
   if (e.target.form?.hasAttribute('data-weekly-review')) updateSeriesPreview(e.target.form, s);

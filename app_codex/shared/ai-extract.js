@@ -176,7 +176,17 @@ export async function extractSchedule({
 
 export class ReaderRequestError extends Error {}
 
-async function callTool({provider,key,bearerToken,model,personal,request,signal,images,notice,instructions,tool,schema,description}) {
+// Test the same Messages endpoint and tool mode as a real import. The fixed
+// sample contains no household fields, Gmail headers or user-provided text.
+export async function testClaudeAccess({key,model},request = fetch,signal) {
+  const result = await callTool({provider:'anthropic',personal:true,key,model,request,signal,images:[],maxTokens:512,
+    notice:'Connection test.',instructions:'Call check_connection with ok set to true.',
+    tool:'check_connection',description:'Confirm the connection.',
+    schema:{type:'object',properties:{ok:{type:'boolean'}},required:['ok']}});
+  if (result?.ok !== true) throw new ReaderRequestError('Claude accepted the request but did not complete the tool test. Check the selected model.');
+}
+
+async function callTool({provider,key,bearerToken,model,personal,request,signal,images,notice,instructions,tool,schema,description,maxTokens = 6000}) {
   if (!Object.hasOwn(aiModels, provider) || !(key || bearerToken)) throw Error('Choose a reader and enter your API key.');
   model ||= aiModels[provider];
   const headers = { 'Content-Type': 'application/json' };
@@ -226,7 +236,7 @@ async function callTool({provider,key,bearerToken,model,personal,request,signal,
     const automaticTool = /^claude-(haiku|sonnet|opus)-5-5(?:-|$)/.test(model);
     body = {
       model,
-      max_tokens: 6000,
+      max_tokens: maxTokens,
       system: automaticTool ? instructions + ' Return the complete result in a single call to ' + tool + ', including when there are no items.' : instructions,
       messages: [{ role: 'user', content }],
       tools: [
@@ -251,10 +261,22 @@ async function callTool({provider,key,bearerToken,model,personal,request,signal,
     signal?.throwIfAborted();
     throw new ReaderRequestError('Could not reach ' + aiNames[provider] + '. Check the connection and try again.');
   }
-  if ([401, 403].includes(response.status))
-    throw new ReaderRequestError(aiNames[provider] + ' declined the API key or model access.');
+  if (response.status === 401) {
+    if (provider === 'anthropic' && personal) {
+      const error = await response.json().catch(() => null);
+      if (String(error?.error?.message || '').startsWith('CORS requests are not allowed for this Organization'))
+        throw new ReaderRequestError('Anthropic blocks direct browser requests for this workspace (HTTP 401). Use a workspace that permits browser access or choose the on-device reader.');
+    }
+    throw new ReaderRequestError(aiNames[provider] + ' could not authenticate this ' +
+      (bearerToken ? 'credential' : 'API key') + ' (HTTP 401).' + (personal ? ' Check or replace it in Import reader.' : ''));
+  }
+  if (response.status === 403)
+    throw new ReaderRequestError(aiNames[provider] + ' denied access to ' + model +
+      ' (HTTP 403). Check the API workspace permissions for this model.');
+  if (response.status === 402)
+    throw new ReaderRequestError(aiNames[provider] + ' reported a billing problem (HTTP 402). Check the API account’s billing settings.');
   if (response.status === 404 && personal)
-    throw new ReaderRequestError('Model unavailable. Check the model ID and your account’s access in Import reader.');
+    throw new ReaderRequestError(aiNames[provider] + ' could not find model ' + model + ' (HTTP 404). Choose an available model in Import reader.');
   if (response.status === 429)
     throw new ReaderRequestError(aiNames[provider] + ' reached a usage limit. Check the API account or try later.');
   if (!response.ok)

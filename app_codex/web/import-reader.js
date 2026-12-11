@@ -3,7 +3,7 @@ import { schoolAudience } from '../shared/school-audience.js';
 import { changeAction, isMailChange } from './mail-change.js';
 import { assignNoticeClubs } from '../shared/club-notice.js';
 import { clubField, publicSenderTeam } from './club-symbols.js';
-import { aiModels, aiNames, extractForPeople, reviewIssues } from '../shared/ai-extract.js';
+import { aiModels, aiNames, extractForPeople, reviewIssues, testClaudeAccess } from '../shared/ai-extract.js';
 import { cleanFields, complete } from '../shared/records.js';
 import { dayKey } from '../shared/schedule.js';
 import { emailItemId } from '../shared/mail-import.js';
@@ -103,8 +103,10 @@ export function readerOptionsView(s, m) {
           type:'password', required:!same || current.needsKey,
           attrs:'autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="512"',
         }) + '<p class="reader-hint">' +
-        (same && !current.needsKey ? 'Key connected. Leave blank to keep it. ' : '') +
+        (same && !current.needsKey ? 'Leave blank to use the current key. ' : '') +
         'Your provider bills your account.</p>' +
+        (provider === 'anthropic' ? btn('Test Claude access','test-claude-access') +
+          '<small class="field-note">Runs a small billable test with sample text.</small><span class="field-note" data-claude-test role="status"></span>' : '') +
         (s.canRememberReader ? '<label class="check-row"><input type="checkbox" name="rememberKey"' +
           (same && current.remembered ? ' checked' : '') + '><span>Remember API key on this device</span></label>' +
           '<small class="field-note">Encrypted for this family in this browser. Anyone who can open your family on this device can use the key.</small>' +
@@ -118,6 +120,28 @@ export function readerOptionsView(s, m) {
       privacy + '<div class="form-footer">' +
       submit(setupGmail && automatic ? 'Save and open email checks' : 'Use this reader') + '</div></form>',
   ];
+}
+export async function checkClaudeForm(s,form) {
+  const {reader,modelChoice,customModel,apiKey} = form.elements;
+  const model = modelChoice.value === 'custom' ? customModel.value.trim() : modelChoice.value;
+  const selection = readerSelection(s,reader.value,apiKey.value.trim(),false,model);
+  if (selection.mode !== 'personal' || selection.provider !== 'anthropic') return;
+  const result = form.querySelector('[data-claude-test]');
+  const button = form.querySelector('[data-action="test-claude-access"]');
+  const control = new AbortController();
+  const cancel = () => control.abort();
+  form.addEventListener('input',cancel);
+  button.disabled = true;
+  result.textContent = 'Testing ' + model + '…';
+  try {
+    await testClaudeAccess(selection,fetch,control.signal);
+    result.textContent = 'Claude accepted the key and completed a test with ' + model + '.';
+  } catch (error) {
+    result.textContent = control.signal.aborted ? '' : error.message;
+  } finally {
+    form.removeEventListener('input',cancel);
+    button.disabled = false;
+  }
 }
 export function readerSelection(s, choice, key, automatic, model) {
   if (!canEdit(s) || !s.household) throw Error('Open a family with editing access.');

@@ -206,7 +206,7 @@ async function writeWithQuietResponse(group,id,fields,creating,write) {
   catch (error) { announce(null); throw error; }
 }
 
-async function planGmailNotice(message,active,stage,signal) {
+async function planGmailNotice(message,active,stage,signal,deviceOnly) {
   if (message.needsReview) return {reason:message.reviewReason};
   const context = {today:dayKey(message.receivedAt,state.household.timezone),timezone:state.household.timezone,
     people:state.people,sender:message.sender};
@@ -220,10 +220,10 @@ async function planGmailNotice(message,active,stage,signal) {
   })) return {alreadyProcessed:previous.length};
   context.publicTeam = await publicSenderTeam(text,message.sender);
   if (!active()) return {};
-  if (await waitingForMailReader() || !active()) return {reason:'reader'};
+  if ((!deviceOnly && await waitingForMailReader()) || !active()) return {reason:'reader'};
   let proposed;
   const reader = readerFor(state);
-  if (reader.mode === 'personal' && reader.automatic) {
+  if (!deviceOnly && reader.mode === 'personal' && reader.automatic) {
     stage?.(reader.provider === 'anthropic' ? 'claude' : 'openai');
     // Both the scheduled check and the weekly scan verify sender approval before extraction.
     try {
@@ -251,13 +251,13 @@ async function planGmailNotice(message,active,stage,signal) {
   const readerUsed = proposed ? (reader.provider === 'anthropic' ? 'Claude' : 'OpenAI') + ' (' + reader.model + ')' : 'On-device rules';
   return {...plan,readerUsed};
 }
-async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
+async function applyGmailNotice(message, authorized, onAdded, stage, signal, deviceOnly = false) {
   const generation = epoch, address = gmail.settings?.address;
   const active = () => authorized() && epoch === generation && Boolean(address) &&
     gmail.settings?.address === address && state.role === 'owner';
   if (!active()) return;
   stage?.('match');
-  const {rows,reason,readerUsed,alreadyProcessed} = await planGmailNotice(message,active,stage,signal);
+  const {rows,reason,readerUsed,alreadyProcessed} = await planGmailNotice(message,active,stage,signal,deviceOnly);
   if (!active()) return;
   if (alreadyProcessed) return {existing:alreadyProcessed,unchanged:1};
   if (!rows) return {review:1,reason,readerUsed,examples:['Review · ' + (message.subject || '(No subject)').slice(0,160)]};
@@ -283,7 +283,7 @@ async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
     if (active()) onAdded?.(row.fields.title, row.fields.start || row.fields.due);
   }
   if (!active()) return;
-  if (!reason) gmail.markApplied(message.id, added ? 'Added to schedule' : 'Already on the schedule', rows);
+  if (!reason && !deviceOnly) gmail.markApplied(message.id, added ? 'Added to schedule' : 'Already on the schedule', rows);
   if (reason && examples.length < 4) examples.push('Review · ' + (message.subject || '(No subject)').slice(0,160));
   return {added, existing:rows.length - added, unchanged:added ? 0 : 1, examples, readerUsed, ...(reason ? {review:1,reason} : {})};
 }
@@ -1433,10 +1433,10 @@ export const store = {
     if (mailChecks?.restoring) await mailChecks.restoring;
     return gmail.list(gmailHousehold(), pageToken);
   },
-  async scanRecentMail(signal, report, onAdded, progress) {
+  async scanRecentMail(signal, report, onAdded, progress, deviceOnly = false) {
     const household = gmailHousehold(), generation = epoch;
     if (mailChecks?.restoring) await mailChecks.restoring;
-    if (await waitingForMailReader()) throw Error('Open Import reader and re-enter your API key to scan with your chosen reader.');
+    if (!deviceOnly && await waitingForMailReader()) throw new ReaderRequestError('Open Import reader and re-enter your API key to scan with your chosen reader.');
     signal.throwIfAborted();
     if (generation !== epoch || gmailHousehold() !== household) throw Error('The active household changed.');
     const counts = newMailCounts(), examples = [];
@@ -1448,7 +1448,7 @@ export const store = {
           counts.added++;
           if (examples.length < 4) examples.push(mailExample('Added',title,date));
           onAdded?.(title,date);
-        },stage,signal);
+        },stage,signal,deviceOnly);
         if (!result || !active()) return;
         // Each successful write is already counted, even if a later write fails.
         countMailResult(counts,{...result,added:0});

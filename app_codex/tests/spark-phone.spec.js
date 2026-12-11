@@ -1008,7 +1008,7 @@ test('a family can link two board entries from the calendar and see both stated 
   await expect(page.locator('.planner-agenda')).toContainText(notice);
 });
 
-for (const reader of ['device','Claude','Claude omission']) test('a school bulletin to undisclosed recipients adds one celebration with ' + reader, async ({page}) => {
+for (const reader of ['device','Claude','Claude omission','Claude access recovery']) test('a school bulletin to undisclosed recipients adds one celebration with ' + reader, async ({page}) => {
   await page.clock.setFixedTime(new Date('2026-12-11T07:00:00Z'));
   const sender = 'office@notice.school.example', inbox = 'class.fixture@gmail.com';
   const text = 'Reply by copying the email address as the recipient instead: teacher@reply.example )\nSkickat till: 5A, 5B, 5C\nTomorrow we celebrate Lucia at school. We start the day at 8.30. ' +
@@ -1028,13 +1028,22 @@ for (const reader of ['device','Claude','Claude omission']) test('a school bulle
       mimeType:'text/plain',body:{data:Buffer.from(text).toString('base64url')}}}});
   });
   const withClaude = reader !== 'device';
-  let reads = 0, reject = reader === 'Claude';
+  const repair = reader === 'Claude access recovery';
+  let reads = 0, requests = 0, reject = reader === 'Claude' || repair;
   if (withClaude) await page.route('https://api.anthropic.com/v1/messages',route => {
-    const body = route.request().postDataJSON(), input = JSON.parse(body.messages[0].content[0].text);
+    const body = route.request().postDataJSON();
+    requests++;
+    if (repair && route.request().headers()['x-api-key'] !== 'replacement-fixture-key')
+      return route.fulfill({status:401,json:{error:{type:'authentication_error',message:'invalid x-api-key'}}});
+    if (body.tools[0].name === 'check_connection') {
+      expect(body.messages[0].content[0].text).toBe('Connection test.');
+      return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:'check_connection',input:{ok:true}}]}});
+    }
+    const input = JSON.parse(body.messages[0].content[0].text);
     expect(input.mailSender).toContain(sender);
     expect(input.notice).toContain('Chromebook');
     expect(input.context.schoolRecipients).toHaveLength(1);
-    if (reject) return route.fulfill({status:429,json:{}});
+    if (reject && !repair) return route.fulfill({status:429,json:{}});
     reads++;
     const candidates = reader === 'Claude' && input.context.checkSchoolStarts?.includes('2026-12-11T08:30') ? [{collection:'events',certain:true,intent:'add',fields:{
       title:'Lucia celebration at school',kind:'school',start:'2026-12-11T08:30',personIds:input.context.schoolRecipients}}] :
@@ -1067,7 +1076,15 @@ for (const reader of ['device','Claude','Claude omission']) test('a school bulle
   await sheet.getByLabel('Club or school email address or domain').fill(sender); await button(sheet,'Add sender').click();
   const scan = () => sheet.getByRole('button',{name:/^Scan last 7 days/}).click();
   await scan();
-  if (reject) {
+  if (repair) {
+    await expect(sheet.getByRole('heading',{name:'Scan interrupted'})).toBeVisible();
+    await expect(sheet.getByRole('alert')).toContainText('HTTP 401');
+    await expect(sheet).toContainText('0 of 1 email processed');
+    const before = requests;
+    await button(sheet,'Use on-device rules for this scan').click();
+    await expect(sheet.getByRole('heading',{name:'Added 1 calendar item',exact:true})).toBeVisible();
+    expect(requests).toBe(before);
+  } else if (reject) {
     await expect(sheet.getByRole('alert')).toContainText('usage limit');
     reject = false;
     await button(sheet,'Retry scan').click();
@@ -1075,12 +1092,25 @@ for (const reader of ['device','Claude','Claude omission']) test('a school bulle
   await expect(sheet.getByRole('heading',{name:'Added 1 calendar item',exact:true})).toBeVisible();
   await expect(sheet.getByText('School activity on the calendar · review the remaining details')).toBeVisible();
   await button(sheet,'Back').click(); await scan();
+  if (repair) {
+    await expect(sheet.getByRole('alert')).toContainText('HTTP 401');
+    await button(sheet,'Open Import reader').click();
+    await expect(sheet.getByLabel(/Use Claude for Gmail checks/)).toBeChecked();
+    await button(sheet,'Test Claude access').click();
+    await expect(sheet.getByRole('status')).toContainText('HTTP 401');
+    await sheet.getByLabel('Anthropic API key').fill('replacement-fixture-key');
+    await button(sheet,'Test Claude access').click();
+    await expect(sheet.getByRole('status')).toContainText('completed a test');
+    await button(sheet,'Use this reader').click();
+    await button(sheet,'Retry scan').click();
+  }
   await expect(sheet).toContainText('1 item already on the schedule');
   if (withClaude) expect(reads).toBeGreaterThanOrEqual(2);
   await page.goto('/?notifications=1');
   await expect(sheet).toContainText('Lucia celebration at school');
   await expect(sheet).toContainText(withClaude ? 'Read with Claude' : 'Read with On-device rules');
   if (reader === 'Claude') await expect(sheet).toContainText('usage limit');
+  if (repair) await expect(sheet).toContainText('Read with On-device rules');
   await page.goto('/');
   await expect(page.getByRole('main')).toContainText('Lucia celebration at school');
   await page.goto('/?calendar=day&date=2026-12-11');
