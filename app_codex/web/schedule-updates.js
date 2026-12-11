@@ -7,7 +7,12 @@ const describe = row => {
 };
 const tracked = ['title','label','kind','status','optional','start','meet','end','place','due','day','date','from','to','person','personIds','who','kid','kids','attend','attendBy','done','rsvpBy','eventId','notes','note','kit','hidden','cancelsRoutine','overrideRoutine'];
 const index = rows => new Map(rows.map(row => [row.id, Object.fromEntries(tracked.filter(key=>row[key] != null).map(key=>[key,row[key]]))]));
-const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+function same(a,b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b,key) && same(a[key],b[key]));
+}
 function when(value) { return value ? displayDateTime(value) : ''; }
 function details(row,people) {
   const ids = row.personIds || row.who || row.kids || [row.person || row.kid];
@@ -38,17 +43,53 @@ export function changeLines(group, before, after, people) {
   return lines;
 }
 
+// A successful write comes back through the same listener as other family edits.
+// Ignore only the response fields this browser wrote. Compare every other field
+// against the original snapshot, including another person's RSVP on the same event.
+function withoutLocalResponses(group, before, after, responses) {
+  const compared = new Map(before), pending = new Map();
+  for (const [token,response] of responses) {
+    if (response.until < Date.now()) { responses.delete(token); continue; }
+    if (response.group !== group) continue;
+    const old = compared.get(response.id), next = after.get(response.id);
+    if (!old || !next) continue;
+    const field = JSON.stringify([response.id,response.person]);
+    const tokens = pending.get(field) || [];
+    tokens.push(token);
+    pending.set(field,tokens);
+    if (group === 'todos') {
+      if (next.done !== response.value) continue;
+      compared.set(response.id,{...old,done:next.done});
+    } else {
+      const key = response.person;
+      if (next.attendBy?.[key] !== response.value) continue;
+      compared.set(response.id,{...old,attendBy:{...old.attendBy,[key]:response.value}});
+    }
+    // A listener can jump straight to the last of several quick answers.
+    for (const acknowledged of tokens) responses.delete(acknowledged);
+    pending.delete(field);
+  }
+  return compared;
+}
+
 // Keep personally identifying summaries only in the open household session.
 export function updateTracker(publish) {
-  const snapshots = new Map(), changed = new Map();
+  const snapshots = new Map(), changed = new Map(), responses = new Map();
   let timer;
   function flush() {
     const lines = [];
-    for (const [group, entry] of changed) lines.push(...changeLines(group,entry.before,snapshots.get(group),entry.people));
+    for (const [group, entry] of changed) {
+      const after = snapshots.get(group);
+      lines.push(...changeLines(group,withoutLocalResponses(group,entry.before,after,responses),after,entry.people));
+    }
     changed.clear();
     if (lines.length) publish({at:Date.now(),count:lines.length,lines:lines.slice(0,20)});
   }
   return {
+    response(token, answer) {
+      if (answer) responses.set(token,{...answer,until:Date.now()+120000});
+      else responses.delete(token);
+    },
     observe(group,rows,people) {
       if (!groups.includes(group)) return;
       const prev = snapshots.get(group);
@@ -58,6 +99,6 @@ export function updateTracker(publish) {
       clearTimeout(timer);
       timer = setTimeout(flush,450);
     },
-    reset() { clearTimeout(timer); changed.clear(); snapshots.clear(); },
+    reset() { clearTimeout(timer); changed.clear(); snapshots.clear(); responses.clear(); },
   };
 }

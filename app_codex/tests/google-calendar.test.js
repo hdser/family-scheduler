@@ -234,3 +234,43 @@ test('a translated meeting reuses the linked Google copy and either board ID pre
   assert.equal(result.removed,1);
   assert.equal(api.rows.get('board').status,undefined);
 });
+
+test('own responses stay quiet while edits from other people still reach schedule updates', t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const batches = [], tracker = updateTracker(batch=>batches.push(batch)), people = household().people;
+  let cup = {...event}, task = {id:'bag',title:'Pack the bag'};
+  const observe = () => {
+    tracker.observe('events',[cup],people);
+    tracker.observe('todos',[task],people);
+    t.mock.timers.tick(500);
+  };
+  observe();
+  tracker.response('first',{group:'events',id:'cup',person:'kid',value:'going'});
+  tracker.response('second',{group:'events',id:'cup',person:'kid',value:'maybe'});
+  tracker.response('done',{group:'todos',id:'bag',value:true});
+  cup = {...cup,attendBy:{kid:'maybe'}};
+  task = {...task,done:true};
+  observe();
+  assert.equal(batches.length,0);
+  // A later response from another device can legitimately equal the superseded choice.
+  cup = {...cup,attendBy:{kid:'going'}};
+  observe();
+  assert.equal(batches.length,1);
+  tracker.response('reply',{group:'events',id:'cup',person:'kid',value:'not'});
+  tracker.response('reopen',{group:'todos',id:'bag',value:false});
+  cup = {...cup,place:'New venue',attendBy:{parent:'going',kid:'not'}};
+  task = {...task,done:false};
+  observe();
+  assert.equal(batches.at(-1).count,1);
+  assert.match(batches.at(-1).lines[0].detail,/Venue .*New venue/);
+  tracker.response('again',{group:'events',id:'cup',person:'kid',value:'maybe'});
+  cup = {...cup,attendBy:{kid:'maybe',parent:'not'}};
+  observe();
+  assert.equal(batches.length,3);
+  assert.equal(batches.at(-1).lines[0].id,'cup');
+  tracker.response('failed',{group:'todos',id:'bag',value:true});
+  tracker.response('failed',null);
+  task = {...task,done:true};
+  observe();
+  assert.equal(batches.at(-1).lines[0].title,'Completed · Pack the bag');
+});

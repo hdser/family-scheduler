@@ -165,6 +165,36 @@ test('a change from another tab produces one opted-in device update @description
     const r = await navigator.serviceWorker.ready;
     return (await r.getNotifications({tag:'kinday-updates'})).map(n=>n.title);
   })).toEqual(['Added event · Evening at the library']);
+  const notifications = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready)
+    .getNotifications({tag:'kinday-updates'})).map(n=>n.title));
+  const clearAlerts = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready)
+    .getNotifications({tag:'kinday-updates'})).forEach(n=>n.close()));
+  await clearAlerts();
+  await editor.getByRole('button',{name:'Going',exact:true}).click();
+  await expect(editor.getByRole('button',{name:'Going',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(other.locator('#notice')).not.toContainText('Family attendance saved');
+  await closeSheet(other);
+  await openAdd(other);
+  await editor.getByRole('button',{name:'Enter details'}).click();
+  await editor.getByLabel('Entry type').selectOption('todos');
+  await editor.getByLabel('To-do',{exact:true}).fill('Pack the library card');
+  await editor.locator('button[type="submit"]').click();
+  await expect.poll(notifications).toEqual(['Added to-do · Pack the library card']);
+  await expect(sheet.getByText('Updated event · Evening at the library')).toHaveCount(0);
+  await clearAlerts();
+  await editor.getByRole('button',{name:'Mark done',exact:true}).click();
+  await expect(editor.getByRole('button',{name:'Reopen to-do'})).toBeVisible();
+  await expect(editor.getByText('Completed',{exact:true})).toBeVisible();
+  await expect(other.locator('#notice')).not.toContainText('To-do completed');
+  // Give both tabs a complete notification batching window before reopening.
+  await page.waitForTimeout(800);
+  expect(await notifications()).toEqual([]);
+  await editor.getByRole('button',{name:'Reopen to-do'}).click();
+  await expect(editor.getByRole('button',{name:'Mark done',exact:true})).toBeVisible();
+  await page.waitForTimeout(800);
+  expect(await notifications()).toEqual([]);
+  await expect(other.locator('#notice')).not.toContainText('To-do reopened');
+  await expect(sheet.getByText(/(?:Completed|Updated to-do) · Pack the library card/)).toHaveCount(0);
   await sheet.getByRole('button',{name:'Turn off update notifications'}).click();
   await expect(sheet.getByRole('button',{name:'Enable update notifications'})).toBeVisible();
 });
@@ -1740,7 +1770,8 @@ test('a school-day slot opens each original lesson and the preferred view surviv
   const slot = page.locator('.planner-block[data-id="school-day:alva:' + day + '"]');
   await expect(slot).toHaveAttribute('data-start-minute', '495');
   await expect(slot).toHaveAttribute('data-end-minute', '860');
-  await expect(page.locator('.time-planner .context-label')).toHaveCount(2);
+  await expect(page.locator('.time-planner .context-label')).toHaveCount(1);
+  await expect(page.locator('.time-planner .school-hours-card')).toHaveCount(1);
   await expect(page.locator('.planner-block[data-id="s:travel:' + day + '"]')).toHaveCount(0);
   await slot.click();
   await expect(page.getByRole('dialog', { name: 'School day' })).toBeVisible();
@@ -2826,12 +2857,13 @@ test('a timetable-only day groups each child’s buses and school hours together
   if (await demo.isVisible()) await demo.click();
   await page.locator('[data-action="nav"][data-id="calendar"]:visible').click();
   const grid = page.locator('.time-planner[data-layout="summary"]');
-  await expect(grid.locator('.context-label b')).toHaveText(['Bus to school','Bus to school','School','School','Bus home','Bus home']);
+  await expect(grid.locator('.context-label b')).toHaveText(['Bus to school','Bus to school','Bus home','Bus home']);
   for (const width of [320,393,1280]) {
     await page.setViewportSize({width,height:820});
     for (const child of ['Alva','Theo']) {
       const blocks = grid.locator('.context-label').filter({hasText:child});
-      await expect(blocks).toHaveCount(3);
+      await expect(blocks).toHaveCount(2);
+      await expect(grid.locator('.school-hours-card').filter({hasText:child})).toBeVisible();
       await expect(blocks.locator('small').first()).toHaveText(/7:00.*7:30/);
     }
     const buses = await grid.locator('.context-label').filter({hasText:'Bus to school'}).evaluateAll(els =>
@@ -2840,13 +2872,55 @@ test('a timetable-only day groups each child’s buses and school hours together
     expect(await grid.locator('.planner-scroll').evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
     if (width === 393) await grid.screenshot({path:test.info().outputPath('school-day.png')});
   }
-  const slot = grid.locator('.context-label[data-id="school-day:a:'+date+'"]');
+  const slot = grid.locator('.school-hours-card[data-id="school-day:a:'+date+'"]');
   await expect(slot).toHaveAttribute('data-start-minute','490');
   await slot.click();
   await expect(page.getByRole('dialog',{name:'School day'})).toContainText('Maths');
   await closeSheet(page);
   await page.getByRole('button',{name:'Week',exact:true}).click();
   await expect(page.locator('.context-rail[data-id="school-day:a:'+date+'"]')).toBeVisible();
+});
+
+test('school hours stay visible for both children when PE starts with school or later @description', async ({page}) => {
+  const thu = '2026-10-15', fri = '2026-10-16', family = familyMorning(thu);
+  family.people = [{id:'a',name:'Alva',kind:'child',color:'#813149'},{id:'b',name:'Theo',kind:'child',color:'#247347'}];
+  family.events = [{id:'visitor',title:'Guest speaker',start:fri+'T08:10',end:fri+'T08:45',personIds:['a']}];
+  family.routine = [];
+  family.timetable = [thu,fri].flatMap(date => [
+    {person:'a',label:'PE',start:date === thu ? '10:20' : '08:10',end:date === thu ? '11:00' : '09:00',note:'Gym clothes'},
+    {person:'a',label:'Maths',start:date === thu ? '08:15' : '09:00',end:'14:10'},
+    {person:'b',label:'Art',start:'08:20',end:'14:00'},
+    {person:'b',label:'Bus home',start:'14:30',end:'15:00'},
+  ].map((row,i)=>({...row,date,kind:'school',id:date+'-'+i})));
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/?calendar=day&date='+thu);
+  const demo = page.getByRole('button',{name:'Explore the demo'}), grid = page.locator('.time-planner');
+  await demo.or(grid).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  const cards = grid.getByRole('region',{name:'School hours'}).getByRole('button');
+  for (const [date,first,pe] of [[thu,'495','10:20'],[fri,'490','8:10']]) {
+    if (date === fri) await page.getByRole('button',{name:/Fri, Oct 16,/}).click();
+    await expect(cards.locator('strong')).toHaveText(['Alva','Theo']);
+    await expect(cards.first()).toHaveAttribute('data-start-minute',first);
+    await expect(cards.first()).toHaveAttribute('data-end-minute','850');
+    await expect(cards.last()).toHaveAttribute('data-start-minute','500');
+    await expect(cards.last()).toHaveAttribute('data-end-minute','840');
+    await expect(grid.locator('.lesson-note')).toContainText(pe);
+    await expect(grid.locator('.context-label').filter({hasText:'Bus home'})).toBeVisible();
+    await cards.first().click();
+    await expect(page.getByRole('dialog',{name:'School day'})).toContainText('Maths');
+    await closeSheet(page);
+  }
+  await expect(grid.locator('.planner-block[data-id="visitor"]')).toBeVisible();
+  await grid.locator('.lesson-note').click();
+  await expect(page.getByRole('dialog',{name:'PE'})).toContainText('Gym clothes');
+  await closeSheet(page);
+  await page.getByRole('button',{name:'Theo',exact:true}).click();
+  await expect(cards.locator('strong')).toHaveText(['Theo']);
+  await expect(grid.locator('.lesson-note')).toHaveCount(0);
+  await page.getByLabel('School schedule').selectOption('lessons');
+  await expect(cards).toHaveCount(0);
+  await expect(grid.locator('.planner-block').filter({hasText:'Art'})).toBeVisible();
 });
 
 test('expired tasks and answered RSVPs stay in History while packing stays on Today @description', async ({page}) => {

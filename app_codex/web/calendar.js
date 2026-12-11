@@ -460,6 +460,20 @@ function timetableGroups(s, items) {
   return [...groups].filter(([, periods]) => periods.length);
 }
 
+function schoolHours(s, day, status) {
+  const periods = day.items.filter(({row}) => row.schoolLessons);
+  if (!periods.length) return '';
+  // Follow the same family order as the member filter and the coloured time rails.
+  const cards = timetableGroups(s,periods).flatMap(([,items]) => items.map(({row,start,end}) =>
+    '<button type="button" class="school-hours-card" ' + eventAction(row) +
+    ' data-start-minute="' + start + '" data-end-minute="' + end + '" style="--person-color:' +
+    personColor(s,personLane(row)) + '" aria-label="' + H(eventTitle(s,row,status(row))) +
+    '"><strong>' + H(who(s,row)) + '</strong><span>' + H(clockAt(start) + '–' + clockAt(end)) + '</span></button>'
+  ));
+  return '<section class="school-hours" aria-label="School hours"><h3>School hours</h3>' +
+    '<div class="school-hours-cards">' + cards.join('') + '</div></section>';
+}
+
 function summaryColumn(s, day, range, status, week) {
   const activities = day.items.filter(item => !timetableContext(item));
   const context = [...day.items.filter(timetableContext), ...day.work];
@@ -489,7 +503,7 @@ function summaryColumn(s, day, range, status, week) {
   const foreground = [...activities,...notes];
   // Captions explain the rails in open space. A shift starting during practice
   // must never narrow the practice blocks into another column.
-  const captions = week ? [] : context.map(item => ({...item, period:item, end:Math.min(item.end,item.start + 45)}))
+  const captions = week ? [] : context.filter(({row}) => !row.schoolLessons).map(item => ({...item, period:item, end:Math.min(item.end,item.start + 45)}))
     .filter(caption => !foreground.some(item => item.start < caption.end && caption.start < item.end));
   const layout = positions([...foreground,...captions]);
   const cards = activities.map(item => block(s,item,range,status,layout.get(item),layout.get(item),0,1,true)).join('');
@@ -598,7 +612,7 @@ export function timePlanner({ s, u, dates, rows, workContext = [], status, dayAg
     '</span>' +
     headers +
     '</div>' + (summary ? '' : '<div class="planner-line lane-caption-row"><span class="ruler-cell"></span>' + laneBars + '</div>') +
-    allDayRow(s, days, status) +
+    (summary && !week ? schoolHours(s,days[0],status) : '') + allDayRow(s, days, status) +
     '<div class="planner-line planner-grid-body">' +
     hourRuler(range) +
     hcols +

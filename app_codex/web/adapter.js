@@ -138,6 +138,26 @@ function reportScheduleUpdate(batch) {
   }
 }
 const changes = updateTracker(reportScheduleUpdate);
+const responseChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('kinday-local-responses') : null;
+if (responseChannel) responseChannel.onmessage = ({data}) => {
+  if (scope && data.scope === scope) changes.response(data.token,data.answer);
+};
+
+async function writeWithQuietResponse(group,id,fields,creating,write) {
+  const personField = group === 'events' && Object.keys(fields).find(key => key.startsWith('attendBy.'));
+  const answer = personField ? {group,id,person:personField.slice('attendBy.'.length),value:fields[personField]} :
+    group === 'todos' && typeof fields.done === 'boolean' ? {group,id,value:fields.done} : null;
+  if (creating || !answer) return write();
+  const token = crypto.randomUUID(), householdScope = scope;
+  function announce(value) {
+    if (scope === householdScope) changes.response(token,value);
+    responseChannel?.postMessage({scope:householdScope,token,answer:value});
+  }
+  announce(answer);
+  try { return await write(); }
+  catch (error) { announce(null); throw error; }
+}
+
 async function planGmailNotice(message,active,stage,signal) {
   if (message.needsReview) return {reason:message.reviewReason};
   const context = {today:dayKey(message.receivedAt,state.household.timezone),timezone:state.household.timezone,people:state.people};
@@ -695,8 +715,9 @@ async function queue(collection, recordId, fields, isNew = false, base = null, {
   if (state.localFamily) {
     const current = state[collection].find(row => row.id === recordId);
     try {
-      await privateRecord(privateSession, collection, recordId,
-        { fields, base: base || editBase(current, fields), create: isNew }, 'POST');
+      await writeWithQuietResponse(collection,recordId,fields,isNew,() =>
+        privateRecord(privateSession, collection, recordId,
+          { fields, base: base || editBase(current, fields), create: isNew }, 'POST'));
     } catch (error) {
       if (!(ifAbsent && error.status === 409)) throw error;
     }
@@ -731,13 +752,13 @@ async function drain() {
     while (epoch === active && state.pending.length) {
       const p = state.pending[0];
       try {
-        await live('records/' + encode(p.collection) + '/' + encode(p.recordId), {
+        await writeWithQuietResponse(p.collection,p.recordId,p.fields,p.isNew,() => live('records/' + encode(p.collection) + '/' + encode(p.recordId), {
           fields: p.fields,
           base: p.base,
           idempotencyKey: p.id,
           create: p.isNew,
           ...(p.ifAbsent ? { revision: 0 } : {}),
-        });
+        }));
         if (epoch !== active) break;
         applyPending(remote, p);
         state.pending.shift();

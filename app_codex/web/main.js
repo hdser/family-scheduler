@@ -996,8 +996,8 @@ async function handle(t) {
   }
   if (a === 'attend') {
     await store.patch('events', id, { ['attendBy.' + person]: value });
-    drawSheet(true);
-    notify('Family attendance saved.');
+    drawSheet();
+    sheet.querySelector('[data-action="attend"][data-person="' + CSS.escape(person) + '"][aria-pressed="true"]')?.focus({preventScroll:true});
     return;
   }
   if (a === 'task-done') {
@@ -1005,13 +1005,8 @@ async function handle(t) {
       done: value === 'true',
       doneAt: value === 'true' ? new Date().toISOString() : null,
     });
-    close();
-    notify(value === 'true' ? 'To-do completed.' : 'To-do reopened.', () =>
-      store.patch('todos', id, {
-        done: value !== 'true',
-        doneAt: value === 'true' ? null : new Date().toISOString(),
-      }),
-    );
+    drawSheet();
+    sheet.querySelector('[data-action="task-done"]')?.focus({preventScroll:true});
     return;
   }
   if (a === 'cancel-event') {
