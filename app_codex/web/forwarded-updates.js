@@ -96,8 +96,34 @@ export function schoolAnnouncements(text, context, schedule) {
 }
 
 function sameSchoolSlot(a,b) {
+  if (!sameSchoolStart(a,b)) return false;
+  // An ordinary school-day start at the same time does not account for a special occasion.
+  return sameOccasion(a.fields.title,b.fields.title);
+}
+
+function sameOccasion(first,second) {
+  const aTitle = name(first), bTitle = name(second);
+  if (aTitle === bTitle) return true;
+  return [/lucia/iu,/\b(?:assembly|samling)\b/iu,/\b(?:concert|konsert)\b/iu,/\b(?:celebration|ceremony|firande)\b/iu]
+    .some(occasion => occasion.test(aTitle) && occasion.test(bTitle));
+}
+
+function sameSchoolStart(a,b) {
   return b.collection === 'events' && b.fields.kind === 'school' && b.fields.start === a.fields.start &&
     peopleKey(b.fields.personIds) === peopleKey(a.fields.personIds);
+}
+
+function ordinarySchoolStart(row) {
+  return row.fields.kind === 'school' && (!row.intent || row.intent === 'add') && !row.matchedId &&
+    /^(?:school(?: day| hours)?(?: starts?)?|skolan?|skoldag(?:en)?|skolstart)$/iu.test(row.fields.title || '');
+}
+
+export function conflictsWithSchoolAnnouncement(source,row) {
+  if (row.collection !== 'events' || ordinarySchoolStart(row) || sameSchoolSlot(source,row)) return false;
+  const a = source.fields, b = row.fields;
+  const sameDate = b.start?.slice(0,10) === a.start.slice(0,10);
+  if (sameOccasion(a.title,b.title) && (sameDate || peopleKey(a.personIds) === peopleKey(b.personIds))) return true;
+  return b.start === a.start && (!b.personIds?.length || b.personIds.some(id => a.personIds.includes(id)));
 }
 
 export function missingSchoolAnnouncements(evidence, candidates) {
@@ -138,20 +164,32 @@ async function planSchoolBulletin(text, context, schedule, candidates) {
 }
 
 export async function planGmailRows(text, context, schedule, proposed, evidence) {
+  let recovered = false;
   if (proposed) {
     evidence ??= schoolAnnouncements(text,context,schedule);
     proposed = proposed.map(item => {
+      if (ordinarySchoolStart(item) && evidence.some(source => sameSchoolStart(source,item)))
+        return {...item,warnings:[...(item.warnings || []),'Check this change to regular school hours.']};
       const facts = evidence.find(source => sameSchoolSlot(source,item))?.fields.notes;
       if (!facts || !['add','confirm'].includes(item.intent || 'add')) return item;
       const notes = item.fields.notes || '';
       const extra = facts.split(/(?<=\.)\s+/u).filter(fact => !notes.includes(fact));
       return {...item,fields:{...item.fields,notes:[notes,...extra].filter(Boolean).join(' ')}};
     });
+    const missing = missingSchoolAnnouncements(evidence,proposed);
+    if (missing.length) {
+      // A successful model reading can omit one announcement from a newsletter.
+      // Use the independently dated, class-addressed text only when the two
+      // readings do not disagree about that occasion. Keep task indices intact.
+      if (missing.some(source => proposed.some(row => conflictsWithSchoolAnnouncement(source,row))))
+        return {reason:'details'};
+      proposed = [...proposed,...missing];
+      recovered = true;
+    }
   }
   const rows = await planForward(text,context,schedule,proposed);
   if (rows) {
-    if (proposed && missingSchoolAnnouncements(evidence,proposed).length)
-      return rows.length ? {rows,reason:'readerOmitted'} : {reason:'readerOmitted'};
+    if (recovered) return {rows,reason:'otherDetails'};
     return {rows};
   }
   const change = proposed ? proposed.some(row => ['cancel','update'].includes(row.intent)) : mailChangesSchedule(text);

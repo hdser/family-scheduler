@@ -8,7 +8,8 @@ import { calendarConnection } from './calendar-connection.js';
 import { addNotification, enableHistory, historyKey, notificationHistory } from './notification-history.js';
 import { updateTracker } from './schedule-updates.js';
 import { countMailResult, googleReport, mailExample, mailReport, newMailCounts } from './sync-reports.js';
-import { missingSchoolAnnouncements, planGmailRows, schoolAnnouncements } from './forwarded-updates.js';
+import { conflictsWithSchoolAnnouncement, missingSchoolAnnouncements, planGmailRows, schoolAnnouncements } from './forwarded-updates.js';
+import { matchNoticeEvent } from './notice-matches.js';
 import { ReaderRequestError } from '../shared/ai-extract.js';
 import { agenda, dayKey } from '../shared/schedule.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
@@ -207,13 +208,20 @@ async function writeWithQuietResponse(group,id,fields,creating,write) {
 
 async function planGmailNotice(message,active,stage,signal) {
   if (message.needsReview) return {reason:message.reviewReason};
-  const context = {today:dayKey(message.receivedAt,state.household.timezone),timezone:state.household.timezone,people:state.people};
+  const context = {today:dayKey(message.receivedAt,state.household.timezone),timezone:state.household.timezone,
+    people:state.people,sender:message.sender};
   const text = 'Subject: ' + message.subject + '\nDate: ' + context.today + '\n\n' + message.text;
-  context.sender = message.sender;
+  const evidence = schoolAnnouncements(text,context,state);
+  const previous = gmail.outcome(message.id)?.items;
+  if (previous?.length && evidence.every(row => matchNoticeEvent(state,row)) && previous.every(({collection,id}) => {
+    if (state[collection].some(item => item.id === id)) return true;
+    const occurrence = collection === 'events' && /^[rs]:.+:(\d{4}-\d{2}-\d{2})$/.exec(id);
+    return occurrence && agenda(state,occurrence[1],occurrence[1]).some(item => item.occurrenceId === id);
+  })) return {alreadyProcessed:previous.length};
   context.publicTeam = await publicSenderTeam(text,message.sender);
   if (!active()) return {};
   if (await waitingForMailReader() || !active()) return {reason:'reader'};
-  let proposed, evidence;
+  let proposed;
   const reader = readerFor(state);
   if (reader.mode === 'personal' && reader.automatic) {
     stage?.(reader.provider === 'anthropic' ? 'claude' : 'openai');
@@ -221,11 +229,12 @@ async function planGmailNotice(message,active,stage,signal) {
     try {
       proposed = await personalRows(state,{text},message.receivedAt,undefined,message.sender,signal);
       if (!active()) return {};
-      evidence = schoolAnnouncements(text,context,state);
       const missing = missingSchoolAnnouncements(evidence,proposed);
       if (missing.length) {
         const checkSchoolStarts = missing.map(item => item.fields.start);
         const second = await personalRows(state,{text,checkSchoolStarts},message.receivedAt,undefined,message.sender,signal);
+        if (missing.some(source => second.some(row => conflictsWithSchoolAnnouncement(source,row))))
+          return {reason:'details',readerUsed:(reader.provider === 'anthropic' ? 'Claude' : 'OpenAI') + ' (' + reader.model + ')'};
         // Keep the first reading and its linked tasks. Add only independent missing events.
         for (const row of second) {
           if (missing.some(item => !missingSchoolAnnouncements([item],[row]).length)) proposed.push(row);
@@ -247,16 +256,10 @@ async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
   const active = () => authorized() && epoch === generation && Boolean(address) &&
     gmail.settings?.address === address && state.role === 'owner';
   if (!active()) return;
-  const previous = gmail.outcome(message.id)?.items;
-  if (previous?.length && previous.every(({collection,id}) => {
-    if (state[collection].some(item => item.id === id)) return true;
-    const occurrence = collection === 'events' && /^[rs]:.+:(\d{4}-\d{2}-\d{2})$/.exec(id);
-    return occurrence && agenda(state,occurrence[1],occurrence[1]).some(item => item.occurrenceId === id);
-  }))
-    return {existing:previous.length,unchanged:1};
   stage?.('match');
-  const {rows,reason,readerUsed} = await planGmailNotice(message,active,stage,signal);
+  const {rows,reason,readerUsed,alreadyProcessed} = await planGmailNotice(message,active,stage,signal);
   if (!active()) return;
+  if (alreadyProcessed) return {existing:alreadyProcessed,unchanged:1};
   if (!rows) return {review:1,reason,readerUsed,examples:['Review · ' + (message.subject || '(No subject)').slice(0,160)]};
   if (!rows.length) return {noItems:1,readerUsed,examples:['No schedule item found · ' + (message.subject || '(No subject)').slice(0,160)]};
   stage?.('save');

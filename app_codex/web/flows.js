@@ -1820,8 +1820,12 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
   if (type === 'school-notice') {
-    const id = await saveSchoolNotice(store,s,m,v('student'));
+    const student = v('student');
+    const id = await saveSchoolNotice(store,s,m,student);
     if (m.household === s.household?.id && m.user === s.user?.uid) {
+      if (u.calendarScopes?.length && !u.calendarScopes.includes('school'))
+        u.calendarScopes = normalizeCalendarScopes([...u.calendarScopes,'school']);
+      if (u.person !== 'all') u.person = student;
       u.date = m.start.slice(0,10); u.period = 'day'; u.view = 'calendar';
       open({name:'event',id,value:u.date},true);
     }

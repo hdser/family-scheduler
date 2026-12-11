@@ -1469,7 +1469,7 @@ document.addEventListener('submit', async (e) => {
     if (form.dataset.form === 'email-selection') forgetEmailInputs();
     if (form.dataset.form === 'google-calendar' && stack.at(-1)?.name === 'google-calendar') drawSheet(true);
     if (['connect-family-mail','gmail-source'].includes(form.dataset.form) && stack.at(-1)?.name === 'forwarding') drawSheet(true);
-    if (form.dataset.form === 'edit') remember();
+    if (['edit','school-notice'].includes(form.dataset.form)) remember();
     draw();
   } catch (err) {
     fail(err);

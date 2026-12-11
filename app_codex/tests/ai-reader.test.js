@@ -389,7 +389,20 @@ test('a class bulletin uses its delivery date and the locally matched child in b
     const [{fields,id}] = rows;
     assert.deepEqual([fields.title,fields.start,fields.end,fields.personIds],['Lucia celebration at school','2026-12-11T08:30',null,['secret-id']]);
     assert.equal(fields.notes,'School starts at 08:30. Procession at 09:30. No PE. Bring a Chromebook.');
-    assert.equal((await planGmailRows(body,context,state,[])).reason,'readerOmitted');
+    const omitted = await planGmailRows(body,context,state,[]);
+    assert.equal(omitted.reason,'otherDetails');
+    assert.deepEqual(omitted.rows.map(row => row.fields),[fields]);
+    const repeated = await planGmailRows(body,context,{...state,events:[{...fields,id}]},[]);
+    assert.deepEqual(repeated.rows.map(row => [row.id,row.exists]),[[id,true]]);
+    const usual = {collection:'events',intent:'add',fields:{...fields,title:'School'}};
+    assert.deepEqual((await planGmailRows(body,context,state,[usual])).rows.map(r => r.fields.title),[fields.title]);
+    for (const other of [
+      {...fields,title:'Class concert',start:fields.start},
+      {...fields,start:'2026-12-11T09:30'},
+    ]) {
+      const conflict = await planGmailRows(body,context,state,[{collection:'events',intent:'add',fields:other}]);
+      assert.equal(conflict.rows,undefined);
+    }
     const replay = await planGmailRows(body,context,{...state,events:[{...fields,id}]});
     assert.equal(replay.rows[0].exists,true);
   }

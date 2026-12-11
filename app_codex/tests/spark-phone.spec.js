@@ -1008,7 +1008,7 @@ test('a family can link two board entries from the calendar and see both stated 
   await expect(page.locator('.planner-agenda')).toContainText(notice);
 });
 
-for (const reader of ['device','Claude']) test('a school bulletin to undisclosed recipients adds one celebration with ' + reader, async ({page}) => {
+for (const reader of ['device','Claude','Claude omission']) test('a school bulletin to undisclosed recipients adds one celebration with ' + reader, async ({page}) => {
   await page.clock.setFixedTime(new Date('2026-12-11T07:00:00Z'));
   const sender = 'office@notice.school.example', inbox = 'class.fixture@gmail.com';
   const text = 'Reply by copying the email address as the recipient instead: teacher@reply.example )\nSkickat till: 5A, 5B, 5C\nTomorrow we celebrate Lucia at school. We start the day at 8.30. ' +
@@ -1027,15 +1027,16 @@ for (const reader of ['device','Claude']) test('a school bulletin to undisclosed
         {name:'Subject',value:'Class letter'},{name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=notice.school.example'}],
       mimeType:'text/plain',body:{data:Buffer.from(text).toString('base64url')}}}});
   });
+  const withClaude = reader !== 'device';
   let reads = 0, reject = reader === 'Claude';
-  if (reader === 'Claude') await page.route('https://api.anthropic.com/v1/messages',route => {
+  if (withClaude) await page.route('https://api.anthropic.com/v1/messages',route => {
     const body = route.request().postDataJSON(), input = JSON.parse(body.messages[0].content[0].text);
     expect(input.mailSender).toContain(sender);
     expect(input.notice).toContain('Chromebook');
     expect(input.context.schoolRecipients).toHaveLength(1);
     if (reject) return route.fulfill({status:429,json:{}});
     reads++;
-    const candidates = input.context.checkSchoolStarts?.includes('2026-12-11T08:30') ? [{collection:'events',certain:true,intent:'add',fields:{
+    const candidates = reader === 'Claude' && input.context.checkSchoolStarts?.includes('2026-12-11T08:30') ? [{collection:'events',certain:true,intent:'add',fields:{
       title:'Lucia celebration at school',kind:'school',start:'2026-12-11T08:30',personIds:input.context.schoolRecipients}}] :
       [{collection:'events',certain:false,intent:'add',reviewIssue:'date',fields:{title:'End of term',kind:'school'}}];
     return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:body.tools[0].name,input:{candidates}}]}});
@@ -1049,12 +1050,13 @@ for (const reader of ['device','Claude']) test('a school bulletin to undisclosed
   await openSettings(page,'files');
   await sheet.locator('[data-action=schedule-import]').click();
   const records = {people:{ava:{name:'Ava',kind:'child'},max:{name:'Max',kind:'child'}},
-    clubs:{school:{name:'Birch School',short:'School',sport:'School',team:'Ava 5C · Max 3B'}}};
+    clubs:{school:{name:'Birch School',short:'School',sport:'School',team:'Ava 5C · Max 3B'}},
+    timetable:{lesson:{person:'ava',kind:'school',day:5,label:'PE',start:'08:10',end:'09:10'}}};
   await sheet.getByLabel('Schedule or logo file').setInputFiles({name:'classes.json',mimeType:'application/json',
     buffer:Buffer.from(JSON.stringify({format:'family-team-sheet',version:1,records}))});
   await button(sheet,'Preview import').click(); await button(sheet,'Import').click(); await button(sheet,'Done').click();
   await openSettings(page,'connections');
-  if (reader === 'Claude') {
+  if (withClaude) {
     await sheet.locator('[data-action=import-reader]').click();
     await sheet.locator('[name=reader]').selectOption('personal-anthropic');
     await sheet.getByLabel('Anthropic API key').fill('fixture-only');
@@ -1074,11 +1076,13 @@ for (const reader of ['device','Claude']) test('a school bulletin to undisclosed
   await expect(sheet.getByText('School activity on the calendar · review the remaining details')).toBeVisible();
   await button(sheet,'Back').click(); await scan();
   await expect(sheet).toContainText('1 item already on the schedule');
-  if (reader === 'Claude') expect(reads).toBeGreaterThanOrEqual(2);
+  if (withClaude) expect(reads).toBeGreaterThanOrEqual(2);
   await page.goto('/?notifications=1');
   await expect(sheet).toContainText('Lucia celebration at school');
-  await expect(sheet).toContainText(reader === 'Claude' ? 'Read with Claude' : 'Read with On-device rules');
+  await expect(sheet).toContainText(withClaude ? 'Read with Claude' : 'Read with On-device rules');
   if (reader === 'Claude') await expect(sheet).toContainText('usage limit');
+  await page.goto('/');
+  await expect(page.getByRole('main')).toContainText('Lucia celebration at school');
   await page.goto('/?calendar=day&date=2026-12-11');
   const entry = page.locator('.planner-agenda button').filter({hasText:'Lucia celebration at school'});
   await expect(entry).toHaveCount(1);
@@ -1087,6 +1091,10 @@ for (const reader of ['device','Claude']) test('a school bulletin to undisclosed
   await expect(sheet).toContainText('Procession at 09:30');
   await expect(sheet).toContainText('Bring a Chromebook.');
   await expect(sheet).toContainText('End time unconfirmed');
+  await button(sheet,'Close').click();
+  await button(page,'Calendar settings').click();
+  await button(sheet,'Sports').click(); await button(sheet,'Close').click();
+  await expect(entry).toHaveCount(0);
   const notice = title => '/?schoolNotice=1#' + new URLSearchParams({title,student:'Ava',start:'2026-12-' +
     (title.startsWith('Lucia') ? '11' : '14') + 'T08:30',notes:'Bring a Chromebook.'});
   for (const title of ['Lucia celebration at school','Class assembly','Class assembly']) {
