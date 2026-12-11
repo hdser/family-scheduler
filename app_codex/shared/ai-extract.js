@@ -82,6 +82,7 @@ export async function extractForPeople({ input, context, ...options }) {
     ...options,
     input: { ...input, hint: { kind: hint.kind || null, personId: personId || null } },
     context: {
+      ...(context.schoolAudience ? {schoolRecipients:people.filter(p => context.schoolAudience.personIds.includes(p.id)).map(p => p.alias)} : {}),
       ...(scheduled.length ? {scheduled:scheduled.map((r,i) => ({
         id:'s' + (i + 1),source:r.source,title:r.title,start:r.start,end:r.end,meet:r.meet,place:r.place,club:r.club,optional:r.optional,status:r.status,
         personIds:people.filter(p => r.personIds.includes(p.id)).map(p => p.alias),
@@ -118,7 +119,9 @@ export async function extractForPeople({ input, context, ...options }) {
     if (row.collection === 'breaks') fields.who = assigned;
     if (row.collection === 'timetable' && assigned.length === 1) fields.person = assigned[0];
     const invalidMatch = (row.scheduledItem != null || row.intent === 'confirm') && !matched;
-    const unresolvedPerson =
+    const unresolvedSchoolClass = context.schoolAudience && row.collection === 'events' && fields.kind === 'school' &&
+      (!assigned.length || assigned.some(id => !context.schoolAudience.personIds.includes(id)));
+    const unresolvedPerson = Boolean(unresolvedSchoolClass) ||
       claimed.some((id) => !people.some((p) => p.alias === id)) ||
       (row.collection === 'timetable' && assigned.length !== 1);
     return { ...row, fields, matchedId:matched?.id, certain: row.certain && !invalidMatch && !unresolvedPerson && !Object.hasOwn(reviewIssues, row.reviewIssue), unresolvedPerson };
@@ -143,7 +146,8 @@ export async function extractSchedule({
   const notice = JSON.stringify({ context, hint: input.hint || null, notice: input.text || '',
     ...(input.mailSender ? { mailSender: input.mailSender } : {}),
     ...(imageDescription ? { imageDescription } : {}) });
-  const instructions = images.length ? system + imageInstructions : system;
+  const schoolInstructions = context.schoolRecipients ? ' In a school bulletin, schoolRecipients contains family profiles matched locally to the distribution list. Use these for class announcements unless the text specifies a narrower audience. An empty list means no verified class match: request person review. Resolve tomorrow relative to the original message date. Extract each dated school occasion as an event with kind school. Keep an opening time and later programme times together; do not infer an end from a procession time. Keep packing and one-day changes to PE in notes. Treat a later author visit or trip as a separate item. An undated last day needs date review.' : '';
+  const instructions = system + schoolInstructions + (images.length ? imageInstructions : '');
   const output = await callTool({provider,key,bearerToken,model,personal,request,signal,images,notice,instructions,
     tool,schema:candidateSchema,description:'Return proposed schedule entries.'});
   const rows = output?.candidates;

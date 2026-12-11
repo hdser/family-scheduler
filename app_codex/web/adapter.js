@@ -7,9 +7,8 @@ import { foregroundMail } from './foreground-mail.js';
 import { calendarConnection } from './calendar-connection.js';
 import { addNotification, enableHistory, historyKey, notificationHistory } from './notification-history.js';
 import { updateTracker } from './schedule-updates.js';
-import { planForward } from './forwarded-updates.js';
+import { planGmailRows } from './forwarded-updates.js';
 import { agenda, dayKey } from '../shared/schedule.js';
-import { mailChangesSchedule } from '../shared/mail-import.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
 import { familyMetadata, initialPrivateRows, importPrivateSchedule, migrationMatches, privateData, privateLink, privateRecord, readPrivateLink, scheduleForMigration } from './private-agenda.js';
 import { deviceFamily, forgetTrustedFamily, hasDeviceFamily, logoStorageKey, readDeviceLogoPack, readTrustedFamily, saveTrustedFamily, updateDeviceLogoPack } from './private-device.js';
@@ -222,10 +221,7 @@ async function planGmailNotice(message,active,stage,signal) {
       return {reason:'reader'};
     }
   }
-  const rows = await planForward(text,context,state,proposed);
-  if (rows) return {rows};
-  const change = proposed ? proposed.some(row => ['cancel','update'].includes(row.intent)) : mailChangesSchedule(text);
-  return {reason:change ? 'change' : 'details'};
+  return planGmailRows(text,context,state,proposed);
 }
 async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
   const generation = epoch, address = gmail.settings?.address;
@@ -260,8 +256,8 @@ async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
     if (active()) onAdded?.(row.fields.title, row.fields.start || row.fields.due);
   }
   if (!active()) return;
-  gmail.markApplied(message.id, added ? 'Added to schedule' : 'Already on the schedule', rows);
-  return {added, existing:rows.length - added, unchanged:added ? 0 : 1};
+  if (!reason) gmail.markApplied(message.id, added ? 'Added to schedule' : 'Already on the schedule', rows);
+  return {added, existing:rows.length - added, unchanged:added ? 0 : 1, ...(reason ? {review:1,reason} : {})};
 }
 async function waitingForMailReader() {
   await savedReader.ready;

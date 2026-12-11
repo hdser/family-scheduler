@@ -15,6 +15,8 @@ const genericSubject = /^(?:(?:weekly|monthly|team|club|school)\s+)*(?:newslette
 const timeIn = /\b(?:[01]?\d|2[0-3])(?:[:.]\d{2}|\s*[ap]m\b)|\b(?:at|kl\.?|klockan)\s*\d/iu;
 const clockRange = /\b(?:[01]?\d|2[0-3])[:.][0-5]\d\s*[-–—]\s*(?:[01]?\d|2[0-3])[:.][0-5]\d\b/gu;
 const substantive = /[\p{L}]{2}/u;
+const schoolOccasion = /\b(?:lucia(?:firande(?:t)?|tåg(?:et)?)?|assembly|celebration|concert|konsert|skolavslutning)\b/iu;
+const schoolStart = /\b(?:start(?:s)? (?:the |our )?(?:school )?day|(?:school|the day|the celebration|the assembly) (?:starts|begins)|börjar (?:vi )?(?:skol)?dagen|(?:skol)?dagen (?:börjar|startar)|vi (?:börjar|startar)(?: dagen)?)\s+(?:(?:at|kl\.?|klockan)\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)\b/iu;
 const tidy = text => text.replace(/^[\s:;,.–—\-•*]+|[\s:;,.!–—\-]+$/gu, '').replace(/\s+/gu, ' ').trim();
 const cleanSubject = text => tidy(text.replace(/^(?:(?:fwd?|re|vb|sv)\s*:\s*)+/iu, ''));
 
@@ -106,7 +108,7 @@ function taskTitle(line, context) {
 export function parseEmailEvents(text, { today, people = [], timezone }) {
   const { subject, sent, clauses } = splitMail(text);
   const swedish = /\b(?:hej|föräldrar|spelas|kl|svara|skickat|senast|kioskpass|skolavslutning|föräldramöte|utflykt|den|och|till|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag)\b|(?:^|\s)(?:ämne:|på\s)/iu.test(text);
-  const sentDays = emailDates(sent, today, undefined, swedish).dates;
+  const sentDays = emailDates(sent, today, undefined, swedish, timezone).dates;
   const sentDate = /\b(?:19|20)\d{2}\b/u.test(sent) && sentDays.length === 1 && sentDays[0];
   const reference = sentDate || today;
   const intro = clauses.map(introTitle).find(Boolean);
@@ -121,7 +123,15 @@ export function parseEmailEvents(text, { today, people = [], timezone }) {
       seen.add(key);
     }
   }
-  for (const line of clauses) {
+  for (const [index, original] of clauses.entries()) {
+    let line = original;
+    // A newsletter can name tomorrow's celebration, then give its starting time
+    // in the following sentence. A later programme time is not its finish.
+    if (schoolOccasion.test(line) && !timeIn.test(line) && clauses[index + 1] &&
+        !emailDates(clauses[index + 1], reference, contextYear, swedish, timezone).dates.length) {
+      const start = schoolStart.exec(clauses[index + 1]);
+      if (start) line += ' at ' + start[1] + ':' + start[2];
+    }
     if (signoff.test(line)) break;
     const fromIntro = introTitle(line);
     if (fromIntro) { heading = context || fromIntro; continue; }
@@ -152,6 +162,10 @@ export function parseEmailEvents(text, { today, people = [], timezone }) {
     if (info.dates.length) { carriedDate = ''; carriedSource = ''; }
     for (const date of dateOptions) for (const timing of task ? [{ text: info.text }] : timesForRow(info.text)) {
       const { needsReview, ...fields } = parseFields(timing.text, date || reference, people, fallback);
+      if (fields.kind === 'school' && /\b(?:celebrate (?:saint )?lucia|firar (?:vi )?lucia|luciafirande(?:t)?)\b/iu.test(original)) {
+        fields.title = 'Lucia celebration at school';
+        if (/^(?:the school|school|skolan)$/iu.test(fields.place)) fields.place = '';
+      }
       const choices = {};
       if (info.checkZone) needsReview.push('Check the time in your household’s time zone.');
       if (!date) {

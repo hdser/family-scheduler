@@ -2,6 +2,7 @@ import { addDays, agenda, isSchoolNotice, persons } from '../shared/schedule.js'
 import { emailDates } from '../shared/email-dates.js';
 import { groupMeetingNotices, mentionsAdults, preferredKeeper, sameOrganizer } from '../shared/meeting-notices.js';
 import { normalizeName } from '../shared/club-symbols.js';
+import { schoolAudience } from '../shared/school-audience.js';
 
 const samePeople = (a,b) => [...(a || [])].sort().join('|') === [...(b || [])].sort().join('|');
 const name = value => normalizeName(value || '');
@@ -32,6 +33,7 @@ export { pairKey } from '../shared/meeting-notices.js';
 export function nearbyMailEvents(s,text,reference,sender) {
   const notice = text.replace(/^(?:Date|Datum|Sent|Skickat):[^\n]*$/gimu,'');
   const words = ' ' + name(notice + ' ' + (sender || '')) + ' ';
+  const audience = schoolAudience(text,s.people,s.clubs);
   const mentions = value => Boolean(value && name(value).length > 1 && words.includes(' ' + name(value) + ' '));
   const dates = emailDates(notice,reference,undefined,/(?:träning|kallad|tors|mån|plats|december den)/iu.test(notice),s.household.timezone).dates;
   const days = dates.filter(Boolean).slice(0,8);
@@ -48,7 +50,8 @@ export function nearbyMailEvents(s,text,reference,sender) {
     const venue = mentions(event.place);
     const person = (s.people || []).some(p => event.personIds.includes(p.id) && mentions(p.name.split(' ')[0]));
     const time = event.start.includes('T') && mentions(event.start.slice(11));
-    const score = Number(activity) + Number(venue) + Number(person) + Number(time);
+    const school = days.length && isSchoolNotice(event) && event.personIds.some(id => audience?.personIds.includes(id));
+    const score = Number(activity) + Number(venue) + Number(person) + Number(time) + Number(Boolean(school));
     if (!score || (!days.length && !(activity || venue))) continue;
     matches.set(event.occurrenceId,{score,item:{id:event.occurrenceId,source:origin(event),title:event.title,start:event.start,end:event.estimatedEnd ? undefined : event.end,
       meet:event.meet,place:event.place,club:club?.name,personIds:event.personIds,optional:event.optional,status:event.status}});

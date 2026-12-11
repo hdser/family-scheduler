@@ -69,7 +69,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
   const share = typeof globalThis.navigator?.share === 'function' ? btn('Share address', 'gmail-share', { value: address }) : '';
   const sources = s.settings?.gmailSources || [];
   return [title, localNotice + (owner && s.gmailAvailable && connectedAddress(s) === address ? section('Club and school senders',
-      '<p>Add an email address for one sender, or a domain for all senders at that domain and its subdomains. KinDay checks their original notices in your inbox.</p>' +
+      '<p>Open the original notice in Gmail and expand the sender details. Add the <strong>From</strong> address, or its domain to include all senders there. Schools sometimes send through a platform and put the teacher’s reply address in the message. Notices to undisclosed recipients also qualify.</p>' +
       sources.map(sender => '<div class="mail-sender-row"><span>' + H(sender) +
         (sender.includes('@') ? '' : '<small>Domain and subdomains</small>') + '</span>' +
         btn('Remove', 'gmail-source-remove', { cls:'text-button mail-remove', value:sender, title:'Remove ' + sender }) + '</div>').join('') +

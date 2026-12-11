@@ -1,4 +1,5 @@
 import { matchNoticeEvent, nearbyMailEvents } from './notice-matches.js';
+import { schoolAudience } from '../shared/school-audience.js';
 import { changeAction, isMailChange } from './mail-change.js';
 import { assignNoticeClubs } from '../shared/club-notice.js';
 import { clubField, publicSenderTeam } from './club-symbols.js';
@@ -226,8 +227,10 @@ export async function personalRows(s, input, reference, request, sender, signal)
     timezone: s.household.timezone,
     people: s.people,
   };
-  if (input.text && (sender || /^Subject:/imu.test(input.text)))
+  if (input.text && (sender || /^(?:Subject|Ämne|Sent to|Skickat till):/imu.test(input.text))) {
     context.scheduled = nearbyMailEvents(s,input.text,context.today,sender);
+    context.schoolAudience = schoolAudience(input.text,s.people,s.clubs);
+  }
   const candidates = await extractForPeople({
     provider: reader.provider,
     key: reader.key,

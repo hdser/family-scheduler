@@ -1,5 +1,6 @@
 import { normalizeName } from './club-symbols.js';
 import { parseImageNotice } from './image-notice.js';
+import { schoolAudience } from './school-audience.js';
 
 const sports = [
   /\b(?:basketball|basketboll|basket)\b/, /\b(?:handball|handboll)\b/,
@@ -99,5 +100,12 @@ export function assignNoticeClubs(rows, clubs, text, sender = '', publicTeam = '
 }
 
 export function parseClubNotice(text, context) {
-  return assignNoticeClubs(parseImageNotice(text,context),context.clubs,text,context.sender,context.publicTeam);
+  const rows = parseImageNotice(text,context);
+  const audience = schoolAudience(text,context.people,context.clubs);
+  if (audience) for (const row of rows) {
+    if (row.fields.kind !== 'school' || row.fields.personIds?.length) continue;
+    if (audience.personIds.length) row.fields.personIds = [...audience.personIds];
+    else row.needsReview.push('Choose the child for the classes named in this notice.');
+  }
+  return assignNoticeClubs(rows,context.clubs,text,context.sender,context.publicTeam);
 }

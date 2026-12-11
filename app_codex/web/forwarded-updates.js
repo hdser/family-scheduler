@@ -1,8 +1,10 @@
-import { emailItemId, requiresMailReview } from '../shared/mail-import.js';
+import { emailItemId, mailChangesSchedule, requiresMailReview } from '../shared/mail-import.js';
 import { assignNoticeClubs, parseClubNotice } from '../shared/club-notice.js';
 import { cleanFields, complete } from '../shared/records.js';
 import { matchNoticeEvent } from './notice-matches.js';
 import { isReplyTask } from '../shared/task-status.js';
+import { schoolAudience } from '../shared/school-audience.js';
+import { emailDates } from '../shared/email-dates.js';
 
 const name = text => String(text || '').trim().normalize('NFC').toLowerCase();
 const peopleKey = ids => [...(ids || [])].sort().join('|');
@@ -70,4 +72,51 @@ export async function planForward(text, context, schedule, aiRows) {
     task.exists = true;
   }
   return [...events,...tasks];
+}
+
+// Keep a mixed school bulletin available for review while saving independently
+// dated announcements. Preserve links and let a possible correction take precedence.
+async function planSchoolBulletin(text, context, schedule, candidates) {
+  const rows = [];
+  if (!candidates) {
+    if (!schoolAudience(text,context.people,schedule.clubs)?.personIds.length) return rows;
+    // Keep an unrelated reply footer or an everyday classroom custom from
+    // holding a dated announcement. An actual change to an activity needs review.
+    const cautions = text.split(/\n+|(?<=[.!?])\s+/u).filter(sentence => {
+      if (/(?:e-?mail address|e-postadress).{0,55}\binstead\s*[:.)]?$/iu.test(sentence)) return false;
+      return mailChangesSchedule(sentence) || /\b(?:not happening|no celebration|inget firande|inte fira|firar inte)\b/iu.test(sentence);
+    });
+    candidates = parseClubNotice(text,{...context,clubs:schedule.clubs}).filter(row =>
+      row.fields.kind === 'school' && row.fields.start?.includes('T') && !row.needsReview.length &&
+      !requiresMailReview(row.source) && /\b(?:celebrat(?:e|ion)|firar|firande|luciafirande)\b/iu.test(row.source) &&
+      cautions.every(sentence => {
+        const {dates} = emailDates(sentence,context.today,undefined,true,context.timezone);
+        return dates.length > 0 && dates.every(date => date && date !== row.fields.start.slice(0,10));
+      }))
+      .map(row => ({...row,intent:'add'}));
+  }
+  const changes = candidates.filter(row => ['update','cancel'].includes(row.intent));
+  for (const [index, item] of candidates.entries()) {
+    const fields = item.fields;
+    if (item.collection !== 'events' || fields.kind !== 'school' || !fields.personIds?.length ||
+        !fields.start || !['add','confirm'].includes(item.intent) || item.warnings?.length) continue;
+    if (candidates.some(other => other.eventIndex === index ||
+        (other !== item && item.matchedId && item.matchedId === other.matchedId))) continue;
+    if (changes.some(change => {
+      const target = schedule.events?.find(event => event.id === change.matchedId);
+      return !target || [target.start,change.fields.start].some(start => start?.slice(0,10) === fields.start.slice(0,10));
+    })) continue;
+    const planned = await planForward(text,context,schedule,[item]);
+    if (planned?.length) rows.push(...planned.filter(row => !rows.some(saved => saved.id === row.id)));
+  }
+  return rows;
+}
+
+export async function planGmailRows(text, context, schedule, proposed) {
+  const rows = await planForward(text,context,schedule,proposed);
+  if (rows) return {rows};
+  const change = proposed ? proposed.some(row => ['cancel','update'].includes(row.intent)) : mailChangesSchedule(text);
+  const reason = change ? 'change' : 'details';
+  const partial = !proposed || proposed.length > 1 ? await planSchoolBulletin(text,context,schedule,proposed) : [];
+  return partial.length ? {rows:partial,reason:'otherDetails'} : {reason};
 }

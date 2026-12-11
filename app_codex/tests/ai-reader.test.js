@@ -360,3 +360,57 @@ test('Claude 5.5 presets accept one validated tool response and respect an exist
     } finally {clearReader();}
   }
 });
+
+test('a class bulletin uses its delivery date and the locally matched child in both readers', async () => {
+  const {planGmailRows} = await import('../web/forwarded-updates.js');
+  const {emailDates} = await import('../shared/email-dates.js');
+  const {approvedDirectNotice} = await import('../shared/gmail-approval.js');
+  const state = {...family,people:[...family.people,{id:'sibling-id',name:'Max',kind:'child'}],
+    clubs:[{id:'maple',short:'School',team:'Ava 5C · Max 3B',notes:'Private school contact'}],events:[],timetable:[]};
+  const context = {today:'2026-12-10',timezone:state.household.timezone,people:state.people};
+  const sender = '"Teacher, A" <notice@school.example>';
+  const mail = {labelIds:['INBOX'],payload:{headers:[{name:'From',value:sender},{name:'To',value:'undisclosed-recipients:;'},
+    {name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=school.example'}]}};
+  assert.ok(approvedDirectNotice(mail,['notice@school.example']));
+  assert.equal(approvedDirectNotice(mail,['teacher@reply.example']),false);
+  const text = 'Subject: Weekly letter\nDate: 2026-12-10\n\nSent to: 5A, 5B, 5C\n' +
+    'Use the email address below instead. We open a door every day. Tomorrow we celebrate Lucia at school. ' +
+    'We have a later start and start the day at 8.30. At 9.30 we watch the procession. Bring a Chromebook.\n' +
+    'On Tuesday an author will visit. On Friday the 18th we play padel instead of the usual sports. ' +
+    'On the last day we finish early.';
+  const cases = [text, text.replace('Sent to','Skickat till').replace('Tomorrow we celebrate Lucia at school. We have a later start and start the day at 8.30.',
+    'Imorgon firar vi Lucia på skolan. Vi tar sovmorgon och börjar dagen 8.30.')];
+  for (const body of cases) {
+    const {rows,reason} = await planGmailRows(body,context,state);
+    assert.equal(reason,'otherDetails');
+    assert.equal(rows.length,1);
+    const [{fields,id}] = rows;
+    assert.deepEqual([fields.title,fields.start,fields.end,fields.personIds],['Lucia celebration at school','2026-12-11T08:30',null,['secret-id']]);
+    const replay = await planGmailRows(body,context,{...state,events:[{...fields,id}]});
+    assert.equal(replay.rows[0].exists,true);
+  }
+  assert.equal((await planGmailRows(text.replace('5A, 5B, 5C','2A'),context,state)).rows,undefined);
+  assert.equal((await planGmailRows(text + '\nThe celebration was cancelled.',context,state)).rows,undefined);
+  for (const phrase of ['Friday the 18th','fredag den 18:e'])
+    assert.deepEqual(emailDates(phrase,context.today).dates,['2026-12-18']);
+  assert.deepEqual(emailDates('Thursday the 18th',context.today).dates,['']);
+  const ceremony = {collection:'events',intent:'add',certain:true,fields:{title:'School celebration',kind:'school',personIds:['p1'],start:'2026-12-11T08:30',notes:'Procession at 09:30. Bring Chromebook.'}};
+  selectReader(state,'personal-anthropic','fixture-key',true);
+  try {
+    const extracted = await personalRows(state,{text},'2026-12-10T18:00:00Z',(_url,{body}) => {
+      const request = JSON.parse(body), message = JSON.parse(request.messages[0].content[0].text);
+      assert.deepEqual(message.context.schoolRecipients,['p1']);
+      assert.equal(message.context.today,context.today);
+      assert.doesNotMatch(body,/sibling-id|Private school contact|Ava 5C/);
+      return response('anthropic',[ceremony,{collection:'events',intent:'add',certain:false,reviewIssue:'date',
+        fields:{title:'Last day of term',kind:'school',personIds:['p1']}}]);
+    },sender);
+    const {rows,reason} = await planGmailRows(text,context,state,extracted);
+    assert.equal(reason,'otherDetails');
+    assert.equal(rows.length,1);
+    assert.equal(rows[0].fields.start,'2026-12-11T08:30');
+    assert.deepEqual(rows[0].fields.personIds,['secret-id']);
+    assert.equal(rows[0].fields.end,undefined);
+    assert.equal((await planGmailRows(text,context,state,[...extracted,{collection:'events',intent:'cancel',fields:{}}])).rows,undefined);
+  } finally { clearReader(); }
+});

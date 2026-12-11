@@ -3,6 +3,7 @@ import { eligiblePair, keptSeparate, reviewDifference } from './mail-reconciliat
 import { readerFor } from './import-reader.js';
 import { changeAction, isMailChange } from './mail-change.js';
 import { parseClubNotice } from '../shared/club-notice.js';
+import { schoolAudience } from '../shared/school-audience.js';
 import { clubField, publicSenderTeam } from './club-symbols.js';
 import { emailItemId, mailChangesSchedule } from '../shared/mail-import.js';
 import { canUseFamilyGmail } from './gmail-forwarding-ui.js';
@@ -85,6 +86,7 @@ function weekScanView(s,m) {
         return external(subject + ' · Read original in Gmail',original.href);
       }
       const reasons = {sender:'Confirm this sender’s notice',change:'Choose which event to update',
+        otherDetails:'School activity on the calendar · review the remaining details',
         reader:'Your AI reader could not process this notice'};
       const reason = reasons[mail.reason] || 'Check the schedule details';
       return rowButton(subject,reason,'review-forwarded-mail',mail.id);
@@ -188,7 +190,8 @@ export async function openEmailReview(s, entry, text, open) {
     const candidates = parseClubNotice(original, { today: dayKey(entry.receivedAt || s.now || new Date(), timezone), people: s.people, clubs:s.clubs, sender:entry.sender, publicTeam, timezone });
     if (mailChangesSchedule(original) && candidates.filter(row => row.collection === 'events').length === 1 && s.events?.length) {
       const row = candidates.find(row => row.collection === 'events');
-      row.intent = row.fields.status === 'cancelled' ? 'cancel' : 'update';
+      if (!schoolAudience(original,s.people,s.clubs) || mailChangesSchedule(row.source) || row.fields.status === 'cancelled')
+        row.intent = row.fields.status === 'cancelled' ? 'cancel' : 'update';
     }
     const rows = await reviewRows(candidates);
     if (s.household?.id !== household || s.user?.uid !== user) return;

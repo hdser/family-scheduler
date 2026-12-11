@@ -981,3 +981,51 @@ test('a family can link two board entries from the calendar and see both stated 
   await page.goto('/?calendar=day&date='+day);
   await expect(page.locator('.planner-agenda')).toContainText(notice);
 });
+
+test('a school bulletin to undisclosed recipients adds one celebration for its class on a seven-day scan', async ({page}) => {
+  await page.clock.setFixedTime(new Date('2026-12-11T07:00:00Z'));
+  const sender = 'office@notice.school.example', inbox = 'class.fixture@gmail.com';
+  const text = 'Skickat till: 5A, 5B, 5C\nTomorrow we celebrate Lucia at school. We start the day at 8.30. ' +
+    'At 9.30 we watch the procession. On Friday the 18th we play padel instead of the usual sports.';
+  await page.route('https://accounts.google.com/gsi/client',route => route.fulfill({contentType:'text/javascript',
+    body:"window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken:()=>callback({access_token:'fixture',expires_in:3600})})}}};"}));
+  await page.route('https://gmail.googleapis.com/**',route => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/profile')) return route.fulfill({json:{emailAddress:inbox}});
+    if (url.pathname.endsWith('/messages')) {
+      expect(url.searchParams.get('q')).toContain('from:' + sender);
+      return route.fulfill({json:{messages:[{id:'letter'}]}});
+    }
+    return route.fulfill({json:{id:'letter',internalDate:String(Date.parse('2026-12-10T12:00Z')),labelIds:['INBOX'],payload:{
+      headers:[{name:'To',value:'undisclosed-recipients:;'},{name:'From',value:'"Teacher, A" <'+sender+'>'},
+        {name:'Subject',value:'Class letter'},{name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=notice.school.example'}],
+      mimeType:'text/plain',body:{data:Buffer.from(text).toString('base64url')}}}});
+  });
+  await page.goto('/');
+  await button(page,'Create a private household').click();
+  const sheet = dialog(page);
+  await sheet.getByLabel('Household name').fill('Class fixture family');
+  await button(sheet,'Create household').click();
+  await expect(page.locator('.household-name')).toHaveText('Class fixture family');
+  await openSettings(page,'files');
+  await sheet.locator('[data-action=schedule-import]').click();
+  const records = {people:{ava:{name:'Ava',kind:'child'},max:{name:'Max',kind:'child'}},
+    clubs:{school:{name:'Birch School',short:'School',sport:'School',team:'Ava 5C · Max 3B'}}};
+  await sheet.getByLabel('Schedule or logo file').setInputFiles({name:'classes.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({format:'family-team-sheet',version:1,records}))});
+  await button(sheet,'Preview import').click(); await button(sheet,'Import').click(); await button(sheet,'Done').click();
+  await openSettings(page,'connections');
+  await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await button(sheet,'Connect family Gmail').click();
+  await sheet.getByLabel('Club or school email address or domain').fill(sender); await button(sheet,'Add sender').click();
+  const scan = () => sheet.getByRole('button',{name:/^Scan last 7 days/}).click();
+  await scan();
+  await expect(sheet.getByRole('heading',{name:'Added 1 calendar item',exact:true})).toBeVisible();
+  await expect(sheet.getByText('School activity on the calendar · review the remaining details')).toBeVisible();
+  await button(sheet,'Back').click(); await scan();
+  await expect(sheet).toContainText('1 item already on the schedule');
+  await page.goto('/?calendar=day&date=2026-12-11');
+  const entry = page.locator('.planner-agenda button').filter({hasText:'Lucia celebration at school'});
+  await expect(entry).toHaveCount(1);
+  await expect(entry).toContainText('8:30'); await expect(entry).toContainText('Ava');
+});
