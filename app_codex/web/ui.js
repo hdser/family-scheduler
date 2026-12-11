@@ -163,7 +163,8 @@ export function personName(s, id) {
   );
 }
 export function ids(doc) {
-  return doc?.personIds?.length ? doc.personIds : [doc?.personId || doc?.person || doc?.kid || 'both'];
+  if (Array.isArray(doc?.personIds)) return doc.personIds.length ? doc.personIds : ['both'];
+  return [doc?.personId || doc?.person || doc?.kid || 'both'];
 }
 export function who(s, doc) {
   return ids(doc)

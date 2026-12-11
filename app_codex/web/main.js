@@ -1,4 +1,5 @@
 import { emailCopies } from './notice-matches.js';
+import { changeSheet } from './mail-change.js';
 import { checkClaudeForm, readerFor, readWithAi } from './import-reader.js';
 import { ReaderRequestError } from '../shared/ai-extract.js';
 import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
@@ -181,6 +182,11 @@ function open(m, replace = false, writeRoute = true) {
   if (replace) stack.pop();
   if (m.name === 'club-edit' && m.id) m.original = structuredClone(s.clubs.find((c) => c.id === m.id) || {});
   if (m.name === 'member-color') m.original = structuredClone(s.people.find(p => p.id === m.id));
+  if (m.name === 'event-people') {
+    m.household = s.household?.id;
+    m.user = s.user?.uid;
+    m.original = structuredClone(s.events.find(e => e.id === m.id && !e.hidden));
+  }
   if (m.name === 'edit' && m.id)
     m.original = structuredClone((s[m.value] || []).find((x) => x.id === m.id) || {});
   const priorDepth = pageDepth(),
@@ -883,9 +889,7 @@ async function handle(t) {
     const review = stack.at(-1), row = review?.rows?.[Number(id)];
     if (!canEdit(s) || !row || row.saved || review.household !== s.household?.id || review.user !== s.user?.uid)
       throw Error('Reopen the email in its family.');
-    const original = s.events.find(event => event.id === row.matchedId && !event.hidden);
-    open({name:'mail-change',proposal:row,original:original && structuredClone(original),household:review.household,user:review.user,
-      forwardedId:review.forwardedId,onlyRow:review.rows.length === 1});
+    open(changeSheet(s,review,row));
     return;
   }
   if (a === 'hide-forwarded-mail') {
@@ -1541,7 +1545,7 @@ document.addEventListener('change', async (e) => {
     return;
   }
   if (el.name === 'mailChangeTarget' && el.form?.dataset.form === 'mail-change') {
-    stack.at(-1).original = structuredClone(s.events.find(event => event.id === el.value));
+    stack.at(-1).original = structuredClone(s.events.find(event => event.id === el.value && !event.hidden));
     drawSheet(true);
     return;
   }

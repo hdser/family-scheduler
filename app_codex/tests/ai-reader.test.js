@@ -118,6 +118,29 @@ test('missing dates, cancelled events and unknown people require review', async 
   clearReader();
 });
 
+test('a club camp uses enrolled profiles as context and an unaddressed invitation needs an audience', async () => {
+  const {planForward} = await import('../web/forwarded-updates.js');
+  const s = {...family,clubs:[{id:'secret-club',name:'Birch HC',team:'Juniors',kids:['secret-id'],contact:'hidden@club.example'}],events:[]};
+  selectReader(s,'personal-anthropic','fixture',false);
+  const camp = {collection:'events',intent:'add',certain:true,fields:{title:'Birch HC spring camp',start:'2027-02-25'}};
+  const run = candidate => personalRows(s,{text:'Birch HC spring camp'},null,(_url,opts) => {
+    const sent = JSON.parse(JSON.parse(opts.body).messages[0].content[0].text);
+    assert.deepEqual(sent.context.clubs,[{name:'Birch HC',team:'Juniors',members:['p1']}]);
+    assert.doesNotMatch(opts.body,/secret-id|secret-club|hidden@club/);
+    return response('anthropic',[candidate]);
+  });
+  try {
+    const [unknown] = await run(camp);
+    assert.equal(unknown.needsAudience,true);
+    assert.equal(await planForward('Birch HC spring camp',{},s,[unknown]),null);
+    const [named] = await run({...camp,fields:{...camp.fields,personIds:['p1']}});
+    assert.deepEqual(named.fields.personIds,['secret-id']);
+    assert.equal(named.selected,true);
+    const [household] = await run({...camp,wholeHousehold:true});
+    assert.equal(household.selected,true);
+  } finally { clearReader(); }
+});
+
 test('the Claude access test uses a fictional prompt and distinguishes credential and workspace failures',async () => {
   const credentials = {key:'fixture-api-key',model:'claude-haiku-5-5'};
   for (const [status,message,expected] of [

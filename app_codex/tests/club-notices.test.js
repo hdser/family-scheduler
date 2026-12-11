@@ -60,6 +60,23 @@ test('reviewing a meeting change patches the original event, preserving attendan
   assert.equal(original.attendBy.max,'going');
 });
 
+test('changing camp participants only patches an explicit, current profile selection on the identified event',async () => {
+  const {changeFields,changeTarget} = await import('../web/mail-change.js');
+  const camp = {id:'camp',title:'Spring camp – Juniors',start:'2027-02-25',kid:'both',attendBy:{mira:'going'}};
+  const similar = {...camp,id:'other',title:'Juniors spring camp'};
+  const s = {events:[similar,camp],people:context.people};
+  const proposal = {intent:'update',changeParticipants:true,fields:{title:'Spring camp - Juniors',personIds:['mira']}};
+  assert.equal(changeTarget(s,proposal),camp);
+  assert.deepEqual(changeFields(camp,proposal,clubs,s.people),{personIds:['mira']});
+  assert.deepEqual(changeFields(camp,{...proposal,changeParticipants:false},clubs,s.people),{});
+  assert.deepEqual(changeFields(camp,{...proposal,unresolvedPerson:true},clubs,s.people),{});
+  assert.deepEqual(changeFields(camp,proposal,clubs,[]),{});
+  assert.deepEqual(changeFields({...camp,kid:'mira'},proposal,clubs,s.people),{});
+  s.events.push({...camp,start:'2027-02-26',id:'second'});
+  assert.equal(changeTarget(s,{...proposal,matchedId:'camp'}),undefined);
+  assert.equal(changeTarget(s,{...proposal,previousDate:'2027-02-25'}),camp);
+});
+
 test('a different numbered club using the same mail platform keeps its own team label', async () => {
   const data = {...context, clubs:[{...clubs[0],contact:'platform@example.org'}],household:{timezone:context.timezone},events:[],routine:[],todos:[],timetable:[],breaks:[]};
   const sender = 'BB 59 Juniors <platform@example.org>';

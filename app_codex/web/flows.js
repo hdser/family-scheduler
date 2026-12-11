@@ -55,7 +55,7 @@ import {
 import { todayOf, entries, changeLabel, invitationControls, verificationControls } from './screens.js';
 import { calendarCategories, calendarCategory, calendarLegend, normalizeCalendarPreferences, normalizeCalendarScopes, personColor, schoolDaySlots, schoolScheduleChoice } from './calendar.js';
 import { validDate } from '../shared/records.js';
-import { addDays, possibleEvent } from '../shared/schedule.js';
+import { addDays, persons, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription, parseSchoolHoliday } from '../shared/event-description.js';
 import { emailCopiesView, emailReviewView, forwardedMailView, openEmailReview, saveEmailSelection } from './email-review.js';
 import { looksLikeEmail } from './email-share.js';
@@ -232,6 +232,7 @@ function eventDetail(s, id, date) {
     '<div class="toolbar">' +
     activityBadge(s, r, 'large-crest') +
     chips(s, r) +
+    (can && isEvent ? btn('Change people','event-people',{id:original.id,cls:'text-button'}) : '') +
     '</div>' +
     stateChips(eventStates(s, r), 'detail-states') +
     (r.games?.length ? '' : opponents(s, r)) +
@@ -1569,6 +1570,11 @@ export function modalContent(s, u, m) {
     case 'describe':
       return m.value === 'email' ? emailEntry(s, m) : describeEvent(s, m);
     case 'import-reader': return readerOptionsView(s, m);
+    case 'event-people':
+      if (!m.original || !canEdit(s) || m.household !== s.household?.id || m.user !== s.user?.uid)
+        return ['Change people', '<p>Open the event in a household you can edit.</p>'];
+      return ['Change people', '<form data-form="event-people"><h3>' + H(m.original.title) + '</h3>' +
+        personCheckboxes(s,persons(m.original)) + submit('Save people') + '</form>'];
     case 'mail-change': return mailChangeView(s,m);
     case 'ai-review': return aiReviewView(s, m);
     case 'email-review':
@@ -1873,6 +1879,15 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
       open({ name: 'forwarding' }, true);
     else back();
     notify(f.has('rememberKey') ? 'API key remembered on this device.' : 'Import reader updated.');
+    return;
+  }
+  if (type === 'event-people') {
+    if (!m.original || !canEdit(s) || m.household !== s.household?.id || m.user !== s.user?.uid ||
+        !s.events.some(e => e.id === m.id && !e.hidden)) throw Error('Open the event again in its household.');
+    const personIds = f.getAll('personIds');
+    if (!personIds.every(id => s.people.some(p => p.id === id))) throw Error('The family profiles changed. Open the event again.');
+    await store.patch('events',m.id,{personIds},{personIds:m.original.personIds ?? null});
+    if (m.household === s.household?.id && m.user === s.user?.uid) back();
     return;
   }
   if (type === 'mail-change') return saveMailChange({s,m,store,open,notify}, f);

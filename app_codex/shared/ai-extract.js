@@ -11,6 +11,8 @@ const candidateSchema = {
           certain: { type: 'boolean' },
           intent: { type: 'string', enum: ['add', 'confirm', 'update', 'cancel'], description: 'What the sender asks to do with this schedule item.' },
           scheduledItem: {type:'string', description:'ID from context.scheduled for the same occurrence. Omit for a new or unclear match.'},
+          changeParticipants: {type:'boolean',description:'For an update, true only if the request explicitly changes who the existing event is for. In that case put the new participant aliases in fields.personIds.'},
+          wholeHousehold: {type:'boolean',description:'True only when the activity is explicitly for the whole family. An unknown recipient is not a household-wide invitation.'},
           sharedClubMeeting: {type:'boolean',description:'True only for a common meeting for club parents or volunteers, including training for those adults. Never true for player training, individual appointments or separately invited groups.'},
           issuingClub: { type: 'string', description: 'Club or team name as written in the sender or notice. Omit when unknown.' },
           reviewIssue: { type: 'string', enum: ['conflict', 'date', 'person', 'illegible'] },
@@ -82,6 +84,8 @@ export async function extractForPeople({ input, context, ...options }) {
     ...options,
     input: { ...input, hint: { kind: hint.kind || null, personId: personId || null } },
     context: {
+      ...(context.clubs?.length ? {clubs:context.clubs.map(c => ({name:c.name,team:c.team,
+        members:people.filter(p => (c.personIds?.length ? c.personIds : c.kids || []).includes(p.id)).map(p => p.alias)}))} : {}),
       ...(context.schoolAudience ? {schoolRecipients:people.filter(p => context.schoolAudience.personIds.includes(p.id)).map(p => p.alias)} : {}),
       ...(input.checkSchoolStarts?.length ? {checkSchoolStarts:input.checkSchoolStarts.slice(0,8)} : {}),
       ...(context.schoolTimetable?.length ? {schoolTimetable:context.schoolTimetable.map(r => ({
@@ -128,7 +132,9 @@ export async function extractForPeople({ input, context, ...options }) {
     const unresolvedPerson = Boolean(unresolvedSchoolClass) ||
       claimed.some((id) => !people.some((p) => p.alias === id)) ||
       (row.collection === 'timetable' && assigned.length !== 1);
-    return { ...row, fields, matchedId:matched?.id, certain: row.certain && !invalidMatch && !unresolvedPerson && !Object.hasOwn(reviewIssues, row.reviewIssue), unresolvedPerson };
+    const changeParticipants = row.intent === 'update' && row.changeParticipants === true &&
+      (assigned.length > 0 || (row.wholeHousehold === true && !claimed.length));
+    return { ...row, fields, matchedId:matched?.id, changeParticipants, certain: row.certain && !invalidMatch && !unresolvedPerson && !Object.hasOwn(reviewIssues, row.reviewIssue), unresolvedPerson };
   });
 }
 
@@ -152,7 +158,7 @@ export async function extractSchedule({
     ...(imageDescription ? { imageDescription } : {}) });
   const schoolInstructions = context.schoolRecipients ? ' In a school bulletin, schoolRecipients contains family profiles matched locally to the distribution list. Use these for class announcements unless the text specifies a narrower audience. An empty list means no verified class match: request person review. Resolve tomorrow relative to the original message date. Extract each dated school occasion as an event with kind school. schoolTimetable lists the class’s usual slots for the dates in the letter. A special celebration during ordinary school hours is a separate event. Record stated changes to the school day and packing instructions for that date. Keep an opening time and later programme times together; do not infer an end from a procession time. Keep packing and one-day changes to PE in notes. Treat a later author visit or trip as a separate item. An undated last day needs date review.' : '';
   const coverage = context.checkSchoolStarts?.length ? ' Re-read the original bulletin. A prior reading may have missed an occasion at one of checkSchoolStarts. Independently verify each against the original text. Return any supported missing event. Mark conflicting evidence for review.' : '';
-  const instructions = system + schoolInstructions + coverage + (images.length ? imageInstructions : '');
+  const instructions = system + ' For a correction naming a saved event, use update and its scheduledItem. Return only the revised fields plus the identifying title. If the parent says an event is only for a named person, set changeParticipants true and return exactly that person in fields.personIds. For new player activities, use the named participant, team and relevant club membership in context.clubs to identify the child. A parent meeting or invitation to another age group can have a different audience. If participation is unclear set reviewIssue person and certain false. Set wholeHousehold true only for an explicitly family-wide activity.' + schoolInstructions + coverage + (images.length ? imageInstructions : '');
   const output = await callTool({provider,key,bearerToken,model,personal,request,signal,images,notice,instructions,
     tool,schema:candidateSchema,description:'Return proposed schedule entries.'});
   const rows = output?.candidates;

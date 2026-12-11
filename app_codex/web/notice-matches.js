@@ -6,6 +6,14 @@ import { schoolAudience } from '../shared/school-audience.js';
 
 const samePeople = (a,b) => [...(a || [])].sort().join('|') === [...(b || [])].sort().join('|');
 const name = value => normalizeName(value || '');
+export function eventsNamedInDescription(s,text) {
+  const words = ' ' + name(text) + ' ';
+  return (s.events || []).filter(e => !e.hidden && name(e.title).length >= 3 && words.includes(' ' + name(e.title) + ' '))
+    .sort((a,b) => b.title.length - a.title.length).slice(0,16).map(e => ({
+      id:e.id,source:'family calendar event',title:e.title,start:e.start,end:e.end,place:e.place,
+      club:s.clubs?.find(c => c.id === e.club)?.name,personIds:persons(e)
+    }));
+}
 const same = (a,b) => Boolean(a && b && name(a) === name(b));
 const isTraining = f => f.kind === 'training' || /\b(training|practice|traning)\b/u.test(name(f.title || f.label));
 const mailCandidate = row => ['events','routine'].includes(row.collection) || isSchoolNotice(row);

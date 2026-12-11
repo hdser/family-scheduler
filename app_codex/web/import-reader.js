@@ -1,7 +1,7 @@
-import { matchNoticeEvent, nearbyMailEvents, schoolTimetableForNotice } from './notice-matches.js';
+import { eventsNamedInDescription, matchNoticeEvent, nearbyMailEvents, schoolTimetableForNotice } from './notice-matches.js';
 import { schoolAudience } from '../shared/school-audience.js';
-import { changeAction, isMailChange } from './mail-change.js';
-import { assignNoticeClubs } from '../shared/club-notice.js';
+import { changeAction, changeSheet, isMailChange } from './mail-change.js';
+import { assignNoticeClubs, mentionedClubs } from '../shared/club-notice.js';
 import { clubField, publicSenderTeam } from './club-symbols.js';
 import { aiModels, aiNames, extractForPeople, reviewIssues, testClaudeAccess } from '../shared/ai-extract.js';
 import { cleanFields, complete } from '../shared/records.js';
@@ -91,7 +91,7 @@ export function readerOptionsView(s, m) {
     ? '<p class="reader-hint">Reads English and Swedish text and screenshots on this device.</p>'
     : '<p class="reader-disclosure">' + (mode === 'hosted' ? 'KinDay sends' : 'Your device sends') +
       ' the selected content to ' + H(provider === 'anthropic' ? 'Anthropic' : providerName) +
-      ', including the sender’s name and address, subject and message body. First names, profile types, the date and time zone help identify events. For email, nearby matching calendar slots help identify an existing activity. ' +
+      ', including the sender’s name and address, subject and message body. First names, profile types, the date and time zone help identify events. For personal-key imports, relevant club memberships and matching calendar entries help identify the participant and activity. ' +
       '<a href="/privacy#ai" target="_blank" rel="noopener noreferrer">Privacy notice</a></p>';
   return [
     'Import reader',
@@ -250,12 +250,13 @@ export async function personalRows(s, input, reference, request, sender, signal)
     today: dayKey(reference || s.now || new Date(), s.household.timezone),
     timezone: s.household.timezone,
     people: s.people,
+    clubs: mentionedClubs(s.clubs,input.text || input.imageDescription || '',sender),
   };
   if (input.text && (sender || /^(?:Subject|Ämne|Sent to|Skickat till):/imu.test(input.text))) {
     context.scheduled = nearbyMailEvents(s,input.text,context.today,sender);
     context.schoolAudience = schoolAudience(input.text,s.people,s.clubs);
     context.schoolTimetable = schoolTimetableForNotice(s,input.text,context.today,context.schoolAudience);
-  }
+  } else if (input.text) context.scheduled = eventsNamedInDescription(s,input.text);
   const candidates = await extractForPeople({
     provider: reader.provider,
     key: reader.key,
@@ -310,6 +311,10 @@ export async function personalRows(s, input, reference, request, sender, signal)
         selected: !warnings.length,
         eventIndex: candidate.eventIndex,
         intent: candidate.intent,
+        previousDate: candidate.previousDate,
+        changeParticipants: candidate.changeParticipants,
+        unresolvedPerson: candidate.unresolvedPerson,
+        wholeHousehold: candidate.wholeHousehold === true,
         matchedId: candidate.matchedId,
         sharedClubMeeting: candidate.sharedClubMeeting === true,
         issuingClub: typeof candidate.issuingClub === 'string' ? candidate.issuingClub.slice(0,120) : '',
@@ -317,7 +322,15 @@ export async function personalRows(s, input, reference, request, sender, signal)
     }),
   );
   const text = input.text || input.imageDescription || '';
-  return assignNoticeClubs(rows,s.clubs,text,sender,await publicSenderTeam(text,sender));
+  assignNoticeClubs(rows,s.clubs,text,sender,await publicSenderTeam(text,sender));
+  for (const row of rows) {
+    if (row.collection !== 'events' || isMailChange(row) || row.wholeHousehold || row.fields.personIds?.length) continue;
+    if (!row.fields.club && !row.issuingClub && !row.unresolvedPerson && !row.warnings.includes(reviewIssues.person)) continue;
+    row.needsAudience = true;
+    row.selected = false;
+    if (!row.warnings.includes(reviewIssues.person)) row.warnings.push(reviewIssues.person);
+  }
+  return rows;
 }
 
 export async function readWithAi({ s, store, m, open }, input) {
@@ -354,7 +367,7 @@ export async function readWithAi({ s, store, m, open }, input) {
       }
     } else if (s[row.collection]?.some(record => record.id === row.id)) row.saved = true;
   }
-  open({
+  const review = {
     name: 'ai-review',
     household: s.household.id,
     user: s.user?.uid,
@@ -362,7 +375,8 @@ export async function readWithAi({ s, store, m, open }, input) {
     provider: reader.provider,
     shareId: m.shareId,
     forwardedId: m.forwardedId,
-  });
+  };
+  open(!m.forwardedId && rows.length === 1 && isMailChange(rows[0]) ? changeSheet(s,review,rows[0]) : review);
 }
 
 function rowInputs(s, row, i) {
@@ -406,6 +420,7 @@ function rowInputs(s, row, i) {
           '</label>',
       )
       .join('') +
+    (row.needsAudience ? '<label class="check-row"><input type="checkbox" name="household-' + i + '">Everyone in the household</label>' : '') +
     '</fieldset>'
   );
 }
@@ -421,7 +436,7 @@ export function aiReviewView(s, m) {
     return [title, '<p>Reopen this import in its family.</p>'];
   return [
     title,
-    '<form data-form="ai-selection">' + (m.rows.some(row => !row.saved) ? '<p>Choose the items to add to your family calendar.</p>' : '') +
+    '<form data-form="ai-selection">' + (m.rows.some(row => !row.saved && !isMailChange(row)) ? '<p>Choose the items to add to your family calendar.</p>' : '') +
       m.rows
         .map((row, i) => {
           const f = row.fields;
@@ -493,6 +508,8 @@ export async function saveAiReview({ s, m, store, close, notify }, data) {
       if (s.clubs.some(c => c.id === club)) f.club = club; else delete f.club;
     }
     f.personIds = data.getAll('who-' + i).filter((id) => s.people.some((p) => p.id === id));
+    if (row.needsAudience && (Boolean(f.personIds.length) === data.has('household-' + i)))
+      throw Error('Choose the people for this event or select Everyone in the household.');
     if (row.collection === 'breaks') f.who = f.personIds;
     if (row.collection === 'timetable') {
       if (f.personIds.length !== 1) throw Error('Choose one person for each lesson or shift.');

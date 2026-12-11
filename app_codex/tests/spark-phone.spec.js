@@ -964,6 +964,66 @@ test('the remembered Claude reader compares two differently worded notices after
   await expect(sheet.getByLabel('Remember API key on this device')).not.toBeChecked();
 });
 
+test('a parent reassigns one named camp and can change its people directly on the phone', async ({page}) => {
+  const title = 'Birch HC Camp – Spring 2027', other = 'Birch HC spring camp 2027';
+  const records = {
+    people:{robin:{name:'Robin',kind:'child'},alex:{name:'Alex',kind:'child'}},
+    clubs:{birch:{name:'Birch HC',kids:['robin']}},
+    events:{camp:{title,start:'2027-02-25T10:00',end:'2027-02-25T15:00',personIds:[],place:'Birch Hall',club:'birch',attendBy:{robin:'going'}},
+      other:{title:other,start:'2027-02-25',personIds:['alex'],optional:true,club:'birch'}}
+  };
+  await page.route('https://api.anthropic.com/v1/messages',route => {
+    const body = route.request().postDataJSON();
+    const sent = JSON.parse(body.messages[0].content[0].text);
+    expect(sent.context.scheduled.map(e => e.title)).toEqual([title]);
+    const who = sent.context.people.find(p => p.name === 'Robin').id;
+    return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:'suggest_schedule',
+      input:{candidates:[{collection:'events',intent:'update',certain:true,changeParticipants:true,
+        fields:{title,personIds:[who]}}]}}]}});
+  });
+  await page.goto('/');
+  await button(page,'Create a private household').click();
+  const sheet = dialog(page);
+  await sheet.getByLabel('Household name').fill('Camp fixture family');
+  await button(sheet,'Create household').click();
+  await expect(sheet).toBeHidden();
+  await openSettings(page,'files');
+  await sheet.locator('[data-action=schedule-import]').click();
+  await sheet.getByLabel('Schedule or logo file').setInputFiles({name:'fixture.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({format:'family-team-sheet',version:1,records}))});
+  await button(sheet,'Preview import').click();
+  await button(sheet,'Import').click();
+  await button(sheet,'Done').click();
+  await openSettings(page,'connections');
+  await sheet.locator('[data-action=import-reader]').click();
+  await sheet.locator('[name=reader]').selectOption('personal-anthropic');
+  await sheet.getByLabel('Anthropic API key').fill('fixture-only-camp-reader');
+  await button(sheet,'Use this reader').click();
+  if (await sheet.isVisible()) await button(sheet,'Close').click();
+  await button(page,'Add to the schedule').click();
+  await button(sheet,'Describe an event').click();
+  await sheet.getByLabel('What’s happening?').fill(title + ' is already on the calendar. It is only for Robin. Please update it.');
+  await button(sheet,'Fill in details').click();
+  await expect(sheet.getByLabel('Existing event')).toHaveValue('camp');
+  await expect(sheet.getByText('Everyone → Robin')).toBeVisible();
+  await button(sheet,'Apply to this event').click();
+  await expect(sheet.locator('.toolbar .person')).toHaveText('Robin');
+  await expect(sheet.getByRole('button',{name:'Going',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(sheet).toContainText('Birch Hall');
+  await button(sheet,'Change people').click();
+  await sheet.getByLabel('Robin',{exact:true}).uncheck();
+  await sheet.getByLabel('Alex',{exact:true}).check();
+  await button(sheet,'Save people').click();
+  await expect(sheet.locator('.toolbar .person')).toHaveText('Alex');
+  await page.goto('/?event=camp');
+  await expect(sheet.locator('.toolbar .person')).toHaveText('Alex');
+  await page.goto('/?event=other');
+  await expect(sheet.getByRole('heading',{name:other,exact:true})).toBeVisible();
+  await expect(sheet.locator('.toolbar .person')).toHaveText('Alex');
+  await page.goto('/?calendar=day&date=2027-02-25');
+  await expect(page.locator('.planner-agenda [data-action=event][data-id=camp]')).toHaveCount(1);
+});
+
 test('a family can link two board entries from the calendar and see both stated finish times', async ({page}) => {
   const day = '2026-12-14', start = day+'T18:00', notice = 'Utbildningsmötet för Birch HC-föräldrar';
   const records = {

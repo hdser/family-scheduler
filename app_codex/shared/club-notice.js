@@ -48,6 +48,11 @@ function namedClubs(clubs,label) {
   return clubs.filter(c => clubAliases(c).some(alias => words.includes(' ' + alias + ' ')));
 }
 
+export function mentionedClubs(clubs, text, sender) {
+  const mentioned = namedClubs(clubs || [], senderLabel(noticeSender(text,sender)) + ' ' + text);
+  return mentioned.filter(club => club.personIds?.length || club.kids?.length).slice(0,8);
+}
+
 // Only use the household's own clubs. An opponent, quoted thread or a child's
 // membership alone does not establish which club issued this notice.
 export function noticeClub(fields, clubs = [], message = '', outer = '', publicTeam = '', issuingClub = '') {
