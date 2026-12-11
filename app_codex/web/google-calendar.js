@@ -1,5 +1,5 @@
 import { noticeEndTimes } from '../shared/meeting-notices.js';
-import { addDays, agenda, calendarFeedRows, dayKey, instant, remindersFor } from '../shared/schedule.js';
+import { addDays, agenda, calendarFeedRows, calendarItemKey, dayKey, instant, remindersFor } from '../shared/schedule.js';
 import { loadGmailConsent } from './gmail-session.js';
 import { boardPalette, familyCalendarStyle } from './google-calendar-style.js';
 
@@ -141,7 +141,7 @@ export async function syncCalendar(api, data, {calendarId, type, personId = '', 
   }
   // Yesterday's overnight shift can still be in progress when today's sync runs.
   for (const row of rows) {
-    const key = row.collection === 'events' ? 'ev:' + row.id : row.occurrenceId;
+    const key = calendarItemKey(row);
     const keys = row.meetingNotices ? row.meetingNotices.map(notice => 'ev:' + notice.id) : [key];
     if (keys.some(key => legacyKeys.has(key))) { stats.board++; continue; }
     const items = await Promise.all(keys.map(id => opaqueCalendarId(JSON.stringify([stream,id]))));

@@ -25,6 +25,8 @@ export function taskHistoryFor(schedule, local, person = 'all') {
     const reply = isReplyTask(task.title);
     const event = task.eventId ? linkedEvent(task.eventId) : reply && byReplyUrl.get(task.url);
     if (event) {
+      if (event.registrationOpens && !event.rsvpBy && task.eventId === event.id &&
+          task.due === event.registrationOpens && task.title === 'Reply · ' + event.title) return 'Registration opening';
       if (event.status === 'cancelled') return 'Event cancelled';
       if (event.status === 'skipped') return 'Event skipped';
       if (event.status === 'declined') return 'Not going';

@@ -10,7 +10,7 @@ export function eventsNamedInDescription(s,text) {
   const words = ' ' + name(text) + ' ';
   return (s.events || []).filter(e => !e.hidden && name(e.title).length >= 3 && words.includes(' ' + name(e.title) + ' '))
     .sort((a,b) => b.title.length - a.title.length).slice(0,16).map(e => ({
-      id:e.id,source:'family calendar event',title:e.title,start:e.start,end:e.end,place:e.place,
+      id:e.id,source:'family calendar event',title:e.title,start:e.start,end:e.end,dailyHours:e.dailyHours,place:e.place,
       club:s.clubs?.find(c => c.id === e.club)?.name,personIds:persons(e)
     }));
 }
@@ -114,6 +114,8 @@ export function matchNoticeEvent(s,event) {
   });
   const [r] = matches;
   if (!r) return known || event.matchedId ? null : undefined;
+  const series = r.dailyHours ? s.events.find(e => e.id === r.id) : null;
+  if (f.dailyHours && (!series || series.start !== f.start || series.end !== f.end)) return null;
   const sameClub = Boolean(f.club && r.club === f.club);
   const sameSlot = sameClub && (same(r.place,f.place) || (isTraining(f) && (r.collection === 'routine' || isTraining(r))));
   const modelMatch = event.matchedId === r.occurrenceId;
@@ -126,7 +128,7 @@ export function matchNoticeEvent(s,event) {
       !(known || same(r.title,f.title) || sameSlot || modelMatch || confirmedMeeting) ||
       r.start !== f.start || (f.club && r.club && f.club !== r.club) || (f.team && r.team && !same(f.team,r.team) && !modelMatch) ||
       (f.team && !f.club && r.club && !same(f.team,r.team) && !modelMatch) ||
-      (f.end && r.end !== (r.allDay && f.end.length === 10 ? addDays(f.end,1) : f.end)) || (f.place && !same(r.place,f.place)) ||
+      (f.end && !f.dailyHours && r.end !== (r.allDay && f.end.length === 10 ? addDays(f.end,1) : f.end)) || (f.place && !same(r.place,f.place)) ||
       (f.optional === true && !r.optional) || (f.meet && (r.meet || r.start.slice(11)) !== f.meet) ||
       (f.rsvpBy && r.rsvpBy && r.rsvpBy !== f.rsvpBy)) return null;
   return r;

@@ -41,3 +41,11 @@ test('cancelled and finished event tasks move out of Open and reflect later sche
   assert.equal(history([{...game,start:'2026-12-10',end:'2026-12-10'}],now)(task),'');
   assert.equal(history([game],now)(task),'');
 });
+
+test('correcting a registration opening retires its generated reply task and keeps personal tasks', () => {
+  const camp = {...game,title:'Birch camp',registrationOpens:'2026-12-11T12:00'};
+  const reason = history([camp],now);
+  const reply = {eventId:camp.id,due:camp.registrationOpens,title:'Reply · Birch camp'};
+  assert.equal(reason(reply),'Registration opening');
+  assert.equal(reason({...reply,title:'Register when booking opens'}),'');
+});

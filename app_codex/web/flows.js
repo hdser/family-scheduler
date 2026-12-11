@@ -55,7 +55,7 @@ import {
 import { todayOf, entries, changeLabel, invitationControls, verificationControls } from './screens.js';
 import { calendarCategories, calendarCategory, calendarLegend, normalizeCalendarPreferences, normalizeCalendarScopes, personColor, schoolDaySlots, schoolScheduleChoice } from './calendar.js';
 import { validDate } from '../shared/records.js';
-import { addDays, persons, possibleEvent } from '../shared/schedule.js';
+import { addDays, hasDailyTimeRange, persons, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription, parseSchoolHoliday } from '../shared/event-description.js';
 import { emailCopiesView, emailReviewView, forwardedMailView, openEmailReview, saveEmailSelection } from './email-review.js';
 import { looksLikeEmail } from './email-share.js';
@@ -160,7 +160,7 @@ export function itemFor(s, id, date) {
     const [, person, day] = schoolDay;
     return schoolDaySlots(entries(s, day, day, person), person).find(row => row.id === id);
   }
-  const dated = id.match(/^[rsb]:.+:(\d{4}-\d{2}-\d{2})$/);
+  const dated = id.match(/^[rsbd]:.+:(\d{4}-\d{2}-\d{2})$/);
   const ev = s.events.find((e) => e.id === id);
   if (ev?.hidden && (ev.mailDuplicateOf || id.startsWith('email-') || ev.source === 'email'))
     return emailCopies(s,id)[0]?.original;
@@ -227,6 +227,7 @@ function eventDetail(s, id, date) {
   const rangeDate = value => dateLabel(value, { day: 'numeric', month: 'short', year: 'numeric' });
   const time = r.allDay ? 'All day' : displayTime(r.start) + (r.differentEnds ? ' · End times differ' : r.estimatedEnd ? ' · End time unconfirmed' : r.end ? '–' + displayTime(r.end) : '') +
     (weekly && r.end?.slice(0, 10) > r.date ? ' (next day)' : '');
+  const spansDates = isEvent && !r.allDay && !original.dailyHours && r.end?.slice(0,10) > r.date;
   let b =
     savedPhotos(s, r.collection, original) +
     '<div class="toolbar">' +
@@ -241,7 +242,8 @@ function eventDetail(s, id, date) {
         ? [['From', rangeDate(original.from)], ['Through', rangeDate(original.to || original.from)]]
         : [['Date', shortDate(r.date)]]),
       ['Meet', displayTime(r.meet)],
-      ['Time', time],
+      ['Time', spansDates ? displayDateTime(original.start) + ' – ' + displayDateTime(original.end) : time],
+      ['Daily sessions',original.dailyHours ? rangeDate(original.start.slice(0,10)) + ' – ' + rangeDate(original.end.slice(0,10)) : ''],
       ...(r.collection === 'timetable' && r.kind === 'school' ? [['Schedule', 'School timetable']] : []),
       ...(weekly ? [['Repeats', 'Every ' + weekdays[original.day - 1] +
         (original.from ? ' from ' + rangeDate(original.from) : '') +
@@ -253,7 +255,10 @@ function eventDetail(s, id, date) {
       ['Changed', changeLabel(r)],
       ['Reason', r.reason || r.cancelReason],
       ['Reply by', displayDateTime(r.rsvpBy)],
+      ['Registration opens', displayDateTime(r.registrationOpens)],
     ]);
+  if (can && spansDates && hasDailyTimeRange(original.start,original.end))
+    b += btn('Use these hours each day','daily-hours',{id:original.id});
   b +=
     '<div class="actions">' +
     external('Directions', mapLink(r.place), 'location') +
@@ -555,6 +560,7 @@ function editor(s, u, collection, id, entry = null) {
       (reviewing ? '' : entryType);
     const details =
       (reviewing ? entryType + (showLastDate ? '' : lastDateField) : placeField + grid(lastDateField, endField)) +
+      '<label class="check-row"><input type="checkbox" name="dailyHours"' + (r.dailyHours ? ' checked' : '') + '>Repeat these hours each day between the two dates</label>' +
       field('Meet time', 'meet', { type: 'time', value: r.meet }) +
       textarea('What to bring or know', 'notes', r.notes) +
       grid(
@@ -831,6 +837,7 @@ export function editData(s, form, validating = true) {
       kid: people.length === 1 ? people[0] : 'both',
       start: time(v('date'), v('startTime')),
       end,
+      ...(f.has('dailyHours') || s.events?.find(e => e.id === form.dataset.id)?.dailyHours ? {dailyHours:f.has('dailyHours')} : {}),
       meet: v('meet'),
       team: v('team'),
       place: v('place'),
@@ -1570,6 +1577,15 @@ export function modalContent(s, u, m) {
     case 'describe':
       return m.value === 'email' ? emailEntry(s, m) : describeEvent(s, m);
     case 'import-reader': return readerOptionsView(s, m);
+    case 'daily-hours': {
+      const e = m.original;
+      if (!e || !canEdit(s) || m.household !== s.household?.id || m.user !== s.user?.uid || !hasDailyTimeRange(e.start,e.end))
+        return ['Daily hours','<p>Open the event in a household you can edit.</p>'];
+      return ['Daily hours','<form data-form="daily-hours"><h3>' + H(e.title) + '</h3>' +
+        attrs([['Dates',shortDate(e.start) + ' – ' + shortDate(e.end)],['Each day',displayTime(e.start) + '–' + displayTime(e.end)]]) +
+        (e.rsvpBy && !e.registrationOpens ? '<label class="check-row"><input type="checkbox" name="opens">Change “Reply by ' +
+          H(displayDateTime(e.rsvpBy)) + '” to “Registration opens”</label>' : '') + submit('Save daily hours') + '</form>'];
+    }
     case 'event-people':
       if (!m.original || !canEdit(s) || m.household !== s.household?.id || m.user !== s.user?.uid)
         return ['Change people', '<p>Open the event in a household you can edit.</p>'];
@@ -1879,6 +1895,20 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
       open({ name: 'forwarding' }, true);
     else back();
     notify(f.has('rememberKey') ? 'API key remembered on this device.' : 'Import reader updated.');
+    return;
+  }
+  if (type === 'daily-hours') {
+    const e = m.original;
+    if (!e || !canEdit(s) || m.household !== s.household?.id || m.user !== s.user?.uid) throw Error('Open the event again.');
+    const current = s.events.find(row => row.id === e.id && !row.hidden);
+    if (!current || current.start !== e.start || current.end !== e.end) throw Error('The dates have changed. Reopen the event to check its hours.');
+    const fields = {dailyHours:true,start:e.start,end:e.end}, base = {dailyHours:e.dailyHours ?? null,start:e.start,end:e.end};
+    if (f.has('opens') && e.rsvpBy && !e.registrationOpens) {
+      Object.assign(fields,{registrationOpens:e.rsvpBy,rsvpBy:null});
+      Object.assign(base,{registrationOpens:null,rsvpBy:e.rsvpBy});
+    }
+    await store.patch('events',e.id,fields,base);
+    if (m.household === s.household?.id && m.user === s.user?.uid) back();
     return;
   }
   if (type === 'event-people') {

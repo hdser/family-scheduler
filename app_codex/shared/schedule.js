@@ -120,6 +120,13 @@ function scheduledSlot(row, collection, date, person) {
     person,
   );
 }
+export function hasDailyTimeRange(start, end) {
+  return start?.length === 16 && end?.length === 16 && start.slice(0,10) < end.slice(0,10) &&
+    start.slice(11) < end.slice(11);
+}
+export function calendarItemKey(row) {
+  return row.collection === 'events' ? 'ev:' + (row.occurrenceId || row.id) : row.occurrenceId;
+}
 function datedEvents(events, from, to, person) {
   const result = [];
   for (const e of events) {
@@ -130,6 +137,15 @@ function datedEvents(events, from, to, person) {
     const end = allDay
       ? addDays((e.end || date).slice(0, 10), 1)
       : e.end?.slice(0, 16) || wallMinutes(start, e.durationMin || durations[e.kind] || 90);
+    if (e.dailyHours && hasDailyTimeRange(start,end)) {
+      const last = end.slice(0,10) < to ? end.slice(0,10) : to;
+      for (let day = date > from ? date : from; day <= last; day = addDays(day,1)) {
+        const key = day === date ? e.id : 'd:' + e.id + ':' + day;
+        result.push(item(e,'events',day,day + start.slice(10),day + end.slice(10),key,person));
+        if (day === last) break;
+      }
+      continue;
+    }
     if (date <= to && end > (allDay ? from : from + 'T00:00'))
       result.push(item(e, 'events', date, start, end, e.id, person));
   }
@@ -389,8 +405,8 @@ export function calendarFile(rows, { timezone, origin, householdId, excluded = [
   ];
   if (name) lines.push('X-WR-CALNAME:' + icsText(name));
   for (const row of rows) {
-    const key = row.collection === 'events' ? 'ev:' + row.id : row.occurrenceId;
-    if (omit.has(key) || row.meetingNotices?.some(n => omit.has('ev:' + n.id))) continue;
+    const key = calendarItemKey(row);
+    if (omit.has(key) || (row.dailyHours && omit.has('ev:' + row.id)) || row.meetingNotices?.some(n => omit.has('ev:' + n.id))) continue;
     const modified =
       typeof row.updatedAt === 'string' && Number.isFinite(Date.parse(row.updatedAt))
         ? new Date(row.updatedAt)

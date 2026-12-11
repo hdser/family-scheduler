@@ -1,3 +1,5 @@
+import { emailDates } from './email-dates.js';
+
 const candidateSchema = {
   type: 'object',
   properties: {
@@ -13,6 +15,8 @@ const candidateSchema = {
           scheduledItem: {type:'string', description:'ID from context.scheduled for the same occurrence. Omit for a new or unclear match.'},
           changeParticipants: {type:'boolean',description:'For an update, true only if the request explicitly changes who the existing event is for. In that case put the new participant aliases in fields.personIds.'},
           wholeHousehold: {type:'boolean',description:'True only when the activity is explicitly for the whole family. An unknown recipient is not a household-wide invitation.'},
+          timePattern: {type:'string',enum:['daily','continuous','unclear'],description:'For timed events spanning dates: daily when the same opening and closing hours apply each day, continuous for a single uninterrupted stay, otherwise unclear.'},
+          timeEvidence: {type:'string',description:'Quote the short phrase from the notice that establishes daily sessions or an overnight stay. A date range alone does not establish either.'},
           sharedClubMeeting: {type:'boolean',description:'True only for a common meeting for club parents or volunteers, including training for those adults. Never true for player training, individual appointments or separately invited groups.'},
           issuingClub: { type: 'string', description: 'Club or team name as written in the sender or notice. Omit when unknown.' },
           reviewIssue: { type: 'string', enum: ['conflict', 'date', 'person', 'illegible'] },
@@ -69,6 +73,34 @@ const endpoints = {
 };
 const tool = 'suggest_schedule';
 
+function noticeTimePattern(source, fields, proposed, evidence) {
+  const pattern = ['daily','continuous'].includes(proposed) ? proposed : 'unclear';
+  const hours = value => String(Number(value.slice(11,13))) + '[:.]' + value.slice(14,16);
+  const range = new RegExp('(?:^|\\D)0?' + hours(fields.start) + '\\s*(?:[-–—]|to|till)\\s*0?' + hours(fields.end) + '(?!\\d)','iu');
+  const daily = source.replace(/\bkl\.(?=\s*\d)/giu,'kl').split(/\n|[.!?](?=\s)/u).some(line =>
+    range.test(line) && /\b(?:each day|every day|daily|varje dag|dagligen|(?:four|three|two|fyra|tre|två|\d+) (?:days of|dagars))\b/iu.test(line));
+  const exceptions = /\b(?:except|excepting|excluding|utom|förutom)\b/iu.test(source);
+  const weekdays = /\b(?:weekdays|vardagar)\b/iu.test(source);
+  const first = new Date(fields.start.slice(0,10) + 'T12:00Z');
+  const last = new Date(fields.end.slice(0,10) + 'T12:00Z');
+  const includesWeekend = first.getUTCDay() === 0 || (last - first) / 86400000 >= 6 - first.getUTCDay();
+  if ((daily || pattern === 'daily') && (exceptions || (weekdays && includesWeekend))) return 'unclear';
+  if (daily) return pattern === 'continuous' ? 'unclear' : 'daily';
+  if (source && pattern !== 'unclear') {
+    const normalize = value => value.toLocaleLowerCase().replace(/\s+/gu,' ').trim();
+    const quote = typeof evidence === 'string' ? normalize(evidence) : '';
+    const overnight = /\b(?:overnight|residential|stay until|sleep over|övernatt\w*|dygnet runt)\b/iu.test(source);
+    if (!(pattern === 'continuous' && overnight) && !(quote && normalize(source).includes(quote))) return 'unclear';
+  }
+  return pattern;
+}
+function isOpeningDate(source, value, context) {
+  const opening = /(?:registration (?:opens|starts)|anmälan öppnar)\s+([^\n!?]{1,100})/iu.exec(source);
+  if (!opening || /(?:deadline|reply by|register by|closes|sista anmäl|senast|stänger)/iu.test(source)) return false;
+  const dates = emailDates(opening[1],context.today,undefined,true,context.timezone).dates;
+  return dates.length === 1 && dates[0] === value.slice(0,10);
+}
+
 // A provider only needs first names and relationships to match a notice to profiles.
 export async function extractForPeople({ input, context, ...options }) {
   const people = context.people.map(({ id, name, kind }, i) => ({
@@ -92,7 +124,7 @@ export async function extractForPeople({ input, context, ...options }) {
         title:r.title,start:r.start,end:r.end,personIds:people.filter(p => r.personIds.includes(p.id)).map(p => p.alias),
       }))} : {}),
       ...(scheduled.length ? {scheduled:scheduled.map((r,i) => ({
-        id:'s' + (i + 1),source:r.source,title:r.title,start:r.start,end:r.end,meet:r.meet,place:r.place,club:r.club,optional:r.optional,status:r.status,
+        id:'s' + (i + 1),source:r.source,title:r.title,start:r.start,end:r.end,dailyHours:r.dailyHours,meet:r.meet,place:r.place,club:r.club,optional:r.optional,status:r.status,
         personIds:people.filter(p => r.personIds.includes(p.id)).map(p => p.alias),
       }))} : {}),
       today: context.today,
@@ -101,8 +133,26 @@ export async function extractForPeople({ input, context, ...options }) {
     },
   });
   const description = input.imageDescription?.trim();
+  const source = input.text || description || '';
+  const singleEvent = rows.filter(r => r.collection === 'events').length === 1;
   return rows.map((row) => {
     const fields = { ...row.fields };
+    const spansDates = row.collection === 'events' && typeof fields.start === 'string' && fields.start.includes('T') &&
+      typeof fields.end === 'string' && fields.end.includes('T') && fields.end.slice(0,10) > fields.start.slice(0,10);
+    delete fields.dailyHours;
+    // Cross-check a stated daily time range in the same sentence. Dates alone are
+    // equally consistent with a residential stay. Never extend a weekday-only notice across a weekend.
+    if (spansDates) {
+      const timing = noticeTimePattern(singleEvent ? source : '', fields, row.timePattern, row.timeEvidence);
+      if (timing === 'daily') fields.dailyHours = true;
+      row = {...row, timePattern:timing};
+    }
+    const unclearHours = spansDates && row.timePattern === 'unclear';
+    if (singleEvent && row.collection === 'events' && typeof fields.rsvpBy === 'string' &&
+        !fields.registrationOpens && context.today && isOpeningDate(source,fields.rsvpBy,context)) {
+      fields.registrationOpens = fields.rsvpBy;
+    }
+    if (fields.registrationOpens && fields.registrationOpens === fields.rsvpBy) delete fields.rsvpBy;
     // A repeated date supplies no end time for a timed event.
     if (row.collection === 'events' && typeof fields.start === 'string' && fields.start.includes('T') &&
         fields.end === fields.start.slice(0,10)) delete fields.end;
@@ -134,7 +184,7 @@ export async function extractForPeople({ input, context, ...options }) {
       (row.collection === 'timetable' && assigned.length !== 1);
     const changeParticipants = row.intent === 'update' && row.changeParticipants === true &&
       (assigned.length > 0 || (row.wholeHousehold === true && !claimed.length));
-    return { ...row, fields, matchedId:matched?.id, changeParticipants, certain: row.certain && !invalidMatch && !unresolvedPerson && !Object.hasOwn(reviewIssues, row.reviewIssue), unresolvedPerson };
+    return { ...row, fields, unclearHours, matchedId:matched?.id, changeParticipants, certain: row.certain && !unclearHours && !invalidMatch && !unresolvedPerson && !Object.hasOwn(reviewIssues, row.reviewIssue), unresolvedPerson };
   });
 }
 
@@ -159,7 +209,8 @@ export async function extractSchedule({
   const schoolInstructions = context.schoolRecipients ? ' In a school bulletin, schoolRecipients contains family profiles matched locally to the distribution list. Use these for class announcements unless the text specifies a narrower audience. An empty list means no verified class match: request person review. Resolve tomorrow relative to the original message date. Extract each dated school occasion as an event with kind school. schoolTimetable lists the class’s usual slots for the dates in the letter. A special celebration during ordinary school hours is a separate event. Record stated changes to the school day and packing instructions for that date. Keep an opening time and later programme times together; do not infer an end from a procession time. Keep packing and one-day changes to PE in notes. Treat a later author visit or trip as a separate item. An undated last day needs date review.' : '';
   const coverage = context.checkSchoolStarts?.length ? ' Re-read the original bulletin. A prior reading may have missed an occasion at one of checkSchoolStarts. Independently verify each against the original text. Return any supported missing event. Mark conflicting evidence for review.' : '';
   const instructions = system + ' For a correction naming a saved event, use update and its scheduledItem. Return only the revised fields plus the identifying title. If the parent says an event is only for a named person, set changeParticipants true and return exactly that person in fields.personIds. For new player activities, use the named participant, team and relevant club membership in context.clubs to identify the child. A parent meeting or invitation to another age group can have a different audience. If participation is unclear set reviewIssue person and certain false. Set wholeHousehold true only for an explicitly family-wide activity.' + schoolInstructions + coverage + (images.length ? imageInstructions : '');
-  const output = await callTool({provider,key,bearerToken,model,personal,request,signal,images,notice,instructions,
+  const timing = ' For the same hours on consecutive dates (e.g. Monday–Thursday, 09:00–15:00 each day), return one event with the first start, last finish and timePattern daily. For different daily hours or excluded dates use separate sessions. A residential stay can be continuous. If the source is unclear, use timePattern unclear. Registration opening (anmälan öppnar) goes in fields.registrationOpens, never in rsvpBy or a reply-deadline task. Only a closing date or explicit reply deadline belongs in rsvpBy.';
+  const output = await callTool({provider,key,bearerToken,model,personal,request,signal,images,notice,instructions:instructions + timing,
     tool,schema:candidateSchema,description:'Return proposed schedule entries.'});
   const rows = output?.candidates;
   if (

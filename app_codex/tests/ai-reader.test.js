@@ -480,3 +480,24 @@ test('a class bulletin uses its delivery date and the locally matched child in b
     assert.equal((await planGmailRows(text,context,state,[...extracted,{collection:'events',intent:'cancel',fields:{}}])).rows,undefined);
   } finally { clearReader(); }
 });
+
+test('Claude camp proposals distinguish daily hours, overnight stays and registration opening', async () => {
+  selectReader(family,'personal-anthropic','fixture-key',false);
+  try {
+    const fields = {...party.fields,start:'2027-02-22T09:00',end:'2027-02-25T15:00'};
+    const read = async (text,timePattern,extra={}) => (await personalRows(family,{text},null,
+      () => response('anthropic',[{...party,timePattern,fields:{...fields,...extra}}])))[0];
+    const swedish = 'Fyra dagars handbollsaktiviteter kl. 09.00–15.00 (mån – tors). Anmälan öppnar fredag 11 december kl. 12:00.';
+    const daily = await read(swedish,undefined,{rsvpBy:'2026-12-11T12:00'});
+    assert.equal(daily.fields.dailyHours,true);
+    assert.equal(daily.selected,true);
+    assert.equal(daily.fields.registrationOpens,'2026-12-11T12:00');
+    assert.equal(daily.fields.rsvpBy,undefined);
+    assert.equal((await read(swedish,'continuous')).selected,false);
+    assert.equal((await read('Day camp 09:00–15:00 each day except Tuesday.','daily')).selected,false);
+    assert.equal((await read('Meet at the lodge on Monday and stay until Thursday.','continuous')).selected,true);
+    assert.equal((await read('Camp from Monday to Thursday.',undefined)).selected,false);
+    assert.equal((await read('Camp from Monday to Thursday.','continuous')).selected,false);
+    assert.equal((await read('Camp daily 09:00–15:00. Reply by Friday 11 December.','daily',{rsvpBy:'2026-12-11'})).fields.rsvpBy,'2026-12-11');
+  } finally { clearReader(); }
+});

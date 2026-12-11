@@ -39,6 +39,10 @@ test('Spark schedule transactions merge independent fields, identify conflicts a
   })) {
     assert.equal((await write(collection, 'sample', { create: true, fields, idempotencyKey: crypto.randomUUID() })).revision, 1);
   }
+  await write('events','day-camp',{create:true,fields:{title:'Birch Camp',start:'2027-02-22T09:00',end:'2027-02-25T15:00',dailyHours:true,registrationOpens:'2026-12-11T12:00'}});
+  const campRef = doc(db,'households',householdId,'events','day-camp');
+  assert.equal((await getDocFromServer(campRef)).data().dailyHours,true);
+  await assert.rejects(updateDoc(campRef,{revision:2,end:'2027-02-25T08:30'}),error => error.code === 'permission-denied');
   const copy = 'email-' + 'e'.repeat(64), keeper = 'r:weekly:2026-10-17';
   await write('events',copy,{create:true,fields:{title:'Choir invitation',start:'2026-10-17T17:00'}});
   await write('events',copy,{revision:1,create:false,fields:{hidden:true,mailDuplicateOf:keeper}});

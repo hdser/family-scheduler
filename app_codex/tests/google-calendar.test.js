@@ -285,3 +285,23 @@ test('notification history expires older batches and coalesces the same delivery
   assert.equal(recentNotifications([{...batch,at:now-7*86400000}],now).length,0);
   assert.equal(recentNotifications(Array.from({length:35},(_,i)=>({...batch,at:now-i})),now).length,30);
 });
+
+test('fixing a multi-day camp rewrites its Google copy, adds three sessions and is idempotent',async () => {
+  const data = household(), api = fixtureApi();
+  const camp = {id:'camp',title:'Birch Camp',personIds:['kid'],start:'2027-02-22T09:00',end:'2027-02-25T15:00'};
+  const previous = {...camp,rsvpBy:'2026-12-11T12:00'};
+  data.events = [camp];
+  const sync = () => syncCalendar(api,data,calendar,new Date('2027-02-10T12:00Z'));
+  assert.equal((await sync()).added,1);
+  const oldId = [...api.rows.keys()][0];
+  Object.assign(camp,{dailyHours:true,registrationOpens:previous.rsvpBy});
+  const result = await sync();
+  assert.equal(result.updated,1);
+  assert.equal(result.added,3);
+  assert.equal(api.rows.get(oldId).end.dateTime,'2027-02-22T14:00:00.000Z');
+  assert.equal([...api.rows.values()].filter(r=>r.start.dateTime.slice(0,10) === r.end.dateTime.slice(0,10)).length,4);
+  assert.deepEqual(await sync(),{added:0,updated:0,removed:0,board:0});
+  const [line] = changeLines('events',new Map([['camp',previous]]),new Map([['camp',camp]]),data.people);
+  assert.match(line.detail,/Feb 22.+Feb 25.+each day/);
+  assert.match(line.detail,/Registration opens/);
+});

@@ -1024,6 +1024,46 @@ test('a parent reassigns one named camp and can change its people directly on th
   await expect(page.locator('.planner-agenda [data-action=event][data-id=camp]')).toHaveCount(1);
 });
 
+test('a parent repairs daily camp hours on an existing event and opens its Thursday session', async ({page}) => {
+  const records = {
+    people:{robin:{name:'Robin',kind:'child'}},
+    events:{camp:{title:'Birch day camp',personIds:['robin'],attendBy:{robin:'going'},start:'2027-02-22T09:00',end:'2027-02-25T15:00',rsvpBy:'2026-12-11T12:00'},
+      other:{title:'Other invitation',start:'2027-02-25',optional:true}}
+  };
+  await page.goto('/');
+  await button(page,'Create a private household').click();
+  const sheet = dialog(page);
+  await sheet.getByLabel('Household name').fill('Camp fixture family');
+  await button(sheet,'Create household').click();
+  await expect(sheet).toBeHidden();
+  await openSettings(page,'files');
+  await sheet.locator('[data-action=schedule-import]').click();
+  await sheet.getByLabel('Schedule or logo file').setInputFiles({name:'fixture.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({format:'family-team-sheet',version:1,records}))});
+  await button(sheet,'Preview import').click();
+  await button(sheet,'Import').click();
+  await button(sheet,'Done').click();
+  await page.goto('/?event=camp');
+  await button(sheet,'Use these hours each day').click();
+  await sheet.getByLabel(/Change “Reply by/).check();
+  await button(sheet,'Save daily hours').click();
+  await expect(sheet.getByText('Registration opens',{exact:true})).toBeVisible();
+  await expect(sheet.getByText('Reply by',{exact:true})).toHaveCount(0);
+  await expect(sheet.locator('.toolbar .person')).toHaveText('Robin');
+  await expect(button(sheet,'Going')).toHaveAttribute('aria-pressed','true');
+  await page.goto('/?calendar=day&date=2027-02-25');
+  const thursday = page.locator('.planner-agenda [data-action=event][data-id="d:camp:2027-02-25"]');
+  await expect(thursday).toHaveCount(1);
+  await thursday.click();
+  await expect(sheet.getByText('Daily sessions',{exact:true})).toBeVisible();
+  await expect(sheet).toContainText('Thu, Feb 25');
+  await expect(sheet).toContainText('9:00 AM–3:00 PM');
+  await page.goto('/?event=d%3Acamp%3A2027-02-25');
+  await expect(sheet).toContainText('Thu, Feb 25');
+  await page.goto('/?event=other');
+  await expect(sheet.getByText('All day',{exact:true})).toBeVisible();
+});
+
 test('a family can link two board entries from the calendar and see both stated finish times', async ({page}) => {
   const day = '2026-12-14', start = day+'T18:00', notice = 'Utbildningsmötet för Birch HC-föräldrar';
   const records = {

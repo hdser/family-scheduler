@@ -182,7 +182,7 @@ function open(m, replace = false, writeRoute = true) {
   if (replace) stack.pop();
   if (m.name === 'club-edit' && m.id) m.original = structuredClone(s.clubs.find((c) => c.id === m.id) || {});
   if (m.name === 'member-color') m.original = structuredClone(s.people.find(p => p.id === m.id));
-  if (m.name === 'event-people') {
+  if (m.name === 'event-people' || m.name === 'daily-hours') {
     m.household = s.household?.id;
     m.user = s.user?.uid;
     m.original = structuredClone(s.events.find(e => e.id === m.id && !e.hidden));

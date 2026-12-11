@@ -5,7 +5,7 @@ const describe = row => {
   const title = row.title || row.label || 'Schedule item';
   return row.optional && !/^optional\b/i.test(title) ? 'Optional · ' + title : title;
 };
-const tracked = ['title','label','kind','status','optional','start','meet','end','place','due','day','date','from','to','person','personIds','who','kid','kids','attend','attendBy','done','rsvpBy','eventId','notes','note','kit','hidden','cancelsRoutine','overrideRoutine'];
+const tracked = ['title','label','kind','status','optional','start','meet','end','dailyHours','place','due','day','date','from','to','person','personIds','who','kid','kids','attend','attendBy','done','rsvpBy','registrationOpens','eventId','notes','note','kit','hidden','cancelsRoutine','overrideRoutine'];
 const index = rows => new Map(rows.map(row => [row.id, Object.fromEntries(tracked.filter(key=>row[key] != null).map(key=>[key,row[key]]))]));
 function same(a,b) {
   if (a === b) return true;
@@ -17,8 +17,13 @@ function when(value) { return value ? displayDateTime(value) : ''; }
 function details(row,people) {
   const ids = row.personIds || row.who || row.kids || [row.person || row.kid];
   const names = (Array.isArray(ids) ? ids : [ids]).map(id=>people.find(p=>p.id===id)?.name).filter(Boolean);
-  return [names.join(' & '), when(row.start?.length === 5 && row.date ? row.date + 'T' + row.start : row.start || row.from || row.date),
-    row.end?.includes('T') ? 'until ' + when(row.end.slice(11,16)) : '',row.place,
+  const multiDay = row.start?.includes('T') && row.end?.slice(0,10) > row.start.slice(0,10);
+  const start = row.dailyHours ? when(row.start.slice(0,10)) + ' – ' + when(row.end.slice(0,10)) :
+    when(row.start?.length === 5 && row.date ? row.date + 'T' + row.start : row.start || row.from || row.date);
+  return [names.join(' & '), start,
+    row.dailyHours ? when(row.start.slice(11,16)) + '–' + when(row.end.slice(11,16)) + ' each day' :
+      row.end?.includes('T') ? 'until ' + when(multiDay ? row.end : row.end.slice(11,16)) : '',row.place,
+    row.registrationOpens ? 'Registration opens ' + when(row.registrationOpens) : '',
     row.due ? 'Due ' + when(row.due) : row.rsvpBy ? 'Reply by ' + when(row.rsvpBy) : ''].filter(Boolean).join(' · ');
 }
 

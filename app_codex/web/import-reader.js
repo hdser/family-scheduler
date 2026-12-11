@@ -197,6 +197,7 @@ const fieldSpecs = {
     ['place', 'Place'],
     ['notes', 'Notes'],
     ['rsvpBy', 'Reply deadline'],
+    ['registrationOpens','Registration opens'],
     ['rsvpUrl', 'Reply link', 'url'],
   ],
   todos: [
@@ -281,6 +282,7 @@ export async function personalRows(s, input, reference, request, sender, signal)
         }
       }
       if (candidate.unresolvedPerson) warnings.push('Choose the person for this item.');
+      if (candidate.unclearHours) warnings.push('Choose whether the event runs continuously or for the same hours each day.');
       if (!candidate.certain) warnings.push(Object.hasOwn(reviewIssues, candidate.reviewIssue)
         ? reviewIssues[candidate.reviewIssue] : 'Check this item against the original.');
       if (candidate.previousDate || fields.status === 'cancelled')
@@ -311,6 +313,7 @@ export async function personalRows(s, input, reference, request, sender, signal)
         selected: !warnings.length,
         eventIndex: candidate.eventIndex,
         intent: candidate.intent,
+        unclearHours:candidate.unclearHours,
         previousDate: candidate.previousDate,
         changeParticipants: candidate.changeParticipants,
         unresolvedPerson: candidate.unresolvedPerson,
@@ -382,7 +385,7 @@ export async function readWithAi({ s, store, m, open }, input) {
 function rowInputs(s, row, i) {
   const f = row.fields;
   const dates =
-    row.collection === 'events' ? ['start', 'end', 'rsvpBy'] : row.collection === 'todos' ? ['due'] : [];
+    row.collection === 'events' ? ['start', 'end', 'rsvpBy','registrationOpens'] : row.collection === 'todos' ? ['due'] : [];
   return (
     fieldSpecs[row.collection]
       .map(([key, title, type]) => {
@@ -404,6 +407,9 @@ function rowInputs(s, row, i) {
         });
       })
       .join('') +
+    (row.collection === 'events' && f.start?.includes('T') && f.end?.slice(0,10) > f.start.slice(0,10)
+      ? selectField('Hours across these dates','pattern-' + i,options([['','Choose the hours'],['daily','Same hours each day'],['continuous','One continuous event']],
+        row.unclearHours ? '' : f.dailyHours ? 'daily' : 'continuous')) : '') +
     (['events','routine','todos'].includes(row.collection) && s.clubs?.length ? clubField(s,f.club,'club-' + i) : '') +
     '<fieldset class="people-field"><legend>Who</legend>' +
     s.people
@@ -451,7 +457,9 @@ export function aiReviewView(s, m) {
           if (action) return '<section class="email-item"><h3>' + H(f.title || 'Event change') + '</h3>' +
             (row.saved ? '<p>Updated</p>' : action) + '</section>';
           const weekly = f.day && ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'][f.day];
-          const when = [weekly, f.date || f.from, f.start || f.due, f.end, f.to]
+          const when = f.dailyHours ? [f.start.slice(0,10), f.end.slice(0,10)].map(displayDateTime).join(' – ') + ' · ' +
+            displayDateTime(f.start.slice(11)) + '–' + displayDateTime(f.end.slice(11)) + ' each day' :
+            [weekly, f.date || f.from, f.start || f.due, f.end, f.to]
             .filter(Boolean)
             .map(displayDateTime)
             .join(' · ');
@@ -470,7 +478,7 @@ export function aiReviewView(s, m) {
             '</small><strong>' +
             H(f.title || f.label || 'Untitled item') +
             '</strong><span>' +
-            H(when) +
+            H(when + (f.dailyHours ? ' · Same hours each day' : '')) +
             '</span><span>' +
             H([who, f.place].filter(Boolean).join(' · ')) +
             '</span></span></label>' +
@@ -502,6 +510,11 @@ export async function saveAiReview({ s, m, store, close, notify }, data) {
       if (time && !value) throw Error('Choose a date for the selected time.');
       if (value) f[key] = time ? value + 'T' + time : type === 'number' ? Number(value) : value;
       else delete f[key];
+    }
+    if (data.has('pattern-' + i)) {
+      if (!data.get('pattern-' + i)) throw Error('Choose how the hours apply across these dates.');
+      if (data.get('pattern-' + i) === 'daily') f.dailyHours = true;
+      else delete f.dailyHours;
     }
     if (data.has('club-' + i)) {
       const club = data.get('club-' + i);

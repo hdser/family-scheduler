@@ -3,7 +3,7 @@ import { persons } from '../shared/schedule.js';
 import { normalizeName } from '../shared/club-symbols.js';
 import { H, btn, canEdit, displayDateTime, options, personName, selectField, submit } from './ui.js';
 
-const labels = {meet:'Meeting time',start:'Start',end:'End',place:'Venue',club:'Club',rsvpBy:'Reply deadline',rsvpUrl:'Reply link',status:'Status'};
+const labels = {meet:'Meeting time',start:'Start',end:'End',dailyHours:'Hours across these dates',place:'Venue',club:'Club',registrationOpens:'Registration opens',rsvpBy:'Reply deadline',rsvpUrl:'Reply link',status:'Status'};
 
 export const isMailChange = row => row.collection === 'events' && ['update','cancel'].includes(row.intent);
 
@@ -42,6 +42,7 @@ export function changeFields(original, proposal, clubs, people = []) {
         (key === 'club' && !clubs.some(club => club.id === value))) continue;
     changes[key] = value;
   }
+  if (changes.registrationOpens && original.rsvpBy === changes.registrationOpens && !values.rsvpBy) changes.rsvpBy = null;
   const ids = values.personIds;
   if (Array.isArray(ids) && proposal.changeParticipants && !proposal.unresolvedPerson &&
       ids.every(id => people.some(p => p.id === id)) &&
@@ -58,7 +59,7 @@ export function mailChangeView(s, m) {
   const names = ids => ids.length ? ids.map(id => personName(s,id)).join(', ') : 'Everyone';
   const choices = sorted.map(e => [e.id, [e.title,displayDateTime(e.start),names(persons(e))].filter(Boolean).join(' · ')]);
   const original = m.original;
-  const show = (key,value) => H(key === 'personIds' ? names(value) : !value ? 'Unset' : key === 'club' ? s.clubs.find(c => c.id === value)?.name || value : displayDateTime(value));
+  const show = (key,value) => H(key === 'personIds' ? names(value) : key === 'dailyHours' ? (value ? 'Same hours each day' : 'Continuous') : !value ? 'Unset' : key === 'club' ? s.clubs.find(c => c.id === value)?.name || value : displayDateTime(value));
   const changes = original ? Object.entries(changeFields(original,m.proposal,s.clubs,s.people)) : [];
   return ['Review change', '<form data-form="mail-change"><p>' + H(m.proposal.fields.title || 'Event update') + '</p>' +
     selectField('Existing event','mailChangeTarget',options([['','Choose the event'],...choices], original?.id || '')) +
