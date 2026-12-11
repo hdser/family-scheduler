@@ -155,3 +155,19 @@ test('school notices from the email rules appear separately and retain their dat
   const [club] = await planForward('Subject: Swim club Lucia\n\nLucia for Alva on 12 December at 09:00 at the pool.',context,data);
   assert.notEqual(club.fields.kind,'school');
 });
+
+test('a dated late start and no-PE notice affects only that child on that day', () => {
+  const title = 'Winter assembly';
+  const data = {...schedule,events:[{id:'letter',title,kind:'school',start:monday+'T08:30',personIds:['alva'],
+    notes:'School starts at 08:30. Procession at 09:30. No PE. Bring a Chromebook.'}],
+    timetable:[...schedule.timetable,{kind:'school',id:'pe',label:'PE (IDH)',day:1,personIds:['alva','theo'],start:'08:10',end:'09:10',note:'Bring gym kit.'}]};
+  const rows = visible(data,monday);
+  assert.equal(rows.find(r => r.schoolLessons && r.personIds.includes('alva')).start,monday+'T08:30');
+  assert.equal(entries(data,monday,monday,'alva').some(r => r.id === 'pe'),false);
+  assert.deepEqual(entries(data,monday,monday).find(r => r.id === 'pe').personIds,['theo']);
+  assert.ok(rows.some(r => r.title === title));
+  assert.ok(rows.some(r => r.id === 'travel'));
+  assert.ok(entries(data,'2026-10-26','2026-10-26','alva').some(r => r.id === 'pe'));
+  data.events[0].status = 'cancelled';
+  assert.ok(entries(data,monday,monday,'alva').some(r => r.id === 'pe'));
+});

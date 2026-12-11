@@ -8,7 +8,8 @@ import { calendarConnection } from './calendar-connection.js';
 import { addNotification, enableHistory, historyKey, notificationHistory } from './notification-history.js';
 import { updateTracker } from './schedule-updates.js';
 import { countMailResult, googleReport, mailExample, mailReport, newMailCounts } from './sync-reports.js';
-import { planGmailRows } from './forwarded-updates.js';
+import { missingSchoolAnnouncements, planGmailRows, schoolAnnouncements } from './forwarded-updates.js';
+import { ReaderRequestError } from '../shared/ai-extract.js';
 import { agenda, dayKey } from '../shared/schedule.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
 import { familyMetadata, initialPrivateRows, importPrivateSchedule, migrationMatches, privateData, privateLink, privateRecord, readPrivateLink, scheduleForMigration } from './private-agenda.js';
@@ -212,18 +213,34 @@ async function planGmailNotice(message,active,stage,signal) {
   context.publicTeam = await publicSenderTeam(text,message.sender);
   if (!active()) return {};
   if (await waitingForMailReader() || !active()) return {reason:'reader'};
-  let proposed;
+  let proposed, evidence;
   const reader = readerFor(state);
   if (reader.mode === 'personal' && reader.automatic) {
     stage?.(reader.provider === 'anthropic' ? 'claude' : 'openai');
     // Both the scheduled check and the weekly scan verify sender approval before extraction.
     try {
       proposed = await personalRows(state,{text},message.receivedAt,undefined,message.sender,signal);
-    } catch {
-      return {reason:'reader'};
+      if (!active()) return {};
+      evidence = schoolAnnouncements(text,context,state);
+      const missing = missingSchoolAnnouncements(evidence,proposed);
+      if (missing.length) {
+        const checkSchoolStarts = missing.map(item => item.fields.start);
+        const second = await personalRows(state,{text,checkSchoolStarts},message.receivedAt,undefined,message.sender,signal);
+        // Keep the first reading and its linked tasks. Add only independent missing events.
+        for (const row of second) {
+          if (missing.some(item => !missingSchoolAnnouncements([item],[row]).length)) proposed.push(row);
+        }
+      }
+    } catch (error) {
+      signal?.throwIfAborted();
+      if (!active()) return {};
+      if (error instanceof ReaderRequestError) throw error;
+      throw new ReaderRequestError('The selected AI reader could not finish this email. Check Import reader and try again.');
     }
   }
-  return planGmailRows(text,context,state,proposed);
+  const plan = await planGmailRows(text,context,state,proposed,evidence);
+  const readerUsed = proposed ? (reader.provider === 'anthropic' ? 'Claude' : 'OpenAI') + ' (' + reader.model + ')' : 'On-device rules';
+  return {...plan,readerUsed};
 }
 async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
   const generation = epoch, address = gmail.settings?.address;
@@ -238,10 +255,10 @@ async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
   }))
     return {existing:previous.length,unchanged:1};
   stage?.('match');
-  const {rows,reason} = await planGmailNotice(message,active,stage,signal);
+  const {rows,reason,readerUsed} = await planGmailNotice(message,active,stage,signal);
   if (!active()) return;
-  if (!rows) return {review:1,reason};
-  if (!rows.length) return {noItems:1};
+  if (!rows) return {review:1,reason,readerUsed,examples:['Review · ' + (message.subject || '(No subject)').slice(0,160)]};
+  if (!rows.length) return {noItems:1,readerUsed,examples:['No schedule item found · ' + (message.subject || '(No subject)').slice(0,160)]};
   stage?.('save');
   let added = 0;
   const examples = [];
@@ -264,7 +281,8 @@ async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
   }
   if (!active()) return;
   if (!reason) gmail.markApplied(message.id, added ? 'Added to schedule' : 'Already on the schedule', rows);
-  return {added, existing:rows.length - added, unchanged:added ? 0 : 1, examples, ...(reason ? {review:1,reason} : {})};
+  if (reason && examples.length < 4) examples.push('Review · ' + (message.subject || '(No subject)').slice(0,160));
+  return {added, existing:rows.length - added, unchanged:added ? 0 : 1, examples, readerUsed, ...(reason ? {review:1,reason} : {})};
 }
 async function waitingForMailReader() {
   await savedReader.ready;
@@ -284,6 +302,9 @@ const mailChecks = state.gmailAvailable ? foregroundMail({
   waitingForReader:waitingForMailReader,
   completed(batch,examples) {
     reportScheduleUpdate(mailReport('Gmail check',batch,examples),Boolean(batch.review));
+  },
+  failed(detail) {
+    reportScheduleUpdate({at:Date.now(),count:1,lines:[{title:'Gmail check interrupted',detail}]});
   },
   receive:applyGmailNotice,
 }) : null;
@@ -1435,6 +1456,9 @@ export const store = {
         } : undefined);
       },signal,progress);
       incomplete = false;
+    } catch (error) {
+      if (error instanceof ReaderRequestError) examples.unshift(error.message);
+      throw error;
     } finally {
       if (epoch === generation && state.household?.id === household && state.role === 'owner' && (!signal.aborted || counts.checked || counts.added))
         reportScheduleUpdate(mailReport('Gmail · last 7 days',counts,examples,incomplete),false);

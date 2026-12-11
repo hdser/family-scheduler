@@ -1,14 +1,15 @@
 import { localGet, localSet, localDelete, updateLocal, removeLocalIf } from './local.js';
 import { GmailRequestError } from './gmail-mailbox.js';
+import { ReaderRequestError } from '../shared/ai-extract.js';
 import { countMailResult, newMailCounts } from './sync-reports.js';
 
 const interval = 5 * 60 * 1000;
 
 // The checkpoint and optional device grant stay in this browser's IndexedDB.
-export function foregroundMail({ gmail, online, visible, receive, changed, waitingForReader, completed }) {
+export function foregroundMail({ gmail, online, visible, receive, changed, waitingForReader, completed, failed }) {
   const tabs = new BroadcastChannel('kinday-foreground-mail');
   let key = '', owner = '', address = '', saved, timer, run, loading, readVersion = 0;
-  let status = {}, connectionAttempt, connectionError = '', pageExamples;
+  let status = {}, connectionAttempt, connectionError = '', pageExamples, lastFailure = '';
   function publish(extra = {}) {
     status = {enabled:Boolean(saved), lastChecked:saved?.lastChecked || 0, lastCheckEmpty:saved?.lastCheckEmpty, lastBatch:saved?.lastBatch,
       remembered:Boolean(saved?.remember && saved.remember.owner === owner),
@@ -80,6 +81,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
     }
     cancel();
     pageExamples = null;
+    lastFailure = '';
     key = current; owner = user; address = mailbox; saved = null; loading = null; connectionAttempt = null; connectionError = '';
     publish();
     if (current) startLoad(current);
@@ -104,7 +106,13 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
       if (!latest || latest.id !== before.id) { saved = latest; return; }
       const waiting = await waitingForReader?.();
       if (!active()) return;
-      if (waiting) { publish({waitingForReader:waiting}); return; }
+      if (waiting) {
+        publish({waitingForReader:waiting});
+        const detail = 'Open Import reader to restore your ' + (waiting === 'anthropic' ? 'Claude' : 'OpenAI') + ' key. New mail is waiting for the next check.';
+        if (lastFailure !== detail) failed?.(detail);
+        lastFailure = detail;
+        return;
+      }
       const end = latest.end || Math.floor(Date.now()/1000)*1000;
       if (end <= latest.from) return;
       const window = {from:latest.from,end,pageToken:latest.pageToken || ''};
@@ -137,6 +145,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
       });
       if (!active()) return;
       saved = outcome.data;
+      lastFailure = '';
       if (outcome.result && finished) completed?.(finished.batch,finished.examples);
       if (saved.end) delay = 1000;
     } catch (error) {
@@ -144,7 +153,13 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
         if (error instanceof GmailRequestError && error.reconnect) {
           connectionError = error.message;
           publish();
-        } else publish({error:error instanceof GmailRequestError ? error.message : 'KinDay could not finish processing this check. It will retry from the same point.'});
+        } else {
+          const detail = error instanceof ReaderRequestError ? error.message + ' This email is waiting for the next check.' :
+            error instanceof GmailRequestError ? error.message : 'KinDay could not finish processing this check. It will retry from the same point.';
+          publish({error:detail});
+          if (lastFailure !== detail) failed?.(detail);
+          lastFailure = detail;
+        }
         return;
       }
     } finally {

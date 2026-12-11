@@ -83,6 +83,10 @@ export async function extractForPeople({ input, context, ...options }) {
     input: { ...input, hint: { kind: hint.kind || null, personId: personId || null } },
     context: {
       ...(context.schoolAudience ? {schoolRecipients:people.filter(p => context.schoolAudience.personIds.includes(p.id)).map(p => p.alias)} : {}),
+      ...(input.checkSchoolStarts?.length ? {checkSchoolStarts:input.checkSchoolStarts.slice(0,8)} : {}),
+      ...(context.schoolTimetable?.length ? {schoolTimetable:context.schoolTimetable.map(r => ({
+        title:r.title,start:r.start,end:r.end,personIds:people.filter(p => r.personIds.includes(p.id)).map(p => p.alias),
+      }))} : {}),
       ...(scheduled.length ? {scheduled:scheduled.map((r,i) => ({
         id:'s' + (i + 1),source:r.source,title:r.title,start:r.start,end:r.end,meet:r.meet,place:r.place,club:r.club,optional:r.optional,status:r.status,
         personIds:people.filter(p => r.personIds.includes(p.id)).map(p => p.alias),
@@ -146,8 +150,9 @@ export async function extractSchedule({
   const notice = JSON.stringify({ context, hint: input.hint || null, notice: input.text || '',
     ...(input.mailSender ? { mailSender: input.mailSender } : {}),
     ...(imageDescription ? { imageDescription } : {}) });
-  const schoolInstructions = context.schoolRecipients ? ' In a school bulletin, schoolRecipients contains family profiles matched locally to the distribution list. Use these for class announcements unless the text specifies a narrower audience. An empty list means no verified class match: request person review. Resolve tomorrow relative to the original message date. Extract each dated school occasion as an event with kind school. Keep an opening time and later programme times together; do not infer an end from a procession time. Keep packing and one-day changes to PE in notes. Treat a later author visit or trip as a separate item. An undated last day needs date review.' : '';
-  const instructions = system + schoolInstructions + (images.length ? imageInstructions : '');
+  const schoolInstructions = context.schoolRecipients ? ' In a school bulletin, schoolRecipients contains family profiles matched locally to the distribution list. Use these for class announcements unless the text specifies a narrower audience. An empty list means no verified class match: request person review. Resolve tomorrow relative to the original message date. Extract each dated school occasion as an event with kind school. schoolTimetable lists the class’s usual slots for the dates in the letter. A special celebration during ordinary school hours is a separate event. Record stated changes to the school day and packing instructions for that date. Keep an opening time and later programme times together; do not infer an end from a procession time. Keep packing and one-day changes to PE in notes. Treat a later author visit or trip as a separate item. An undated last day needs date review.' : '';
+  const coverage = context.checkSchoolStarts?.length ? ' Re-read the original bulletin. A prior reading may have missed an occasion at one of checkSchoolStarts. Independently verify each against the original text. Return any supported missing event. Mark conflicting evidence for review.' : '';
+  const instructions = system + schoolInstructions + coverage + (images.length ? imageInstructions : '');
   const output = await callTool({provider,key,bearerToken,model,personal,request,signal,images,notice,instructions,
     tool,schema:candidateSchema,description:'Return proposed schedule entries.'});
   const rows = output?.candidates;
@@ -165,9 +170,11 @@ export async function extractSchedule({
         (row.issuingClub !== undefined && typeof row.issuingClub !== 'string'),
     )
   )
-    throw Error('The reader returned an incomplete result. Try a shorter message or fewer images.');
+    throw new ReaderRequestError('The reader returned an incomplete result. Try a shorter message or fewer images.');
   return rows;
 }
+
+export class ReaderRequestError extends Error {}
 
 async function callTool({provider,key,bearerToken,model,personal,request,signal,images,notice,instructions,tool,schema,description}) {
   if (!Object.hasOwn(aiModels, provider) || !(key || bearerToken)) throw Error('Choose a reader and enter your API key.');
@@ -241,16 +248,17 @@ async function callTool({provider,key,bearerToken,model,personal,request,signal,
       signal: signal ? AbortSignal.any([signal,AbortSignal.timeout(90000)]) : AbortSignal.timeout(90000),
     });
   } catch {
-    throw Error('Could not reach ' + aiNames[provider] + '. Check the connection and try again.');
+    signal?.throwIfAborted();
+    throw new ReaderRequestError('Could not reach ' + aiNames[provider] + '. Check the connection and try again.');
   }
   if ([401, 403].includes(response.status))
-    throw Error(aiNames[provider] + ' declined the API key or model access.');
+    throw new ReaderRequestError(aiNames[provider] + ' declined the API key or model access.');
   if (response.status === 404 && personal)
-    throw Error('Model unavailable. Check the model ID and your account’s access in Import reader.');
+    throw new ReaderRequestError('Model unavailable. Check the model ID and your account’s access in Import reader.');
   if (response.status === 429)
-    throw Error(aiNames[provider] + ' reached a usage limit. Check the API account or try later.');
+    throw new ReaderRequestError(aiNames[provider] + ' reached a usage limit. Check the API account or try later.');
   if (!response.ok)
-    throw Error(aiNames[provider] + ' could not read this import. Try a smaller image or message.');
+    throw new ReaderRequestError(aiNames[provider] + ' could not read this import. Try a smaller image or message.');
   let output;
   try {
     const result = await response.json();

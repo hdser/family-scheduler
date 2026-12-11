@@ -366,7 +366,9 @@ test('a class bulletin uses its delivery date and the locally matched child in b
   const {emailDates} = await import('../shared/email-dates.js');
   const {approvedDirectNotice} = await import('../shared/gmail-approval.js');
   const state = {...family,people:[...family.people,{id:'sibling-id',name:'Max',kind:'child'}],
-    clubs:[{id:'maple',short:'School',team:'Ava 5C · Max 3B',notes:'Private school contact'}],events:[],timetable:[]};
+    clubs:[{id:'maple',short:'School',team:'Ava 5C · Max 3B',notes:'Private school contact'}],events:[],timetable:[
+      {id:'private-slot',kind:'school',day:5,label:'PE',person:'secret-id',start:'08:10',end:'09:10',note:'Private kit notes'},
+      {id:'sibling-slot',kind:'school',day:5,label:'Sibling music',person:'sibling-id',start:'08:20',end:'09:20'}]};
   const context = {today:'2026-12-10',timezone:state.household.timezone,people:state.people};
   const sender = '"Teacher, A" <notice@school.example>';
   const mail = {labelIds:['INBOX'],payload:{headers:[{name:'From',value:sender},{name:'To',value:'undisclosed-recipients:;'},
@@ -374,8 +376,8 @@ test('a class bulletin uses its delivery date and the locally matched child in b
   assert.ok(approvedDirectNotice(mail,['notice@school.example']));
   assert.equal(approvedDirectNotice(mail,['teacher@reply.example']),false);
   const text = 'Subject: Weekly letter\nDate: 2026-12-10\n\nSent to: 5A, 5B, 5C\n' +
-    'Use the email address below instead. We open a door every day. Tomorrow we celebrate Lucia at school. ' +
-    'We have a later start and start the day at 8.30. At 9.30 we watch the procession. Bring a Chromebook.\n' +
+    'To reply use this link. (If the link fails, please copy and paste the email address as the recipient instead: teacher@reply.example )\nWe open a door every day. Tomorrow we celebrate Lucia at school. ' +
+    'We have a later start and start the day at 8.30. At 9.30 we watch the procession. There are no sports for anyone this day. Students need their Chromebook.\n' +
     'On Tuesday an author will visit. On Friday the 18th we play padel instead of the usual sports. ' +
     'On the last day we finish early.';
   const cases = [text, text.replace('Sent to','Skickat till').replace('Tomorrow we celebrate Lucia at school. We have a later start and start the day at 8.30.',
@@ -386,6 +388,8 @@ test('a class bulletin uses its delivery date and the locally matched child in b
     assert.equal(rows.length,1);
     const [{fields,id}] = rows;
     assert.deepEqual([fields.title,fields.start,fields.end,fields.personIds],['Lucia celebration at school','2026-12-11T08:30',null,['secret-id']]);
+    assert.equal(fields.notes,'School starts at 08:30. Procession at 09:30. No PE. Bring a Chromebook.');
+    assert.equal((await planGmailRows(body,context,state,[])).reason,'readerOmitted');
     const replay = await planGmailRows(body,context,{...state,events:[{...fields,id}]});
     assert.equal(replay.rows[0].exists,true);
   }
@@ -401,6 +405,8 @@ test('a class bulletin uses its delivery date and the locally matched child in b
       const request = JSON.parse(body), message = JSON.parse(request.messages[0].content[0].text);
       assert.deepEqual(message.context.schoolRecipients,['p1']);
       assert.equal(message.context.today,context.today);
+      assert.ok(message.context.schoolTimetable.some(row => row.title === 'PE' && row.start === '2026-12-11T08:10'));
+      assert.doesNotMatch(body,/sibling-slot|Sibling music|Private kit notes|private-slot/);
       assert.doesNotMatch(body,/sibling-id|Private school contact|Ava 5C/);
       return response('anthropic',[ceremony,{collection:'events',intent:'add',certain:false,reviewIssue:'date',
         fields:{title:'Last day of term',kind:'school',personIds:['p1']}}]);
@@ -411,6 +417,11 @@ test('a class bulletin uses its delivery date and the locally matched child in b
     assert.equal(rows[0].fields.start,'2026-12-11T08:30');
     assert.deepEqual(rows[0].fields.personIds,['secret-id']);
     assert.equal(rows[0].fields.end,undefined);
+    const pe = {collection:'events',intent:'cancel',fields:{title:'PE',start:'2026-12-11T08:10',personIds:['secret-id']}};
+    const mixed = await planGmailRows(text,context,state,[...extracted,pe]);
+    assert.deepEqual(mixed.rows.map(row => row.fields.title),['School celebration']);
+    const separateCancellation = {collection:'events',intent:'cancel',fields:{start:'2026-12-18T08:30',personIds:['secret-id']}};
+    assert.equal((await planGmailRows(text,context,state,[...extracted,separateCancellation])).rows.length,1);
     assert.equal((await planGmailRows(text,context,state,[...extracted,{collection:'events',intent:'cancel',fields:{}}])).rows,undefined);
   } finally { clearReader(); }
 });

@@ -14,11 +14,12 @@ export function overviewActivities(rows, featured, local, zone) {
   if (featured.allDay) return [featured];
   const start = +instant(featured.practical,zone);
   const nearby = 30 * 60000;
-  const latest = +instant(featured.end,zone) + nearby;
+  const latest = featured.schoolLessons ? Math.max(start,+instant(local,zone)) + nearby : +instant(featured.end,zone) + nearby;
   return rows.filter(row => {
     if (row.date !== featured.date || !row.eligible || row.allDay || row.end <= local) return false;
     // A long shift or school day already underway is context for an upcoming activity.
     const begins = +instant(row.practical,zone);
+    if (isFeaturedActivity(featured) && row.schoolLessons) return false;
     if (isFeaturedActivity(featured) && row.collection === 'timetable' &&
         (featured.date > local.slice(0,10) || Math.abs(begins - start) > nearby)) return false;
     return row.end >= featured.practical && begins <= latest;

@@ -218,15 +218,19 @@ export function agenda(data, from, to, person = 'all', {groupMeetings = true} = 
       ...closures.filter(e => e.start <= date && date <= (e.end || e.start)).map(persons),
     ];
     const schoolClosed = id => affected.some(ids => !ids.length || ids.includes(id));
+    const peExcused = new Set(events.filter(e => e.kind === 'school' && e.start?.slice(0,10) === date &&
+      !e.hidden && !e.optional && (!e.status || e.status === 'confirmed') && /(?:^|[.!?]\s+)No PE\.(?:\s|$)/u.test(e.notes || '')).flatMap(persons));
     const shifts = [];
     for (const slot of data.timetable || []) {
       const visible = applies(slot, person);
       if (!slot.start || !fallsOn(slot, date, weekday) || (!visible && slot.kind !== 'work')) continue;
       let scheduled = slot;
-      if (slot.kind === 'school' && !slot.date && affected.length) {
+      if (slot.kind === 'school' && !slot.date && (affected.length || peExcused.size)) {
         const ids = persons(slot);
-        const attending = ids.filter(id => !schoolClosed(id));
-        if (schoolClosed(person) || (ids.length && !attending.length)) continue;
+        const pe = /^(?:PE\b|Physical education\b|Idrott\b|IDH\b)/iu.test(slot.label || slot.title || '');
+        const absent = id => schoolClosed(id) || (pe && peExcused.has(id));
+        const attending = ids.filter(id => !absent(id));
+        if (absent(person) || (ids.length && !attending.length)) continue;
         if (attending.length !== ids.length) scheduled = { ...slot, personIds: attending };
       }
       const row = scheduledSlot(scheduled, 'timetable', date, person);

@@ -3110,6 +3110,8 @@ form[data-form="import"] [hidden] {
 .overview-item .overview-event > .icon, .overview-item .club-opponents small { color: inherit; }
 .overview-item .agenda-member { outline: 1px solid rgb(255 255 255 / 62%); }
 .overview-item :focus-visible { outline-color: white; }
+.school-overview .overview-item { background: var(--surface); color: var(--ink); border-inline-start: 4px solid var(--activity-color); }
+.school-overview .overview-item :focus-visible { outline-color: var(--accent); }
 .activity-overview .hero-hints { border: 0; }
 .attention-panel:has(.task-cards) { background: transparent; padding: 0; border: 0; }
 .attention-panel:has(.task-cards) .section-head { border: 0; }

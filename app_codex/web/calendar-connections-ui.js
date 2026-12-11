@@ -62,6 +62,8 @@ function syncStatusRows(s) {
   if (s.mode !== 'firebase' || s.role !== 'owner') return '';
   let rows = '';
   if (canUseFamilyGmail(s) && s.gmailAvailable) rows += rowButton('Gmail checks',gmailCheckStatus(s),'forwarding','','mail');
+  if (s.gmailAvailable && canUseFamilyGmail(s) && s.settings?.gmailForwarding?.status === 'connected')
+    rows += rowButton('Scan last 7 days','Check approved senders and family forwards for missed notices.','gmail-week-scan','','mail');
   if (s.googleCalendarAvailable) {
     const cal = s.googleCalendar || {};
     const status = cal.error || (cal.running ? 'Syncing…' : cal.saved && !cal.connected ? 'Reconnect Google Calendar' :

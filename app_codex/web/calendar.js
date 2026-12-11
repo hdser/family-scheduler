@@ -112,10 +112,16 @@ export function schoolDaySlots(rows, person = 'all') {
   for (const [id, { student, lessons }] of byStudentDay) {
     lessons.sort((a,b) => a.start.localeCompare(b.start));
     const first = lessons[0];
+    const openings = new Set(visible.filter(r => r.collection === 'events' && r.kind === 'school' && !r.optional &&
+      r.eligible && r.date === first.date && r.personIds.includes(student) &&
+      (r.notes || '').includes('School starts at ' + r.start.slice(11,16) + '.')).map(r => r.start));
+    const end = lessons.reduce((end, row) => end > row.end ? end : row.end, first.end);
+    const opening = [...openings][0];
+    const start = openings.size === 1 && opening < end ? opening : first.start;
     visible.push({
       id, occurrenceId: id, date: first.date,
       personIds: [student], collection: 'timetable', kind: 'school', title: 'School',
-      start: first.start, practical: first.start, end: lessons.reduce((end, row) => end > row.end ? end : row.end, first.end),
+      start, practical: start, end,
       allDay: false, eligible: true, status: 'confirmed', schoolLessons: lessons,
     });
   }
@@ -254,7 +260,7 @@ function eventTitle(s, row, states) {
     ? 'All day'
     : [
         row.meet && hm(row.practical) !== hm(row.start) ? 'Meet ' + displayTime(row.practical) : '',
-        row.differentEnds ? start + ' · End times differ' : start + '–' + end,
+        row.differentEnds ? start + ' · End times differ' : row.estimatedEnd ? start + ' · End time unconfirmed' : start + '–' + end,
       ]
         .filter(Boolean)
         .join(' · ');
@@ -275,7 +281,7 @@ function block(s, item, range, status, position, compact, laneIndex, laneCount, 
     visibleStates = states.filter((v) => v.key !== 'work-overlap'),
     key = personLane(r);
   const long = eventTitle(s, r, states),
-    time = r.differentEnds ? clockAt(item.start) + ' · End times differ' : clockAt(item.start) + '–' + clockAt(item.end);
+    time = r.differentEnds ? clockAt(item.start) + ' · End times differ' : r.estimatedEnd ? clockAt(item.start) : clockAt(item.start) + '–' + clockAt(item.end);
   const col = (laneIndex + position.column / position.total) / laneCount,
     w = 1 / (laneCount * position.total);
   const classes = [
@@ -473,19 +479,6 @@ function schoolHours(s, day, status) {
 function summaryColumn(s, day, range, status, week) {
   const activities = day.items.filter(item => !timetableContext(item));
   const context = [...day.items.filter(timetableContext), ...day.work];
-  let railCount = 0, rails = '';
-  for (const [person, items] of timetableGroups(s, context)) {
-    const layout = positions(items);
-    for (const item of items) {
-      const row = item.row, label = H(eventTitle(s,row,status(row)));
-      rails += '<button type="button" class="planner-block context-rail" ' + eventAction(row) +
-        ' data-start-minute="' + item.start + '" data-end-minute="' + item.end +
-        '" style="' + topAndHeight(item,range) + ';--track:' + (railCount + layout.get(item).column) +
-        ';--person-color:' + personColor(s,person) + '" aria-label="' + label + '" title="' + label + '">' +
-        (!week && item.end-item.start >= 75 ? '<span aria-hidden="true">' + H(row.title + ' · ' + who(s,row)) + '</span>' : '') + '</button>';
-    }
-    railCount += Math.max(...[...layout.values()].map(position => position.total));
-  }
   const notedLessons = new Map();
   if (!week) for (const {row} of context) {
     for (const lesson of row.schoolLessons || []) {
@@ -501,6 +494,20 @@ function summaryColumn(s, day, range, status, week) {
   // must never narrow the practice blocks into another column.
   const captions = week ? [] : context.filter(({row}) => !row.schoolLessons).map(item => ({...item, period:item, end:Math.min(item.end,item.start + 45)}))
     .filter(caption => !foreground.some(item => item.start < caption.end && caption.start < item.end));
+  const captionedBuses = new Set(captions.filter(item => schoolTransport.test(item.row.title)).map(item => item.period));
+  let railCount = 0, rails = '';
+  for (const [person, items] of timetableGroups(s, context.filter(item => !captionedBuses.has(item)))) {
+    const layout = positions(items);
+    for (const item of items) {
+      const row = item.row, label = H(eventTitle(s,row,status(row)));
+      rails += '<button type="button" class="planner-block context-rail" ' + eventAction(row) +
+        ' data-start-minute="' + item.start + '" data-end-minute="' + item.end +
+        '" style="' + topAndHeight(item,range) + ';--track:' + (railCount + layout.get(item).column) +
+        ';--person-color:' + personColor(s,person) + '" aria-label="' + label + '" title="' + label + '">' +
+        (!week && item.end-item.start >= 75 ? '<span aria-hidden="true">' + H(row.title + ' · ' + who(s,row)) + '</span>' : '') + '</button>';
+    }
+    railCount += Math.max(...[...layout.values()].map(position => position.total));
+  }
   const layout = positions([...foreground,...captions]);
   const cards = activities.map(item => block(s,item,range,status,layout.get(item),layout.get(item),0,1,true)).join('');
   const reminders = notes.map(item => {

@@ -124,13 +124,28 @@ export function parseEmailEvents(text, { today, people = [], timezone }) {
     }
   }
   for (const [index, original] of clauses.entries()) {
-    let line = original;
+    let line = original, schoolNotes = [];
     // A newsletter can name tomorrow's celebration, then give its starting time
     // in the following sentence. A later programme time is not its finish.
     if (schoolOccasion.test(line) && !timeIn.test(line) && clauses[index + 1] &&
         !emailDates(clauses[index + 1], reference, contextYear, swedish, timezone).dates.length) {
       const start = schoolStart.exec(clauses[index + 1]);
-      if (start) line += ' at ' + start[1] + ':' + start[2];
+      if (start) {
+        const time = start[1].padStart(2,'0') + ':' + start[2];
+        line += ' at ' + time;
+        if (/(?:school|day|skol|dagen)/iu.test(start[0])) schoolNotes.push('School starts at ' + time + '.');
+        for (const sentence of clauses.slice(index + 1)) {
+          if (emailDates(sentence,reference,contextYear,swedish,timezone).dates.length ||
+              /^(?:on |på |nästa |next |på den sista|on the last)/iu.test(sentence)) break;
+          if (/\b(?:procession|lucia train|luciatåg(?:et)?)\b/iu.test(sentence)) {
+            const clocks = [...sentence.matchAll(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/gu)];
+            if (clocks.length === 1) schoolNotes.push('Procession at ' + clocks[0][1].padStart(2,'0') + ':' + clocks[0][2] + '.');
+          }
+          if (/\b(?:no (?:sports|PE|physical education)|ingen idrott)\b/iu.test(sentence)) schoolNotes.push('No PE.');
+          if (/\b(?:bring (?:a |your |their )?|need (?:a |their )|behöver (?:sin |sina )?|ta med (?:sin |din )?)chromebook\b/iu.test(sentence) &&
+              !/\b(?:not|don.t|inte|ingen)\b/iu.test(sentence)) schoolNotes.push('Bring a Chromebook.');
+        }
+      }
     }
     if (signoff.test(line)) break;
     const fromIntro = introTitle(line);
@@ -162,6 +177,7 @@ export function parseEmailEvents(text, { today, people = [], timezone }) {
     if (info.dates.length) { carriedDate = ''; carriedSource = ''; }
     for (const date of dateOptions) for (const timing of task ? [{ text: info.text }] : timesForRow(info.text)) {
       const { needsReview, ...fields } = parseFields(timing.text, date || reference, people, fallback);
+      if (fields.kind === 'school' && schoolNotes.length) fields.notes = [...new Set(schoolNotes)].join(' ');
       if (fields.kind === 'school' && /\b(?:celebrate (?:saint )?lucia|firar (?:vi )?lucia|luciafirande(?:t)?)\b/iu.test(original)) {
         fields.title = 'Lucia celebration at school';
         if (/^(?:the school|school|skolan)$/iu.test(fields.place)) fields.place = '';

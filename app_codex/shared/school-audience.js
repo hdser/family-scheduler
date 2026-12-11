@@ -4,7 +4,7 @@ import { normalizeName } from './club-symbols.js';
 // Read the family's own school roster locally. Only matching profile IDs leave this function.
 export function schoolAudience(text, people = [], clubs = []) {
   const body = text.split(/^(?:On .+ wrote:|Den .+ skrev .+:)/imu)[0];
-  const lines = [...body.matchAll(/^\s*(?:sent to|skickat till|skickat till följande grupper)\s*:\s*([^\r\n]+)/gimu)];
+  const lines = [...body.matchAll(/^\s*(?:sent to|(?:meddelandet\s+)?(?:skickat|skickades) till(?: följande grupper)?)\s*:\s*([^\r\n]+)/gimu)];
   if (lines.length !== 1) return;
   const groups = normalizeName(lines[0][1]).split(' ').filter(token => /^\d{1,2}[a-z]$/.test(token));
   if (!groups.length) return;

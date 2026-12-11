@@ -8,6 +8,7 @@ export function newMailCounts() {
 
 export function countMailResult(counts, result) {
   counts.checked++;
+  if (result.readerUsed && !counts.readers?.includes(result.readerUsed)) counts.readers = [...(counts.readers || []),result.readerUsed];
   for (const key of ['added','existing','unchanged','review','noItems']) counts[key] += result[key] || 0;
 }
 
@@ -24,6 +25,7 @@ export function mailReport(title, counts, examples = [], incomplete = false) {
     existing ? quantity(existing,'item') + ' already on the schedule.' : '',
     noItems ? quantity(noItems,'email') + ' with no schedule items found.' : '',
     review ? quantity(review,'notice') + ' to review.' : '',
+    counts.readers?.length ? 'Read with ' + counts.readers.join(', ') + '.' : '',
   ].filter(Boolean).join(' ');
   return {at:Date.now(),count:1,lines:[{title,detail,examples, ...(review ? {reviewMail:true} : {})}]};
 }

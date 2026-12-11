@@ -236,8 +236,8 @@ function hero(s, r, selectedPerson, local, now, activityFirst) {
   let startNote = meet ? 'Starts ' + displayTime(r.start) : '';
   if (hasStarted) {
     status = 'In progress';
-    clock = r.differentEnds ? r.start : r.end;
-    clockLabel = r.differentEnds ? 'Started' : dateOf(r.end) === today ? 'Ends' : 'Ends ' + shortDate(r.end);
+    clock = r.differentEnds || r.estimatedEnd ? r.start : r.end;
+    clockLabel = r.differentEnds || r.estimatedEnd ? 'Started' : dateOf(r.end) === today ? 'Ends' : 'Ends ' + shortDate(r.end);
     startNote = 'Started ' + (dateOf(r.start) === today ? displayTime(r.start) : displayDateTime(r.start));
   } else if (meet && r.practical <= local) {
     status = 'Meeting now';
@@ -250,7 +250,7 @@ function hero(s, r, selectedPerson, local, now, activityFirst) {
   const monday = weekStart(r.date);
   const context = cardContext(s,r,selectedPerson,local,entries(s,monday,addDays(monday,6)));
   const states = eventStates(s,{...r,workOverlap:context.remainingWork},selectedPerson);
-  const badge = r.allDay || (hasStarted && r.differentEnds) ? '' : countdown(clock, now, s.household.timezone, hasStarted);
+  const badge = r.allDay || (hasStarted && (r.differentEnds || r.estimatedEnd)) ? '' : countdown(clock, now, s.household.timezone, hasStarted);
   const finish = dateOf(r.end) === r.date ? displayTime(r.end) : displayDateTime(r.end);
   return (
     '<section class="hero" style="--card-color:' + background + '">' +
@@ -261,7 +261,7 @@ function hero(s, r, selectedPerson, local, now, activityFirst) {
     '</div><div class="hero-time">' +
     heroClock(clock) +
     (clockLabel ? ' <small>' + H(clockLabel) + '</small>' : '') +
-    (!r.allDay && !hasStarted && !r.differentEnds ? ' <span class="hero-until">until ' + H(finish) + '</span>' : '') +
+    (!r.allDay && !hasStarted && !r.differentEnds && !r.estimatedEnd ? ' <span class="hero-until">until ' + H(finish) + '</span>' : '') +
     '</div><h2><button data-action="event" data-id="' +
     H(itemKey(r)) +
     '" data-value="' +
@@ -274,7 +274,7 @@ function hero(s, r, selectedPerson, local, now, activityFirst) {
       [
         who(s, r),
         timetableLabel(r),
-        r.differentEnds ? 'Notices list different end times' : startNote,
+        r.differentEnds ? 'Notices list different end times' : r.estimatedEnd ? 'End time unconfirmed' : startNote,
         r.allDay && r.end > addDays(r.date, 1) ? 'Through ' + shortDate(addDays(r.end, -1)) : '',
         r.place,
       ]
@@ -298,14 +298,15 @@ function activityOverview(s, rows, person, local) {
   const monday = weekStart(date), week = entries(s,monday,addDays(monday,6));
   const hints = new Map();
   const day = date === today ? 'Today' : date === addDays(today,1) ? 'Tomorrow' : shortDate(date);
+  const schoolOnly = rows.every(r => r.schoolLessons);
   const list = rows.map(r => {
     const context = cardContext(s,r,person,local,week);
     for (const [text,kind] of context.hints) hints.set(text,kind);
     return '<li class="overview-item" style="--activity-color:' + memberCardColor(s.people,ids(r).length === 1 ? ids(r)[0] : null) + '">' +
       eventRow(s,{...r,workOverlap:context.remainingWork},person,false,true,{local}) + '</li>';
   }).join('');
-  return '<section class="activity-overview" aria-label="Featured activities">' +
-    '<header><h2>' + (rows.every(r => r.practical <= local) ? 'Happening now' : rows.some(r => r.practical <= local) ? 'Now and next' : 'Upcoming activities') +
+  return '<section class="activity-overview' + (schoolOnly ? ' school-overview' : '') + '" aria-label="Featured activities">' +
+    '<header><h2>' + (schoolOnly ? (rows.every(r => r.practical <= local) ? 'At school' : 'School hours') : rows.every(r => r.practical <= local) ? 'Happening now' : rows.some(r => r.practical <= local) ? 'Now and next' : 'Upcoming activities') +
     '</h2>' + openCalendarDay(date,day) + '</header><ul>' + list + '</ul>' + overviewHints(hints) + '</section>';
 }
 function openDrafts(s) {

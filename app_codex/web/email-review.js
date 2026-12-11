@@ -87,6 +87,7 @@ function weekScanView(s,m) {
       }
       const reasons = {sender:'Confirm this sender’s notice',change:'Choose which event to update',
         otherDetails:'School activity on the calendar · review the remaining details',
+        readerOmitted:'The AI reader missed a dated school announcement. Check the original notice.',
         reader:'Your AI reader could not process this notice'};
       const reason = reasons[mail.reason] || 'Check the schedule details';
       return rowButton(subject,reason,'review-forwarded-mail',mail.id);

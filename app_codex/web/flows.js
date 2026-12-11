@@ -69,6 +69,7 @@ import { calendarConnectionView, googleCalendarLink, scheduleUpdatesView } from 
 import { saveFile } from './file-export.js';
 import { guideTitle, helpGuide } from './help-guide.js';
 import { memberColorPicker } from './member-colors.js';
+import { saveSchoolNotice } from './school-notice.js';
 
 const grid = (a, b) => '<div class="form-grid">' + a + b + '</div>';
 const save = (label) => '<div class="form-footer">' + submit(label) + '</div>';
@@ -224,7 +225,7 @@ function eventDetail(s, id, date) {
   const weekly = Boolean(original.day && !original.date && (isRoutine || r.collection === 'timetable'));
   const weeklyName = isRoutine && !original.kind ? 'weekly practice' : 'weekly event';
   const rangeDate = value => dateLabel(value, { day: 'numeric', month: 'short', year: 'numeric' });
-  const time = r.allDay ? 'All day' : displayTime(r.start) + (r.differentEnds ? ' · End times differ' : r.end ? '–' + displayTime(r.end) : '') +
+  const time = r.allDay ? 'All day' : displayTime(r.start) + (r.differentEnds ? ' · End times differ' : r.estimatedEnd ? ' · End time unconfirmed' : r.end ? '–' + displayTime(r.end) : '') +
     (weekly && r.end?.slice(0, 10) > r.date ? ' (next day)' : '');
   let b =
     savedPhotos(s, r.collection, original) +
@@ -1541,6 +1542,11 @@ export function modalContent(s, u, m) {
   if (s.privateFamily && ['account', 'member', 'invite', 'invite-adult', 'devices', 'confirm-deletion', 'verify-deletion'].includes(m.name))
     return privateAccess(s);
   switch (m.name) {
+    case 'school-notice':
+      return ['Review school notice','<form data-form="school-notice"><h3>' + H(m.title) + '</h3>' +
+        attrs([['Household',s.household.name],['Starts',displayDateTime(m.start)],['Notes',m.notes]]) +
+        selectField('Student','student',options([['','Choose a student'],...s.people.filter(p => p.kind !== 'adult').map(p => [p.id,p.name])],m.student)) +
+        '<p class="hint">KinDay checks this date for an existing event before saving.</p>' + save('Open or add to calendar') + '</form>'];
     case 'fixtures':
       return possibleEventPicker(s, m);
     case 'event':
@@ -1813,6 +1819,14 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     f = new FormData(form),
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
+  if (type === 'school-notice') {
+    const id = await saveSchoolNotice(store,s,m,v('student'));
+    if (m.household === s.household?.id && m.user === s.user?.uid) {
+      u.date = m.start.slice(0,10); u.period = 'day'; u.view = 'calendar';
+      open({name:'event',id,value:u.date},true);
+    }
+    return;
+  }
   if (type === 'member-color') {
     if (!m.original || !isOwner(s)) return;
     const color = submitter?.name === 'preset' ? submitter.value : v('color');

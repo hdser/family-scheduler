@@ -30,6 +30,17 @@ export function mayShareMeeting(s, {copy, original}) {
 
 export { pairKey } from '../shared/meeting-notices.js';
 
+export function schoolTimetableForNotice(s,text,reference,audience) {
+  if (!audience?.personIds.length) return [];
+  const notice = text.replace(/^(?:Date|Datum|Sent|Skickat):[^\n]*$/gimu,'');
+  const dates = emailDates(notice,reference,undefined,true,s.household.timezone).dates.filter(Boolean);
+  return [...new Set(dates)].slice(0,8).flatMap(date => agenda(s,date,date)
+    .filter(r => r.collection === 'timetable' && r.kind === 'school' && r.eligible &&
+      r.personIds.some(id => audience.personIds.includes(id)))
+    .map(r => ({title:r.title,start:r.start,end:r.estimatedEnd ? undefined : r.end,
+      personIds:r.personIds.filter(id => audience.personIds.includes(id))}))).slice(0,48);
+}
+
 export function nearbyMailEvents(s,text,reference,sender) {
   const notice = text.replace(/^(?:Date|Datum|Sent|Skickat):[^\n]*$/gimu,'');
   const words = ' ' + name(notice + ' ' + (sender || '')) + ' ';

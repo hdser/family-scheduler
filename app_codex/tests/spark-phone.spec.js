@@ -1008,11 +1008,11 @@ test('a family can link two board entries from the calendar and see both stated 
   await expect(page.locator('.planner-agenda')).toContainText(notice);
 });
 
-test('a school bulletin to undisclosed recipients adds one celebration for its class on a seven-day scan', async ({page}) => {
+for (const reader of ['device','Claude']) test('a school bulletin to undisclosed recipients adds one celebration with ' + reader, async ({page}) => {
   await page.clock.setFixedTime(new Date('2026-12-11T07:00:00Z'));
   const sender = 'office@notice.school.example', inbox = 'class.fixture@gmail.com';
-  const text = 'Skickat till: 5A, 5B, 5C\nTomorrow we celebrate Lucia at school. We start the day at 8.30. ' +
-    'At 9.30 we watch the procession. On Friday the 18th we play padel instead of the usual sports.';
+  const text = 'Reply by copying the email address as the recipient instead: teacher@reply.example )\nSkickat till: 5A, 5B, 5C\nTomorrow we celebrate Lucia at school. We start the day at 8.30. ' +
+    'At 9.30 we watch the procession. No sports for anyone this day. Students need their Chromebook. On Friday the 18th we play padel instead of the usual sports.';
   await page.route('https://accounts.google.com/gsi/client',route => route.fulfill({contentType:'text/javascript',
     body:"window.google={accounts:{oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:({callback})=>({requestAccessToken:()=>callback({access_token:'fixture',expires_in:3600})})}}};"}));
   await page.route('https://gmail.googleapis.com/**',route => {
@@ -1026,6 +1026,19 @@ test('a school bulletin to undisclosed recipients adds one celebration for its c
       headers:[{name:'To',value:'undisclosed-recipients:;'},{name:'From',value:'"Teacher, A" <'+sender+'>'},
         {name:'Subject',value:'Class letter'},{name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=notice.school.example'}],
       mimeType:'text/plain',body:{data:Buffer.from(text).toString('base64url')}}}});
+  });
+  let reads = 0, reject = reader === 'Claude';
+  if (reader === 'Claude') await page.route('https://api.anthropic.com/v1/messages',route => {
+    const body = route.request().postDataJSON(), input = JSON.parse(body.messages[0].content[0].text);
+    expect(input.mailSender).toContain(sender);
+    expect(input.notice).toContain('Chromebook');
+    expect(input.context.schoolRecipients).toHaveLength(1);
+    if (reject) return route.fulfill({status:429,json:{}});
+    reads++;
+    const candidates = input.context.checkSchoolStarts?.includes('2026-12-11T08:30') ? [{collection:'events',certain:true,intent:'add',fields:{
+      title:'Lucia celebration at school',kind:'school',start:'2026-12-11T08:30',personIds:input.context.schoolRecipients}}] :
+      [{collection:'events',certain:false,intent:'add',reviewIssue:'date',fields:{title:'End of term',kind:'school'}}];
+    return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:body.tools[0].name,input:{candidates}}]}});
   });
   await page.goto('/');
   await button(page,'Create a private household').click();
@@ -1041,17 +1054,49 @@ test('a school bulletin to undisclosed recipients adds one celebration for its c
     buffer:Buffer.from(JSON.stringify({format:'family-team-sheet',version:1,records}))});
   await button(sheet,'Preview import').click(); await button(sheet,'Import').click(); await button(sheet,'Done').click();
   await openSettings(page,'connections');
-  await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  if (reader === 'Claude') {
+    await sheet.locator('[data-action=import-reader]').click();
+    await sheet.locator('[name=reader]').selectOption('personal-anthropic');
+    await sheet.getByLabel('Anthropic API key').fill('fixture-only');
+    await sheet.getByLabel(/Use Claude for Gmail checks/).check();
+    await button(sheet,'Save and open email checks').click();
+  } else await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await button(sheet,'Connect family Gmail').click();
   await sheet.getByLabel('Club or school email address or domain').fill(sender); await button(sheet,'Add sender').click();
   const scan = () => sheet.getByRole('button',{name:/^Scan last 7 days/}).click();
   await scan();
+  if (reject) {
+    await expect(sheet.getByRole('alert')).toContainText('usage limit');
+    reject = false;
+    await button(sheet,'Retry scan').click();
+  }
   await expect(sheet.getByRole('heading',{name:'Added 1 calendar item',exact:true})).toBeVisible();
   await expect(sheet.getByText('School activity on the calendar · review the remaining details')).toBeVisible();
   await button(sheet,'Back').click(); await scan();
   await expect(sheet).toContainText('1 item already on the schedule');
+  if (reader === 'Claude') expect(reads).toBeGreaterThanOrEqual(2);
+  await page.goto('/?notifications=1');
+  await expect(sheet).toContainText('Lucia celebration at school');
+  await expect(sheet).toContainText(reader === 'Claude' ? 'Read with Claude' : 'Read with On-device rules');
+  if (reader === 'Claude') await expect(sheet).toContainText('usage limit');
   await page.goto('/?calendar=day&date=2026-12-11');
   const entry = page.locator('.planner-agenda button').filter({hasText:'Lucia celebration at school'});
   await expect(entry).toHaveCount(1);
   await expect(entry).toContainText('8:30'); await expect(entry).toContainText('Ava');
+  await entry.click();
+  await expect(sheet).toContainText('Procession at 09:30');
+  await expect(sheet).toContainText('Bring a Chromebook.');
+  await expect(sheet).toContainText('End time unconfirmed');
+  const notice = title => '/?schoolNotice=1#' + new URLSearchParams({title,student:'Ava',start:'2026-12-' +
+    (title.startsWith('Lucia') ? '11' : '14') + 'T08:30',notes:'Bring a Chromebook.'});
+  for (const title of ['Lucia celebration at school','Class assembly','Class assembly']) {
+    await page.goto(notice(title));
+    await expect(sheet.getByRole('heading',{name:'Review school notice'})).toBeVisible();
+    await expect(sheet.getByLabel('Student')).toHaveValue('ava');
+    expect(page.url()).not.toContain('Chromebook');
+    await button(sheet,'Open or add to calendar').click();
+    await expect(sheet.getByRole('heading',{name:title,exact:true})).toBeVisible();
+    await button(sheet,'Close').click();
+    await expect(page.locator('.planner-agenda button').filter({hasText:title})).toHaveCount(1);
+  }
 });

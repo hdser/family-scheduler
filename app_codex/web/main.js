@@ -2,6 +2,7 @@ import { emailCopies } from './notice-matches.js';
 import { readerFor, readWithAi } from './import-reader.js';
 import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
+import { schoolNoticeDraft } from './school-notice.js';
 import { readEmailFile } from './email-file.js';
 import { pruneDrafts } from './local.js';
 import { canUseFamilyGmail, deviceChecks, familyMailAddress } from './gmail-forwarding-ui.js';
@@ -46,7 +47,7 @@ let s = store.state,
   lastMarkup = openingScreen,
   sheetVersion = '',
   pendingLink = false;
-const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion', 'schoolBreak', 'through', 'notifications'];
+const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion', 'schoolBreak', 'through', 'notifications', 'schoolNotice'];
 navigator.serviceWorker?.addEventListener('message', ({data}) => {
   if (data?.type === 'open-schedule-updates' && s.household && s.role &&
       (data.scope ? data.scope === store.notificationScope : s.recentUpdates?.some(batch => batch.id === data.id)) &&
@@ -462,6 +463,14 @@ function applyQuery() {
         pendingLink = false;
         draw();
       });
+    return;
+  }
+  if (p.has('schoolNotice')) {
+    const draft = schoolNoticeDraft(location.hash,s);
+    const url = new URL(location.href);
+    url.searchParams.delete('schoolNotice'); url.hash = '';
+    history.replaceState(history.state,'',url);
+    open(canEdit(s) && draft ? draft : {name:'unavailable',message:'Open a valid school notice in a household you can edit.'},false,false);
     return;
   }
   if (p.has('notifications')) {
