@@ -23,14 +23,18 @@ export function gmailForwardingStatus(s) {
   return isOwner(s) ? 'Connect a Gmail inbox' : 'Get the address from the household owner';
 }
 
+export function gmailCheckStatus(s) {
+  const check = s.foregroundMail || {};
+  return s.online === false ? 'Waiting for internet' : check.connecting ? 'Waiting for Google…' : check.connectionError ||
+    (!check.enabled ? 'Off' : check.reconnect ? 'Reconnect Gmail to resume'
+    : check.waitingForReader ? 'Gmail is connected. Enter your ' + (check.waitingForReader === 'anthropic' ? 'Claude' : 'OpenAI') + ' API key on this device to resume email checks.' : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString(undefined,{timeZone:s.household?.timezone}) + (check.lastCheckEmpty ? ' · No new approved notices.' : '') : 'On · Waiting for new forwards'));
+}
 export function deviceChecks(s) {
   const check = s.foregroundMail || {};
   const reader = readerFor(s);
   const model = check.waitingForReader ? (check.waitingForReader === 'anthropic' ? 'Claude' : 'OpenAI') : reader.mode === 'personal' && reader.automatic ? reader.model : 'On-device rules';
   const connectReader = check.enabled && !check.reconnect && check.waitingForReader;
-  const status = s.online === false ? 'Waiting for internet' : check.connecting ? 'Waiting for Google…' : check.connectionError ||
-    (!check.enabled ? 'Off' : check.reconnect ? 'Reconnect Gmail to resume'
-    : check.waitingForReader ? 'Gmail is connected. Enter your ' + model + ' API key on this device to resume email checks.' : check.running ? 'Checking Gmail…' : check.error || (check.lastChecked ? 'Last checked ' + new Date(check.lastChecked).toLocaleString() + (check.lastCheckEmpty ? ' · No new approved notices.' : '') : 'On · Waiting for new forwards'));
+  const status = gmailCheckStatus(s);
   const b = check.lastBatch;
   const summary = b ? '<p><strong>Last email check with activity</strong><br>' + H(new Date(b.at).toLocaleString()) +
     ' · ' + H(b.checked) + ' checked · ' + H(b.added) + (b.added === 1 ? ' calendar item added · ' : ' calendar items added · ') + H(b.unchanged) +

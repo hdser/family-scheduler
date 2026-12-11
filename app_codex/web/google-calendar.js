@@ -84,7 +84,8 @@ function payload(row, style, zone, stream, item, reminders) {
   return {...style(row), ...(reminders ? {reminders} : {}), location:row.place || '', description:[description,noticeEndTimes(row)].filter(Boolean).join('\n'),
     start:when(row.practical), end:when(row.end), extendedProperties:{private:{kindayStream:stream,kindayItem:item}}};
 }
-export async function syncCalendar(api, data, {calendarId, type, personId = '', styleCache = {}, reminderChoice, calendarZone}, now = new Date()) {
+export async function syncCalendar(api, data, {calendarId, type, personId = '', styleCache = {}, reminderChoice, calendarZone,
+  stats = {added:0,updated:0,removed:0,board:0}}, now = new Date()) {
   const zone = data.household.timezone;
   const from = dayKey(now,zone), to = addDays(from,29);
   const stream = await opaqueCalendarId(JSON.stringify(['KinDay calendar v1',data.household.id,type,personId]));
@@ -122,7 +123,11 @@ export async function syncCalendar(api, data, {calendarId, type, personId = '', 
     for (const [id,color] of upcoming) colors.set(id,color);
     style = familyCalendarStyle(data.people,colors);
   }
-  const stats = {added:0,updated:0,removed:0,board:0};
+  function record(action, title) {
+    stats[action]++;
+    if (stats.examples && stats.examples.length < 4 && title)
+      stats.examples.push(({added:'Added',updated:'Updated',removed:'Removed'})[action] + ' · ' + title.slice(0,160));
+  }
   async function update(row, body) {
     // Send only changed fields. A color repair should be a color-only patch.
     const {extendedProperties, ...changes} = body;
@@ -132,7 +137,7 @@ export async function syncCalendar(api, data, {calendarId, type, personId = '', 
     }
     if (!Object.keys(changes).length) return;
     await api.send(path + '/' + row.id, {method:'PATCH',query:{sendUpdates:'none'},body:changes,etag:row.etag});
-    stats.updated++;
+    record('updated',body.summary);
   }
   // Yesterday's overnight shift can still be in progress when today's sync runs.
   for (const row of rows) {
@@ -156,7 +161,7 @@ export async function syncCalendar(api, data, {calendarId, type, personId = '', 
       const id = 'kd' + item + (n ? 'g' + n : '');
       try {
         await api.send(path,{method:'POST',query:{sendUpdates:'none'},body:{...body,id}});
-        stats.added++;
+        record('added',body.summary);
         break;
       } catch (error) {
         if (error.status !== 409) throw error;
@@ -172,7 +177,7 @@ export async function syncCalendar(api, data, {calendarId, type, personId = '', 
   }
   for (const row of existing.values()) {
     await api.send(path + '/' + row.id,{method:'DELETE',query:{sendUpdates:'none'},etag:row.etag});
-    stats.removed++;
+    record('removed',row.summary);
   }
   return stats;
 }

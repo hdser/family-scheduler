@@ -309,6 +309,12 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
     await expect(sheet.getByRole('status')).toContainText('Family · 0 added');
     await expect(sheet.getByRole('status')).not.toContainText('Work ·');
     expect(writes).toHaveLength(2);
+    await page.goto('/?notifications=1');
+    const reports = sheet.locator('.notification-entry').filter({has:page.getByText('Google Calendar sync',{exact:true})});
+    await expect(reports.filter({hasText:'Added · Family · Library meetup'})).toContainText('Family · 1 added');
+    await expect(reports.filter({hasText:'Added · Work · Central Library'})).toContainText('Work · 1 added');
+    await expect(reports.first()).toContainText('Family · 0 added');
+    await expect(sheet.getByRole('button',{name:/Google Calendar.*Reconnect/})).toBeVisible();
   });
   test('welcome choices and storage disclosures fit phone, large text and desktop layouts', async ({ page }) => {
     test.skip(process.env.TS_DESCRIPTION_SOURCE !== '1', 'Uses the source Spark configuration.');

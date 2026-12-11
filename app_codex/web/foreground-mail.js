@@ -1,13 +1,14 @@
 import { localGet, localSet, localDelete, updateLocal, removeLocalIf } from './local.js';
 import { GmailRequestError } from './gmail-mailbox.js';
+import { countMailResult, newMailCounts } from './sync-reports.js';
 
 const interval = 5 * 60 * 1000;
 
 // The checkpoint and optional device grant stay in this browser's IndexedDB.
-export function foregroundMail({ gmail, online, visible, receive, changed, waitingForReader, reviewed }) {
+export function foregroundMail({ gmail, online, visible, receive, changed, waitingForReader, completed }) {
   const tabs = new BroadcastChannel('kinday-foreground-mail');
   let key = '', owner = '', address = '', saved, timer, run, loading, readVersion = 0;
-  let status = {}, connectionAttempt, connectionError = '';
+  let status = {}, connectionAttempt, connectionError = '', pageExamples;
   function publish(extra = {}) {
     status = {enabled:Boolean(saved), lastChecked:saved?.lastChecked || 0, lastCheckEmpty:saved?.lastCheckEmpty, lastBatch:saved?.lastBatch,
       remembered:Boolean(saved?.remember && saved.remember.owner === owner),
@@ -78,6 +79,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
         .then(removed => { if (removed) tabs.postMessage(previous); }).catch(() => {});
     }
     cancel();
+    pageExamples = null;
     key = current; owner = user; address = mailbox; saved = null; loading = null; connectionAttempt = null; connectionError = '';
     publish();
     if (current) startLoad(current);
@@ -87,7 +89,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
     if (data.rejected) gmail.dropAccess(data.rejected);
     cancel(); startLoad(key);
   };
-  async function check() {
+  async function check(manual = false) {
     if (!key || !saved || !visible() || !online() || run) return;
     if (!gmail.authorized) { paused(); return; }
     const current = key, before = saved, control = new AbortController();
@@ -106,18 +108,20 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
       const end = latest.end || Math.floor(Date.now()/1000)*1000;
       if (end <= latest.from) return;
       const window = {from:latest.from,end,pageToken:latest.pageToken || ''};
-      let checkpoint, reviewBatch;
+      let checkpoint, finished;
       try {
-        const batch = {checked:0,added:0,unchanged:0,review:0,noItems:0,...latest.batch};
+        const batch = {...newMailCounts(),...latest.batch};
+        const examples = latest.pageToken && pageExamples?.end === end ? [...pageExamples.examples] : [];
         const pageToken = await gmail.poll(window, async (message, authorized = () => true) => {
           const canApply = () => active() && authorized();
           if (!canApply()) return;
-          const result = await receive(message,canApply);
+          const result = await receive(message,canApply,undefined,undefined,control.signal);
           if (!result) return;
-          batch.checked++;
-          for (const field of ['added','unchanged','review','noItems']) batch[field] += result[field] || 0;
+          countMailResult(batch,result);
+          examples.push(...(result.examples || []).slice(0,4-examples.length));
         },control.signal);
-        if (!pageToken && batch.review) reviewBatch = batch;
+        if (active()) pageExamples = pageToken ? {end,examples} : null;
+        if (!pageToken && (batch.checked || manual)) finished = {batch,examples};
         checkpoint = pageToken ? {...latest,end,pageToken,batch} : {id:latest.id,from:end,lastChecked:Date.now(),
           lastCheckEmpty:batch.checked === 0, lastBatch:batch.checked ? {...batch,at:Date.now()} : latest.lastBatch};
       } catch (error) {
@@ -133,7 +137,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
       });
       if (!active()) return;
       saved = outcome.data;
-      if (outcome.result && reviewBatch) reviewed?.(reviewBatch.review);
+      if (outcome.result && finished) completed?.(finished.batch,finished.examples);
       if (saved.end) delay = 1000;
     } catch (error) {
       if (active() && error.name !== 'AbortError') {
@@ -203,7 +207,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
         tabs.postMessage(key);
       }
       publish();
-      void check();
+      void check(true);
     },
     async disable() {
       const current = key;

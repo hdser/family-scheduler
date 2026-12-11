@@ -1,7 +1,7 @@
 import { connectCalendars, googleCalendarApi, writableCalendars, syncCalendar } from './google-calendar.js';
 import { localGet, localSet, localDelete } from './local.js';
 
-export function calendarConnection({clientId, readAgenda, visible, changed}) {
+export function calendarConnection({clientId, readAgenda, visible, changed, completed}) {
   let key = '', auth, calendars = [], saved, timer, error = '', last, generation = 0, pending, loading, saving = false;
   let controller = new AbortController(), enabled = false;
   const styleCaches = new Map();
@@ -36,25 +36,36 @@ export function calendarConnection({clientId, readAgenda, visible, changed}) {
     if (choice.work && !choice.person) throw Error('Choose the person whose work shifts to sync.');
     return targets;
   }
-  async function run() {
+  async function run(manual = false) {
     if (pending) return pending;
     if (!key || !saved || !enabled || !authorized()) { publish(); throw Error('Reconnect Google Calendar and confirm the destinations to sync.'); }
     if (!visible()) throw Error('Open KinDay while online to sync.');
     const current = generation, signal = controller.signal, choice = saved;
     const api = googleCalendarApi(auth.token,signal);
+    const results = [], previousError = error;
     pending = (async () => {
       const targets = destinations(choice);
       const data = await readAgenda();
       signal.throwIfAborted();
       if (choice.work && !data.people.some(p => p.id === choice.person)) throw Error('Choose a current family member for the work calendar.');
-      const results = [];
-      for (const target of targets) results.push({type:target.type,...await syncCalendar(api,data,target)});
-      if (current === generation) { last = {at:Date.now(),results}; error = ''; }
+      for (const target of targets) {
+        const stats = {type:target.type,added:0,updated:0,removed:0,board:0,examples:[]};
+        results.push(stats);
+        await syncCalendar(api,data,{...target,stats});
+      }
+      if (current === generation) {
+        last = {at:Date.now(),results}; error = '';
+        if (manual || previousError || results.some(r => r.added || r.updated || r.removed)) completed?.(results,false);
+      }
     })();
     error = ''; publish();
     try { await pending; }
     catch (e) {
-      if (current === generation) { error = e.message; if (e.status === 401) auth = null; }
+      if (current === generation) {
+        error = e.message;
+        if (e.status === 401) auth = null;
+        if (manual || previousError !== error || results.some(r => r.added || r.updated || r.removed)) completed?.(results,true);
+      }
       throw e;
     } finally { if (current === generation) { pending = null; publish(); schedule(300000); } }
   }
@@ -101,7 +112,7 @@ export function calendarConnection({clientId, readAgenda, visible, changed}) {
         await localSet(key,choice);
         if (generation !== current) return;
         saved = choice; enabled = true; tabs.postMessage(key);
-        await run();
+        await run(true);
       } finally { if (generation === current) saving = false; }
     },
     run,

@@ -7,6 +7,7 @@ import { foregroundMail } from './foreground-mail.js';
 import { calendarConnection } from './calendar-connection.js';
 import { addNotification, enableHistory, historyKey, notificationHistory } from './notification-history.js';
 import { updateTracker } from './schedule-updates.js';
+import { countMailResult, googleReport, mailExample, mailReport, newMailCounts } from './sync-reports.js';
 import { planGmailRows } from './forwarded-updates.js';
 import { agenda, dayKey } from '../shared/schedule.js';
 import { gmailSession, loadGmailConsent } from './gmail-session.js';
@@ -120,6 +121,7 @@ const calendarSync = state.googleCalendarAvailable && calendarConnection({
       cloud.exportAgenda(household, ['people','events','routine','timetable','breaks']);
   },
   changed(status) { state.googleCalendar = status; for (const fn of listeners) fn(state); },
+  completed(results,incomplete) { reportScheduleUpdate(googleReport(results,incomplete),false); },
 });
 const notificationTab = crypto.randomUUID();
 const historyTabs = new BroadcastChannel('kinday-notifications');
@@ -165,12 +167,12 @@ navigator.serviceWorker?.addEventListener('message', ({data}) => {
   if (data?.type === 'received-reminder' && scope && data.scope === scope && state.household && state.role)
     receiveNotification(data.batch);
 });
-function reportScheduleUpdate(batch) {
+function reportScheduleUpdate(batch, alert = true) {
   if (!scope || !state.household || !state.role || state.accountClosing || state.deletingAccount) return;
   batch.id = crypto.randomUUID();
   batch.source = notificationTab;
   receiveNotification(batch);
-  if (state.updateAlerts && globalThis.Notification?.permission === 'granted' && navigator.serviceWorker) {
+  if (alert && state.updateAlerts && globalThis.Notification?.permission === 'granted' && navigator.serviceWorker) {
     const current = scope;
     void navigator.serviceWorker.getRegistration().then(registration => {
       if (registration?.active && scope === current && state.updateAlerts)
@@ -242,9 +244,13 @@ async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
   if (!rows.length) return {noItems:1};
   stage?.('save');
   let added = 0;
+  const examples = [];
   for (const row of rows) {
     if (!active()) return;
-    if (row.exists || state[row.collection].some(item => item.id === row.id)) continue;
+    if (row.exists || state[row.collection].some(item => item.id === row.id)) {
+      if (examples.length < 4) examples.push(mailExample('Already scheduled',row.fields.title,row.fields.start || row.fields.due));
+      continue;
+    }
     try {
       await live('records/' + row.collection + '/' + row.id, {fields:row.fields,base:{},revision:0,create:true,
         idempotencyKey:idOf()}, 'POST');
@@ -253,11 +259,12 @@ async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
       throw error;
     }
     added++;
+    if (examples.length < 4) examples.push(mailExample('Added',row.fields.title,row.fields.start || row.fields.due));
     if (active()) onAdded?.(row.fields.title, row.fields.start || row.fields.due);
   }
   if (!active()) return;
   if (!reason) gmail.markApplied(message.id, added ? 'Added to schedule' : 'Already on the schedule', rows);
-  return {added, existing:rows.length - added, unchanged:added ? 0 : 1, ...(reason ? {review:1,reason} : {})};
+  return {added, existing:rows.length - added, unchanged:added ? 0 : 1, examples, ...(reason ? {review:1,reason} : {})};
 }
 async function waitingForMailReader() {
   await savedReader.ready;
@@ -275,9 +282,8 @@ const mailChecks = state.gmailAvailable ? foregroundMail({
     for (const callback of listeners) callback(state);
   },
   waitingForReader:waitingForMailReader,
-  reviewed(count) {
-    reportScheduleUpdate({count:1, at:Date.now(), lines:[{title:count === 1 ? 'One email needs review' : count + ' emails need review',
-      detail:'Open Email forwarding → Review forwarded mail.'}]});
+  completed(batch,examples) {
+    reportScheduleUpdate(mailReport('Gmail check',batch,examples),Boolean(batch.review));
   },
   receive:applyGmailNotice,
 }) : null;
@@ -1409,13 +1415,30 @@ export const store = {
     if (await waitingForMailReader()) throw Error('Open Import reader and re-enter your API key to scan with your chosen reader.');
     signal.throwIfAborted();
     if (generation !== epoch || gmailHousehold() !== household) throw Error('The active household changed.');
-    await gmail.scanWeek(household,async (message, authorized, stage) => {
-      const active = () => authorized() && epoch === generation && state.role === 'owner';
-      const result = await applyGmailNotice(message,active,onAdded,stage,signal);
-      if (result && active()) report(result,result.review ? {
-        id:message.id,subject:message.subject,receivedAt:message.receivedAt,reason:result.reason,
-      } : undefined);
-    },signal,progress);
+    const counts = newMailCounts(), examples = [];
+    let incomplete = true;
+    try {
+      await gmail.scanWeek(household,async (message, authorized, stage) => {
+        const active = () => authorized() && epoch === generation && state.role === 'owner';
+        const result = await applyGmailNotice(message,active,(title,date) => {
+          counts.added++;
+          if (examples.length < 4) examples.push(mailExample('Added',title,date));
+          onAdded?.(title,date);
+        },stage,signal);
+        if (!result || !active()) return;
+        // Each successful write is already counted, even if a later write fails.
+        countMailResult(counts,{...result,added:0});
+        for (const example of result.examples || [])
+          if (examples.length < 4 && !examples.includes(example)) examples.push(example);
+        report(result,result.review ? {
+          id:message.id,subject:message.subject,receivedAt:message.receivedAt,reason:result.reason,
+        } : undefined);
+      },signal,progress);
+      incomplete = false;
+    } finally {
+      if (epoch === generation && state.household?.id === household && state.role === 'owner' && (!signal.aborted || counts.checked || counts.added))
+        reportScheduleUpdate(mailReport('Gmail · last 7 days',counts,examples,incomplete),false);
+    }
   },
   get gmailAuthorized() { return gmail.authorized; },
   forwardedMailOutcome: id => gmail.outcome(id),

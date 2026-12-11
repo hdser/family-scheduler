@@ -118,6 +118,9 @@ test('an account household combines club senders and remembers their domain on t
   await sheet.getByRole('button',{name:/Basketball practice.*Added to schedule/}).click();
   await expect(sheet.getByRole('heading',{name:'Basketball practice'})).toBeVisible();
   expect(bodyReads).toEqual(['original']);
+  await button(sheet,'Close').click();
+  await button(page,'Notifications').click();
+  await expect(sheet.locator('.notification-entry').filter({hasText:'Gmail check'}).filter({hasText:'Added · Basketball practice'})).toContainText('Checked 1 email.');
   await openMail(); await button(sheet,'Remove ' + domain).click();
   await expect(button(sheet,'Remove ' + domain)).toHaveCount(0);
   await source.fill('@CLUB.EXAMPLE');
@@ -136,11 +139,12 @@ test('an account household combines club senders and remembers their domain on t
 
 test('the seven-day scan adds clear notices and reply deadlines automatically and only lists exceptions', async ({page}) => {
   const inbox = 'scan.fixture@gmail.com', bodies = [];
-  let failReadingInvite = true, clearOnly = false;
+  let failReadingInvite = true, clearOnly = false, arrived = 0;
   const notices = {
     notice:['Basketball practice','Basketball practice for Robin on 17 December 2026 from 17:00 to 18:00 at Maple Hall.'],
     invite:['Volleyball training','Optional volleyball training for Robin on 19 December 2026 at 10:30–12:00 at North Hall.\nReply by 19 December at 10:30.'],
     news:['Club newsletter','Thank you to all volunteers for a wonderful season.'],
+    newPractice:['Tennis practice','Tennis practice for Robin on 21 December 2026 from 16:00 to 17:00 at Rose Hall.'],
     change:['Practice moved','Practice moved to Friday at 18:00.'],
     guest:['Visitor notice','Unapproved invitation'],old:['Old notice','Outside the scan window'],
   };
@@ -155,6 +159,7 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
       const q = url.searchParams.get('q');
       expect(q).toContain('from:club.example');
       address = q.match(/to:([^ ]+)/)[1];
+      if (arrived) return route.fulfill({json:{messages:[{id:'newPractice'}]}});
       if (clearOnly) return route.fulfill({json:{messages:[{id:'notice'},{id:'invite'},{id:'news'}]}});
       if (url.searchParams.get('pageToken')) {
         return route.fulfill({json:{messages:[{id:'notice'},{id:'invite'},{id:'news'},{id:'change'},{id:'guest'}]}});
@@ -164,7 +169,7 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
     const id = path.split('/').pop(), guest = id === 'guest';
     if (id === 'invite' && failReadingInvite) return route.fulfill({status:503,json:{error:{message:'unavailable'}}});
     if (url.searchParams.get('format') === 'full') bodies.push(id);
-    return route.fulfill({json:{id,internalDate:String(Date.now() - (id === 'old' ? 8 : 3)*86400000),labelIds:['INBOX'],
+    return route.fulfill({json:{id,internalDate:String(id === 'newPractice' ? arrived : Date.now() - (id === 'old' ? 8 : 3)*86400000),labelIds:['INBOX'],
       payload:{mimeType:'text/plain',headers:[{name:'To',value:guest ? address : inbox},
         {name:'From',value:guest ? 'visitor@example.org' : 'coach@post.club.example'},
         {name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=post.club.example'},
@@ -219,6 +224,27 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
   await expect(page.locator('.planner-agenda button').filter({hasText:'Volleyball training'})).toHaveCount(1);
   expect(bodies).not.toContain('guest');
   expect(bodies).not.toContain('old');
+  await page.goto('/?notifications=1');
+  const reports = sheet.locator('.notification-entry').filter({hasText:'Gmail · last 7 days'});
+  const interrupted = reports.filter({hasText:'Scan interrupted.'});
+  await expect(interrupted).toContainText('Added 1 calendar item.');
+  await expect(interrupted).toContainText('Basketball practice');
+  const finished = reports.filter({hasText:'Added 2 calendar items.'});
+  await expect(finished).toContainText('Volleyball training');
+  await expect(finished).toContainText('1 item already on the schedule.');
+  await expect(finished).toContainText('2 notices to review.');
+  await expect(finished.getByRole('button',{name:'Review emails'})).toBeVisible();
+  await expect(reports.first()).toContainText('3 items already on the schedule.');
+  await sheet.getByRole('button',{name:/^Gmail checks/}).click();
+  await button(sheet,'Turn on checks').click();
+  await expect(button(sheet,'Check now')).toBeEnabled();
+  arrived = Date.now();
+  await expect.poll(() => Math.floor(Date.now()/1000)*1000).toBeGreaterThan(arrived);
+  await button(sheet,'Check now').click();
+  await expect(sheet.getByText(/1 calendar item added/)).toBeVisible();
+  await button(sheet,'Back').click();
+  const recent = sheet.locator('.notification-entry').filter({hasText:'Gmail check'}).filter({hasText:'Tennis practice'});
+  await expect(recent).toContainText('Added 1 calendar item.');
 });
 
 async function changeVenue(page, place) {
