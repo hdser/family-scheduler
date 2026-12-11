@@ -39,7 +39,7 @@ function requestToken(clientId, mailbox, reconnect) {
       ...(mailbox ? { login_hint: mailbox } : {}),
       callback: result => {
         if (result.error === 'access_denied' || (!result.error && result.access_token && !oauth.hasGrantedAllScopes(result, gmailScope)))
-          return reject(Error('Gmail read access was not granted. On the Google screen, allow KinDay to view your email.'));
+          return reject(Error('Gmail read access was not granted. On the Google screen, allow Samdag to view your email.'));
         if (result.error || !result.access_token)
           return reject(Error('Google could not finish connecting the account. Try again with the Gmail account linked to this family.'));
         const lifetime = Number(result.expires_in) * 1000;
@@ -48,11 +48,11 @@ function requestToken(clientId, mailbox, reconnect) {
         resolve({ value: result.access_token, until: Date.now() + lifetime });
       },
       error_callback: error => reject(Error(error?.type === 'popup_failed_to_open'
-        ? 'The Google window was blocked. Allow pop-ups for KinDay in your browser and try again.'
+        ? 'The Google window was blocked. Allow pop-ups for Samdag in your browser and try again.'
         : error?.type === 'popup_closed' ? 'The Google window closed before you finished. Open it again and complete the Google prompt.'
-        : 'KinDay lost contact with the Google window. Open the connection again.')),
+        : 'Samdag lost contact with the Google window. Open the connection again.')),
     });
-    timeout = setTimeout(() => reject(Error('Google did not return to KinDay. Reopen the connection to finish.')), 120000);
+    timeout = setTimeout(() => reject(Error('Google did not return to Samdag. Reopen the connection to finish.')), 120000);
     client.requestAccessToken({ prompt: reconnect ? 'consent' : mailbox ? '' : 'select_account' });
   }).finally(() => clearTimeout(timeout));
 }

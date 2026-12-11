@@ -155,7 +155,7 @@ export function foregroundMail({ gmail, online, visible, receive, changed, waiti
           publish();
         } else {
           const detail = error instanceof ReaderRequestError ? error.message + ' This email is waiting for the next check.' :
-            error instanceof GmailRequestError ? error.message : 'KinDay could not finish processing this check. It will retry from the same point.';
+            error instanceof GmailRequestError ? error.message : 'Samdag could not finish processing this check. It will retry from the same point.';
           publish({error:detail});
           if (lastFailure !== detail) failed?.(detail);
           lastFailure = detail;

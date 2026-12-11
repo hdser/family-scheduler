@@ -40,7 +40,7 @@ export function deviceChecks(s) {
     ' · ' + H(b.checked) + ' checked · ' + H(b.added) + (b.added === 1 ? ' calendar item added · ' : ' calendar items added · ') + H(b.unchanged) +
     ' already on the schedule · ' + H(b.review) + ' left for review' +
     (b.noItems ? ' · ' + H(b.noItems) + ' with no schedule items found' : '') + '</p>' : '';
-  return section('Check Gmail while KinDay is open', '<p role="status">' + H(status) + '</p>' + summary + '<p>Reader for these checks · ' + H(model) + '</p>' +
+  return section('Check Gmail while Samdag is open', '<p role="status">' + H(status) + '</p>' + summary + '<p>Reader for these checks · ' + H(model) + '</p>' +
     '<p>Checks every five minutes and when you come back. Clear events and deadlines from selected senders and approved forwards go straight onto the calendar. Unclear notices stay available for review.</p>' +
     (check.enabled ? '<label class="check-row"><input type="checkbox" name="rememberGmailAccess"' +
       (check.remembered ? ' checked' : '') + '>Remember Gmail on this device</label>' +
@@ -58,7 +58,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
     return [title, '<p>Ask the household owner to share the family forwarding address. You can forward an email to it from any mail app.</p>'];
   const connect = btn('Connect family Gmail', 'gmail-connect', { cls: 'button primary', disabled: s.online === false });
   if (!address)
-    return [title, '<p>Use your existing Gmail inbox. Choose which club and school senders KinDay reads directly.</p>' +
+    return [title, '<p>Use your existing Gmail inbox. Choose which club and school senders Samdag reads directly.</p>' +
       '<ol class="forwarding-steps"><li><b>Connect an inbox.</b> Google asks for read-only access to the messages and settings of the entire Gmail account you choose.</li>' +
       '<li><b>Add a sender.</b> Enter the club’s email address or domain under Club and school senders.</li>' +
       '<li><b>Turn on checks.</b> New notices with clear dates can go straight onto the calendar. You can also review older notices or share your tagged address for occasional forwards.</li></ol>' +
@@ -67,7 +67,7 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
       '<p class="hint">If you already forward to parent+board@gmail.com, enter board to receive the same notices here. Leave blank for a new family address.</p>' +
       '<div class="actions"><button type="submit" class="button primary"' + (s.online === false ? ' disabled' : '') + '>Connect family Gmail</button>' + firstEmailGuide + '</div></form>' +
       (s.online === false ? '<p class="hint">Connect to the internet to choose an inbox.</p>' : '') + localNotice +
-      '<section class="form-section"><h3>Why does Google show a warning?</h3><p>Google labels apps that have yet to complete verification for this mailbox permission. KinDay searches for mail addressed to your family and reads the selected message on this device. The permission itself covers the whole mailbox.</p>' +
+      '<section class="form-section"><h3>Why does Google show a warning?</h3><p>Google labels apps that have yet to complete verification for this mailbox permission. Samdag searches for mail addressed to your family and reads the selected message on this device. The permission itself covers the whole mailbox.</p>' +
       external('Google’s explanation of Gmail permissions', 'https://developers.google.com/workspace/gmail/api/auth/scopes') + '</section>' +
       rowButton('Add from email', 'Paste a message or open an .eml file on this device without connecting Gmail.', 'describe', '', 'mail', 'email')];
   const share = typeof globalThis.navigator?.share === 'function' ? btn('Share address', 'gmail-share', { value: address }) : '';
@@ -106,10 +106,10 @@ export function gmailForwardingView(s, copyBox, modal = {}) {
     '<section class="form-section"><h3>Forward future messages automatically</h3><ol class="forwarding-steps"><li>On a computer, open the Gmail account that receives the original notices. Go to <b>Settings → See all settings → Forwarding and POP/IMAP</b> (or <b>Forwarding</b>). Choose <b>Add a forwarding address</b> and paste the full family address above.</li>' +
       '<li>Open the confirmation email in the receiving family inbox and confirm the address.</li>' +
       '<li>Back in the sending account, refresh Gmail. Open search options, enter the coach’s exact address under <b>From</b>, then select <b>Create filter → Forward it to</b>. Choose the verified family address and save the filter. Leave forwarding for all mail turned off.</li>' +
-      '<li>The filter applies to new matching mail. Forward one existing notice manually to test. In KinDay, open <b>Review forwarded mail</b>, choose the items and tap <b>Add selected</b>.</li></ol>' +
+      '<li>The filter applies to new matching mail. Forward one existing notice manually to test. In Samdag, open <b>Review forwarded mail</b>, choose the items and tap <b>Add selected</b>.</li></ol>' +
       '<form data-form="gmail-filter" data-recipient="' + H(address) + '">' + field('Sender email', 'sender', { type:'email', required:true, attrs:'placeholder="coach@example.com"' }) +
       submit('Download Gmail filter') + '<p class="hint">In the sending account, open Filters and Blocked Addresses → Import filters, then choose the file.</p></form>' +
       '<p>If the original already comes to the connected inbox, add its From address under Club and school senders.</p>' +
       external('Gmail forwarding instructions', 'https://support.google.com/mail/answer/10957?hl=en') + '</section>' +
-    '<section class="form-section"><h3>A forwarded notice is missing</h3><p>Open the receiving family inbox in Gmail and check that the notice arrived at the exact tagged address. Check Spam and Trash. In KinDay, review mail as the owner and reconnect the receiving account if asked. To import the notice once, use Settings → Email & calendars → Add from email.</p></section>'];
+    '<section class="form-section"><h3>A forwarded notice is missing</h3><p>Open the receiving family inbox in Gmail and check that the notice arrived at the exact tagged address. Check Spam and Trash. In Samdag, review mail as the owner and reconnect the receiving account if asked. To import the notice once, use Settings → Email & calendars → Add from email.</p></section>'];
 }

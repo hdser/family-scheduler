@@ -46,14 +46,14 @@ function importWarnings(lines) {
 function comparisonView(s, m) {
   const title = 'Compare schedules';
   if (!m.report || m.scope !== scopeOf(s)) return [title,
-    '<form data-form="compare-schedule"><label class="field">Board or KinDay export<input type="file" name="file" accept=".json,application/json" required></label>' +
+    '<form data-form="compare-schedule"><label class="field">Board or Samdag export<input type="file" name="file" accept=".json,application/json" required></label>' +
     '<p>Choose the latest JSON export to compare it with ' + H(s.household.name) + '. This check runs on your device and changes neither schedule.</p>' +
     submit('Compare schedules') + '</form>'];
   const r = m.report, pageSize = 10;
   const entries = [
     ...r.changed.map(row => ({...row, label:'Different details', record:row.family})),
     ...r.fileOnly.map(row => ({...row, label:'Only in export', record:row.row})),
-    ...r.familyOnly.map(row => ({...row, label:'Only in KinDay', record:row.row})),
+    ...r.familyOnly.map(row => ({...row, label:'Only in Samdag', record:row.row})),
   ];
   const pages = Math.ceil(entries.length / pageSize), page = Math.min(m.page || 0, Math.max(0, pages - 1));
   const labels = {meet:'Meeting time',start:'Start',end:'End',club:'Club',personIds:'People',attendBy:'Attendance by person',
@@ -72,10 +72,10 @@ function comparisonView(s, m) {
   const results = entries.slice(page * pageSize,(page + 1) * pageSize).map(item =>
     section(itemPreview({collection:item.group,fields:item.record}), '<p>' + H(item.label) + ' · ' + H(names[item.group][0]) + '</p>' +
       (item.fields || []).map(k => '<p><strong>' + H(labels[k] || k) + '</strong><br>Export · ' + H(show(k,item.file[k])) +
-        '<br>KinDay · ' + H(show(k,item.family[k])) + '</p>').join(''))).join('');
+        '<br>Samdag · ' + H(show(k,item.family[k])) + '</p>').join(''))).join('');
   return [title, '<p><strong>' + H(m.filename) + '</strong> compared with <strong>' + H(s.household.name) + '</strong>.</p>' +
     notes([r.matched + ' identical', r.changed.length + ' with different details', r.fileOnly.length + ' only in export',
-      r.familyOnly.length + ' only in KinDay']) + notes(r.warnings) + results +
+      r.familyOnly.length + ' only in Samdag']) + notes(r.warnings) + results +
     (pages > 1 ? '<div class="actions">' + btn('Previous', 'compare-page', {value:String(page-1),disabled:page===0}) +
       '<span>' + (page + 1) + ' / ' + pages + '</span>' + btn('Next', 'compare-page', {value:String(page+1),disabled:page+1===pages}) + '</div>' : '') +
     btn('Choose another export','back')];
@@ -117,9 +117,9 @@ export function householdImportView(s, m) {
   }
   return ['Import schedule or logos', '<form data-form="preview-schedule-import">' +
     '<label class="field">Schedule or logo file<input type="file" name="file" accept=".json,.ics,application/json,text/calendar" required></label>' +
-    '<p>Choose a KinDay or Family Team Sheet export, a calendar (.ics), or a logos.json file. You can review what it adds before saving.</p>' +
+    '<p>Choose a Samdag or Family Team Sheet export, a calendar (.ics), or a logos.json file. You can review what it adds before saving.</p>' +
     submit('Preview import') + '</form>' +
-    section('Get a file from your Claude board', '<p>Open <strong>Up next</strong> and scroll below <strong>7 days / 14 days / Month</strong>. Tap <strong>Export for Family Team Sheet</strong> and save the JSON file.</p>' +
+    section('Get a file from your Claude board', '<p>Open <strong>Up next</strong> and scroll below <strong>7 days / 14 days / Month</strong>. Tap <strong>Export for Samdag</strong> and save the JSON file.</p>' +
       '<p>If that button is missing, paste this request into the original board conversation.</p><div class="result">' +
       btn('Copy request for Claude','copy',{value:boardExportRequest}) +
       '<textarea class="copy-input" aria-label="Export request for Claude" readonly hidden>' + H(boardExportRequest) + '</textarea></div>') +
@@ -130,7 +130,7 @@ export async function submitHouseholdImport({ store, s, m, open }, form) {
   checkDestination(s, scope);
   if (form.dataset.form === 'compare-schedule') {
     const file = form.elements.file.files[0];
-    if (!file?.size || file.size > 32 * 1024 * 1024) throw Error('Choose a board or KinDay JSON export up to 32 MB.');
+    if (!file?.size || file.size > 32 * 1024 * 1024) throw Error('Choose a board or Samdag JSON export up to 32 MB.');
     const text = await file.text();
     checkDestination(s, scope);
     let data;
@@ -147,7 +147,7 @@ export async function submitHouseholdImport({ store, s, m, open }, form) {
     if (/^BEGIN:VCALENDAR\b/i.test(text)) data = await readCalendarSchedule(text, s);
     else {
       try { data = JSON.parse(text); }
-      catch { throw Error('Choose a KinDay or Family Team Sheet JSON export or an iCalendar (.ics) file.'); }
+      catch { throw Error('Choose a Samdag or Family Team Sheet JSON export or an iCalendar (.ics) file.'); }
       if (data?.format === 'kinday-fixtures' || (Array.isArray(data) && data.some(row => row?.type === 'game' && row.ident))) {
         const source = await readFixtureFile(text, s.household.timezone);
         checkDestination(s, scope);
@@ -190,5 +190,5 @@ export async function exportHouseholdSchedule(s, store, day) {
   const logos = await exportLogoPack(s);
   checkDestination(s, scope);
   const bundle = scheduleExport(snapshot, logos);
-  return saveFile(new Blob([JSON.stringify(bundle)], { type: 'application/json' }), 'kinday-schedule-' + day + '.json');
+  return saveFile(new Blob([JSON.stringify(bundle)], { type: 'application/json' }), 'samdag-schedule-' + day + '.json');
 }

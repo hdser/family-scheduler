@@ -146,7 +146,7 @@ export async function readCalendarSchedule(text, state = {}) {
       routine.push({ ...common, label: title, ...slot, ...(notes ? { note: notes } : {}) });
     } else {
       const meet = uid.endsWith('@teamsheet') && notes?.match(/^Meet \(samling\) (\d\d:\d\d)$/m)?.[1];
-      const programme = uid.endsWith('@familyteamsheet') && property(root, 'prodid') === '-//Family Team Sheet//Agenda//EN'
+      const programme = uid.endsWith('@familyteamsheet') && ['-//Samdag//Agenda//EN', '-//Family Team Sheet//Agenda//EN'].includes(property(root, 'prodid'))
         ? readFixtureProgramme(notes)
         : { notes, games: [] };
       events.push({

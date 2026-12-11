@@ -65,7 +65,7 @@ export function readerLabel(s) {
   const { mode, provider, model, needsKey } = readerFor(s);
   return mode === 'rules'
     ? 'On-device rules'
-    : mode === 'hosted' ? aiNames[provider] + ' · KinDay API' :
+    : mode === 'hosted' ? aiNames[provider] + ' · Samdag API' :
       (personalModels[provider].find(([id]) => id === model)?.[1] || model) + (needsKey ? ' · enter key' : ' · personal key');
 }
 export function readerButton(s) {
@@ -78,7 +78,7 @@ export function readerOptionsView(s, m) {
   const choice = m.choice || (current.mode === 'rules' ? 'rules' : current.mode + '-' + current.provider);
   const choices = [['rules', 'On-device rules · no key']];
   if (!s.deviceOnly || s.personalAi) {
-    for (const p of hostedReaders(s)) choices.push(['hosted-' + p, aiNames[p] + ' · paid by KinDay']);
+    for (const p of hostedReaders(s)) choices.push(['hosted-' + p, aiNames[p] + ' · paid by Samdag']);
     for (const p of Object.keys(aiNames)) choices.push(['personal-' + p, aiNames[p] + ' · my API key']);
   }
   const [mode, provider] = choice.split('-');
@@ -89,7 +89,7 @@ export function readerOptionsView(s, m) {
   const automatic = (same && current.automatic) || m.resumeProvider === provider;
   const privacy = mode === 'rules'
     ? '<p class="reader-hint">Reads English and Swedish text and screenshots on this device.</p>'
-    : '<p class="reader-disclosure">' + (mode === 'hosted' ? 'KinDay sends' : 'Your device sends') +
+    : '<p class="reader-disclosure">' + (mode === 'hosted' ? 'Samdag sends' : 'Your device sends') +
       ' the selected content to ' + H(provider === 'anthropic' ? 'Anthropic' : providerName) +
       ', including the sender’s name and address, subject and message body. First names, profile types, the date and time zone help identify events. For personal-key imports, relevant club memberships and matching calendar entries help identify the participant and activity. ' +
       '<a href="/privacy#ai" target="_blank" rel="noopener noreferrer">Privacy notice</a></p>';
@@ -113,10 +113,10 @@ export function readerOptionsView(s, m) {
           (same && current.remembered ? btn('Forget saved key','forget-reader-key',{cls:'text-button mail-remove'}) : '') :
           '<small class="field-note">This key lasts for this session.</small>') + '</div>' : '') +
       (usesGmail ? '<label class="reader-mail"><span><strong>Use ' + H(providerName) + ' for Gmail checks</strong>' +
-        '<small>Read approved notices and match saved invitations to the family schedule while KinDay is open.</small></span>' +
+        '<small>Read approved notices and match saved invitations to the family schedule while Samdag is open.</small></span>' +
         '<input type="checkbox" name="automatic"' + (automatic ? ' checked' : '') + '></label>' : '') +
       (mode === 'hosted' ? '<p class="reader-hint">' + H(s.settings?.aiModels?.[provider] || aiModels[provider]) +
-        ' · KinDay pays for up to 40 imports per family per month.</p>' : '') +
+        ' · Samdag pays for up to 40 imports per family per month.</p>' : '') +
       privacy + '<div class="form-footer">' +
       submit(setupGmail && automatic ? 'Save and open email checks' : 'Use this reader') + '</div></form>',
   ];

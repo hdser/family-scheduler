@@ -33,8 +33,8 @@ export function googleCalendarApi(token, signal, request = fetch) {
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.ok) {
-      const messages = {401:'Reconnect Google Calendar to continue.', 403:'Google denied access. Check that you can edit this calendar and that KinDay has calendar permission.',
-        412:'The Google event changed during sync. KinDay will check it again.', 429:'Google is busy. Try syncing again later.'};
+      const messages = {401:'Reconnect Google Calendar to continue.', 403:'Google denied access. Check that you can edit this calendar and that Samdag has calendar permission.',
+        412:'The Google event changed during sync. Samdag will check it again.', 429:'Google is busy. Try syncing again later.'};
       throw Object.assign(Error(messages[response.status] || 'Google Calendar could not finish this sync.'), {status:response.status});
     }
     return response.status === 204 ? null : response.json();

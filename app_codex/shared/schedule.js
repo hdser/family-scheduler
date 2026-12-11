@@ -399,7 +399,7 @@ export function calendarFile(rows, { timezone, origin, householdId, excluded = [
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Family Team Sheet//Agenda//EN',
+    'PRODID:-//Samdag//Agenda//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
   ];

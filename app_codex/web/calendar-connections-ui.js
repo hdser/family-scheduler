@@ -38,21 +38,21 @@ export function calendarConnectionView(s) {
   const status = s.googleCalendar || {}, saved = status.saved || {};
   const calendars = (status.calendars || []).map(c => [c.value,c.name]);
   const reconnect = Boolean(status.saved && !status.connected);
-  let body = '<p>Choose where your schedule appears in Google Calendar. KinDay syncs the next 30 days every five minutes while it is open, online and connected.</p>';
+  let body = '<p>Choose where your schedule appears in Google Calendar. Samdag syncs the next 30 days every five minutes while it is open, online and connected.</p>';
   if (!status.connected) {
-    body += '<p>Google asks to list your calendars and edit events. Choose an account with editing access. You will pick the destinations before KinDay writes anything.</p>' +
+    body += '<p>Google asks to list your calendars and edit events. Choose an account with editing access. You will pick the destinations before Samdag writes anything.</p>' +
       btn(reconnect ? 'Reconnect Google Calendar' : 'Connect Google Calendar','google-calendar-connect',{cls:'button primary',disabled:!s.online});
   } else {
     body += (status.calendars.length ? '' : '<p>This Google account has no writable calendars. Open Google Calendar and check which account can edit the family calendar.</p>') + '<form data-form="google-calendar">' +
       selectField('Family activities calendar','family',options([['','Off'],...calendars],saved.family || '')) +
-      selectField('Family event reminders','reminders',options([['','Keep current Google settings'],['kinday','Use KinDay reminder times'],['defaults','Restore calendar defaults']],saved.reminders || '')) +
-      '<p class="hint">Google Calendar can alert this account after KinDay closes. Matches use the evening before and one hour before meeting. All-day events use the previous evening.</p>' +
+      selectField('Family event reminders','reminders',options([['','Keep current Google settings'],['kinday','Use Samdag reminder times'],['defaults','Restore calendar defaults']],saved.reminders || '')) +
+      '<p class="hint">Google Calendar can alert this account after Samdag closes. Matches use the evening before and one hour before meeting. All-day events use the previous evening.</p>' +
       workChoices(s,calendars,saved) +
       submit(status.enabled ? 'Save and sync now' : 'Start sync') + '</form>';
   }
   body += '<p role="status" data-calendar-sync-status>' + calendarSyncStatus(status) + '</p>' +
     section('What gets shared', '<p>People with access to the selected Google calendar can see names, activity titles, meeting and event times, and venues. That calendar controls its reminders. Optional activities appear once someone marks Going.</p>' +
-      '<p>KinDay updates its own copies and skips matching entries already tagged by the old board. If the board still writes to Google, choose a separate calendar for your trial. Changing destinations leaves earlier copies in the previous calendar.</p>') +
+      '<p>Samdag updates its own copies and skips matching entries already tagged by the old board. If the board still writes to Google, choose a separate calendar for your trial. Changing destinations leaves earlier copies in the previous calendar.</p>') +
     (status.saved || status.connected ? section('Disconnect this device','<p>Stopping sync leaves existing copies in Google Calendar.</p>' +
       btn('Stop Google Calendar sync','google-calendar-stop')) : '');
   return [title,body];
@@ -80,7 +80,7 @@ export function scheduleUpdatesView(s) {
   const enabled = s.updateAlerts && permitted;
   const alerts = supported ? '<p>Show schedule changes on this device when the open app receives them. Names, places and deadlines may appear on the lock screen.</p>' +
     btn(enabled ? 'Turn off update notifications' : 'Enable update notifications','schedule-update-alerts',{value:enabled ? 'off' : 'on'}) :
-    '<p>This browser shows updates inside KinDay.</p>';
+    '<p>This browser shows updates inside Samdag.</p>';
   const days = new Map(), zone = s.household?.timezone;
   for (const batch of s.recentUpdates || []) {
     const date = new Date(batch.at);

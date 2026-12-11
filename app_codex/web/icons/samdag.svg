@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Samdag</title>
+  <rect id="tile" width="128" height="128" rx="30" fill="#254DE2"/>
+  <path id="stroke" transform="rotate(-6 64 64)" pathLength="1" d="M38 92H70C81 92 88 86 88 77C88 67 81 62 70 62H56C45 62 38 56 38 47C38 38 45 32 56 32H70" fill="none" stroke="#FFFDF6" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle id="sun" transform="rotate(-6 64 64)" cx="89" cy="32" r="6.5" fill="#FFD47A"/>
+</svg>

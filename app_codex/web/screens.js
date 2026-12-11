@@ -670,13 +670,13 @@ export function shell(s, u) {
   return (
     '<div class="app-shell"><aside class="sidebar"><div class="wordmark">' +
     mark() +
-    'KinDay</div>' +
+    'Samdag</div>' +
     nav(s, u) +
     '<div class="sidebar-bottom">' +
     btn('Settings', 'settings', { cls: 'utility', glyph: 'settings' }) +
     '</div></aside><div class="workspace"><header class="topbar"><div class="header-identity"><div class="mobile-brand">' +
     mark() +
-    '<span>KinDay</span></div><button class="household-name" data-action="settings">' +
+    '<span>Samdag</span></div><button class="household-name" data-action="settings">' +
     icon('users') +
     '<span>' +
     H(s.household.name || 'Household') +
@@ -722,7 +722,7 @@ export function onboarding(s, link) {
     card = link.invite ? '<h1>Join a household.</h1><p role="status">Switching accounts…</p>' :
       '<h1 role="status">Signing out…</h1>';
   } else if (!s.user && s.googleLinkEmail) {
-    card = '<h1>Connect your Google account.</h1><p>Enter your existing KinDay password once to keep using this account with Google.</p>' +
+    card = '<h1>Connect your Google account.</h1><p>Enter your existing Samdag password once to keep using this account with Google.</p>' +
       '<form data-form="connect-google"><label class="field">Email<input type="email" name="username" autocomplete="username" readonly value="' +
       H(s.googleLinkEmail) + '"></label><label class="field">Password<input type="password" name="password" autocomplete="current-password" required></label>' +
       '<button class="button primary" type="submit">Connect Google</button>' +
@@ -763,7 +763,7 @@ export function onboarding(s, link) {
   return (
     '<main id="content" class="welcome"><div class="welcome-brand">' +
     mark() +
-    'KinDay' + connectionStatus + '</div><div class="welcome-card' + (privateIntro ? ' private-welcome' : '') + '"><div class="welcome-art">' +
+    'Samdag' + connectionStatus + '</div><div class="welcome-card' + (privateIntro ? ' private-welcome' : '') + '"><div class="welcome-art">' +
     privateIntro + calendarArt() +
     '</div><div class="welcome-body">' +
     card +

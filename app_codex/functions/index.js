@@ -1,4 +1,4 @@
-import { usesFederation, workerCredentials } from './ai-identity.js';
+import { aiServiceAccount, usesFederation, workerCredentials } from './ai-identity.js';
 import { hostedProviders } from './ai-config.js';
 import { onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -157,7 +157,7 @@ export const processImport = onDocumentCreated(
     region,
     document: 'households/{h}/importJobs/{key}',
     secrets: Object.values(modelKeys),
-    ...(federated && process.env.KINDAY_AI_SERVICE_ACCOUNT ? { serviceAccount: process.env.KINDAY_AI_SERVICE_ACCOUNT } : {}),
+    ...(federated && aiServiceAccount() ? { serviceAccount: aiServiceAccount() } : {}),
     retry: true,
     timeoutSeconds: 150,
     memory: '512MiB',

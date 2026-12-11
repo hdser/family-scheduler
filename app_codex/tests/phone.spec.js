@@ -119,7 +119,7 @@ test.describe('Privacy notice appearance', { tag: '@description' }, () => {
         await notice.locator('a[href="/delete-account"]').click();
         await expect(notice).toHaveURL(/\/delete-account$/);
         await expect(notice.getByRole('heading', { level: 1, name: /^Delete/ })).toBeVisible();
-        await expect(notice.getByRole('link', { name: '← KinDay' })).toBeVisible();
+        await expect(notice.getByRole('link', { name: '← Samdag' })).toBeVisible();
         expect(await notice.getByRole('main').evaluate(el => el.getBoundingClientRect().width)).toBe(noticeWidth);
       }
       await expect(root).toHaveCSS('color-scheme', 'light');
@@ -1663,7 +1663,7 @@ test('a new family imports its baseline and compares a later board export withou
   await upload();
   await sheet.getByRole('button',{name:'Compare schedules',exact:true}).click();
   await expect(sheet).toContainText('Export · 08:45');
-  await expect(sheet).toContainText('KinDay · 09:00');
+  await expect(sheet).toContainText('Samdag · 09:00');
   await expect(sheet.getByRole('button',{name:'Import',exact:true})).toHaveCount(0);
   await sheet.getByRole('button',{name:'Choose another export'}).click();
   board.records.events.cup.meet = '09:00';
@@ -2007,42 +2007,41 @@ test('connection indicator follows the device across phone and desktop views @de
   await expect(state).toHaveText('Online');
 });
 
-test('launch icon moves its gold dot once and respects reduced motion @description', async ({page}) => {
-  // Hold the opening screen and its animation at the first frame for deterministic sampling.
+test('Samdag draws the opening mark once and respects reduced motion @description', async ({page}) => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   await page.route('**/main.js', async route => { await gate; await route.continue(); });
-  await page.route('**/style.css', async route => {
-    const response = await route.fetch();
-    await route.fulfill({response, body:await response.text() + '\n#app { animation-play-state: paused; }'});
-  });
   await page.emulateMedia({reducedMotion:'no-preference'});
   try {
     await page.goto('/', {waitUntil:'commit'});
+    await expect(page.locator('.launch-screen h1')).toHaveText('Samdag');
     const sun = page.locator('.launch-screen .brand-sun');
-    await expect.poll(() => sun.evaluate(el => el.getBBox().width)).toBe(16);
-    const positions = await sun.evaluate(el => {
+    await expect.poll(() => sun.evaluate(el => el.getBBox().width)).toBeGreaterThan(0);
+    const frames = await sun.evaluate(el => {
       const animation = document.querySelector('#app').getAnimations()[0];
+      animation.pause();
       const timing = animation.effect.getTiming();
-      const offsets = [0, .42, 1].map(fraction => {
+      const stroke = document.querySelector('.launch-screen .brand-stroke');
+      const values = [0, .35, 1].map(fraction => {
         animation.currentTime = fraction * timing.duration;
-        return new DOMMatrix(getComputedStyle(el).transform).m42;
+        return [parseFloat(getComputedStyle(stroke).strokeDashoffset), Number(getComputedStyle(el).opacity)];
       });
-      animation.finish();
-      return {offsets, iterations:timing.iterations};
+      return {values, duration:timing.duration, iterations:timing.iterations};
     });
-    expect(positions).toEqual({offsets:[0, -16, 0], iterations:1});
+    expect(frames.duration).toBe(2500);
+    expect(frames.iterations).toBe(1);
+    expect(frames.values[0]).toEqual([1, 0]);
+    expect(frames.values[1][0]).toBeGreaterThan(0);
+    expect(frames.values[1][0]).toBeLessThan(1);
+    expect(frames.values[1][1]).toBe(0);
+    expect(frames.values[2]).toEqual([0, 1]);
   } finally { release(); }
   await expect(page.locator('.connection-status')).toBeVisible();
-  const demo = page.getByRole('button', {name:'Explore the demo'});
-  if (await demo.isVisible()) await demo.click();
-  await page.getByRole('button', {name:'Calendar', exact:true}).click();
-  expect(await page.locator('#app').evaluate(el => el.getAnimations().length)).toBe(0);
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.reload();
   await expect(page.locator('.connection-status')).toBeVisible();
   await expect(page.locator('#app')).toHaveCSS('animation-name', 'none');
-  await expect(page.locator('.brand-mark:visible .brand-sun')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+  await expect(page.locator('.brand-mark:visible .brand-sun')).toHaveCSS('opacity', '1');
 });
 
 test('installed shell opens offline and Android shared text becomes a review draft', async ({
@@ -2549,7 +2548,7 @@ test('a parent reviews a team fixture, saves a portable copy and adds a possible
   await review();
   const download=page.waitForEvent('download');
   await sheet.getByRole('button',{name:'Save selected for an offline phone'}).click();
-  expect((await download).suggestedFilename()).toBe('kinday-fixtures.json');
+  expect((await download).suggestedFilename()).toBe('samdag-fixtures.json');
   await sheet.getByRole('button',{name:'Save crests only'}).click();
   await expect(sheet.getByRole('heading',{name:'Crests saved'})).toBeVisible();
   await sheet.getByRole('button',{name:'Done',exact:true}).click();

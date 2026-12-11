@@ -638,7 +638,7 @@ function draw() {
   document.title =
     (s.household
       ? { today: 'Today', calendar: 'Calendar', tasks: 'To-dos' }[ui.view] + ' · '
-      : '') + 'KinDay';
+      : '') + 'Samdag';
   if (stack.length && s.household) drawSheet();
   applyQuery();
 }
@@ -1166,7 +1166,7 @@ async function handle(t) {
   if (a === 'gmail-sync-enable') {
     const modal = stack.at(-1), household = s.household.id;
     const googleTab = window.open('about:blank','_blank');
-    if (!googleTab) throw Error('Allow KinDay to open the Google approval screen and try again.');
+    if (!googleTab) throw Error('Allow Samdag to open the Google approval screen and try again.');
     googleTab.opener = null;
     try {
       const url = await store.beginGoogleMailSync();
@@ -1196,7 +1196,7 @@ async function handle(t) {
     const shared = s.privateFamily && !s.localFamily;
     confirm(shared ? 'Disconnect Gmail for this family?' : 'Disconnect Gmail on this device?',
       'Remove ' + familyMailAddress(s) + ' and its saved senders ' + (shared ? 'from the household' : 'from this device') +
-      '? KinDay will stop checking this inbox. Existing events and Gmail messages stay where they are.', 'Disconnect Gmail', async () => {
+      '? Samdag will stop checking this inbox. Existing events and Gmail messages stay where they are.', 'Disconnect Gmail', async () => {
       if (s.household?.id !== household || s.user?.uid !== user) throw Error('Reopen the intended household first.');
       await store.disconnectGmailForwarding();
       back();
@@ -1248,7 +1248,7 @@ async function handle(t) {
   }
   if (a === 'export') {
     const data = await act('export');
-    if (await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'kinday-' + todayOf(s) + '.json'))
+    if (await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'samdag-' + todayOf(s) + '.json'))
       notify('Household export ready.');
     return;
   }
@@ -1312,7 +1312,7 @@ async function handle(t) {
   }
   if (a === 'share-invite') {
     try {
-      await navigator.share({ title: 'KinDay invitation', url: value });
+      await navigator.share({ title: 'Samdag invitation', url: value });
     } catch (error) {
       if (error.name !== 'AbortError') throw Error('Copy the invitation link to share it.');
     }
@@ -1387,7 +1387,7 @@ async function handle(t) {
     history.replaceState({ tsSession: sessionKey, depth: 0 }, '', '/');
     openedLink = '';
     draw();
-    notify('Your KinDay account was deleted.');
+    notify('Your Samdag account was deleted.');
     return;
   }
   if (['revoke-feed', 'revoke-widget', 'remove-member', 'leave-household'].includes(a)) {

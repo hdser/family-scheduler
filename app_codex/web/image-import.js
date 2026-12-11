@@ -78,7 +78,7 @@ export function imageImportView(s, u, m) {
         textarea('What should the AI look for? (optional)', 'imageDescription', m.imageDescription ?? m.draft?.imageDescription ?? '',
           'For example, “Only add Alva’s Friday practice from this chat.”', imageDescriptionLimit) + '</div>') +
       (reader.mode === 'hosted'
-        ? '<p class="hint">KinDay pays for the scan. Sending shares the selected images, description, any pasted message, family first names, profile types, date and time zone with ' +
+        ? '<p class="hint">Samdag pays for the scan. Sending shares the selected images, description, any pasted message, family first names, profile types, date and time zone with ' +
           aiNames[reader.provider] + '. You choose what goes on the calendar.</p>' +
           btn('Photo reader · ' + aiNames[reader.provider], 'import-reader', { cls: 'text-button' })
         : readerButton(s) + '<p class="hint">' + (readerFor(s).mode === 'personal'

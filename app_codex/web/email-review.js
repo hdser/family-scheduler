@@ -21,7 +21,7 @@ function emptyForwardedMail(address, hasMatches, sources) {
   const gmail = new URL('https://mail.google.com/mail/u/');
   gmail.searchParams.set('authuser', address.split('+')[0] + '@gmail.com');
   gmail.hash = 'search/' + encodeURIComponent('in:anywhere ' + familyMailQuery(address, sources));
-  const guidance = sources.length ? 'KinDay checked for original notices from ' + sources.join(', ') + ' and mail sent to ' + address + '.' : 'For a one-off notice, forward it to ' + address + ', then tap Refresh here.';
+  const guidance = sources.length ? 'Samdag checked for original notices from ' + sources.join(', ') + ' and mail sent to ' + address + '.' : 'For a one-off notice, forward it to ' + address + ', then tap Refresh here.';
   const message = hasMatches
     ? empty('Matching emails were dismissed', 'You hid these notices for this session.', 'mail')
     : empty(sources.length ? 'No matching emails to review' : 'No forwarded emails to review', guidance, 'mail');
@@ -113,7 +113,7 @@ export function emailCopiesView(s, eventId, date) {
     (status.classifications?.[pairKey({copy,original})] !== 'separate' || copy.hidden || keptSeparate(copy)));
   const message = waiting ? btn(waiting === 'anthropic' ? 'Connect Claude' : 'Connect OpenAI','import-reader',{cls:'button primary'}) :
     status.running ? '<p role="status">Your reader is matching invitations to the schedule…</p>' :
-    status.error ? '<p role="status">' + H(status.error) + ' KinDay will retry.</p>' : '';
+    status.error ? '<p role="status">' + H(status.error) + ' Samdag will retry.</p>' : '';
   return ['Matched invitations', message + (pairs.length ? pairs.map(({copy,original,unattributed}) => {
     const result = status.classifications?.[pairKey({copy,original})];
     const pending = !unattributed && automatic && eligiblePair({copy,original}) && !result;
@@ -258,7 +258,7 @@ export function emailReviewView(s, m) {
     return ['Review email', btn('Back to forwarded emails', 'back')];
   const hide = m.forwardedId ? btn('Hide for this session', 'hide-forwarded-mail', { cls: 'text-button' }) : '';
   if (!m.rows.length) return ['Review email', '<h3>No schedule items found</h3>' +
-    '<p>KinDay couldn’t identify an event or deadline in this message.</p>' + btn('Back to email', 'back') + hide];
+    '<p>Samdag couldn’t identify an event or deadline in this message.</p>' + btn('Back to email', 'back') + hide];
   return [m.imageReview ? 'Review image' : 'Review email', '<form data-form="email-selection"><p>Choose what to add to your household schedule.</p>' +
     (m.unreadImages ? '<p class="hint">Images with no recognized calendar items: ' + m.unreadImages + '.</p>' : '') +
     m.rows.map((row, i) => reviewRow(row, i, s)).join('') +

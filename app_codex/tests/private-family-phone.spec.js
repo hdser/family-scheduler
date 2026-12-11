@@ -319,7 +319,7 @@ test('a forward from an unlisted sender can be reviewed and saved to the family 
   const field = sheet.getByRole('textbox', { name: 'Household forwarding address' });
   await expect(field).toBeVisible();
   address = await field.inputValue();
-  expect(address).toMatch(/^fictional\.parent\+kinday-[a-f0-9]{12}@gmail\.com$/);
+  expect(address).toMatch(/^fictional\.parent\+samdag-[a-f0-9]{12}@gmail\.com$/);
   expect(await page.evaluate(() => window.fixtureScope)).toBe(expectedScope);
   await button(sheet, 'Share address').click();
   expect(await page.evaluate(() => window.fixtureShared)).toBe(address);
@@ -328,7 +328,7 @@ test('a forward from an unlisted sender can be reviewed and saved to the family 
   const download = page.waitForEvent('download');
   await button(sheet, 'Download Gmail filter').click();
   const filter = await download;
-  expect(filter.suggestedFilename()).toBe('kinday-gmail-filter.xml');
+  expect(filter.suggestedFilename()).toBe('samdag-gmail-filter.xml');
   const chunks = [];
   for await (const chunk of await filter.createReadStream()) chunks.push(chunk);
   const contents = Buffer.concat(chunks).toString('utf8');
@@ -405,7 +405,7 @@ test('independent encrypted households import the same source ID and compare onl
       if (tab === page) await expect(sheet).toContainText('1 identical');
       else {
         await expect(sheet).toContainText('Export · Choir recital');
-        await expect(sheet).toContainText('KinDay · Practice cup');
+        await expect(sheet).toContainText('Samdag · Practice cup');
       }
     }
     await expect(dialog(page)).not.toContainText('Practice cup');
@@ -608,9 +608,9 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   expect(selections).toBe(1);
   await page.evaluate(() => { window.blockChooser = true; });
   await button(page,'Reconnect Gmail').click();
-  await expect(page.locator('.gmail-connection-banner')).toContainText('Allow pop-ups for KinDay');
+  await expect(page.locator('.gmail-connection-banner')).toContainText('Allow pop-ups for Samdag');
   await visibility(true); await visibility(false);
-  await expect(page.locator('.gmail-connection-banner')).toContainText('Allow pop-ups for KinDay');
+  await expect(page.locator('.gmail-connection-banner')).toContainText('Allow pop-ups for Samdag');
   expect(selections).toBe(1);
   await openSettings(page, 'connections'); await sheet.getByRole('button',{name:/^Email forwarding/}).click();
   await expect(sheet.getByRole('status').filter({hasText:'Allow pop-ups'})).toBeVisible();

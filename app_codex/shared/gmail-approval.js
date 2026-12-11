@@ -105,11 +105,16 @@ function memberForward(headers, isMember) {
     (/^spf=pass\s/.test(result) && /\bsmtp\.mailfrom=([^\s;]+)/.exec(result)?.[1] === sender));
 }
 
-export function approvedForward(mail, address, trustedLabel, isMember = () => false) {
+// Gmail keeps the original label when an existing installation updates.
+export function automaticLabelIds(labels = []) {
+  return labels.filter(label => ['Samdag/Auto', 'KinDay/Auto'].includes(label.name) && label.id).map(label => label.id);
+}
+
+export function approvedForward(mail, address, trustedLabels = [], isMember = () => false) {
   const labels = mail.labelIds || [];
   const headers = mail.payload?.headers || [];
   return isFamilyForward(mail,address) && (
-    (trustedLabel && labels.includes(trustedLabel)) ||
+    labels.some(id => trustedLabels.includes(id)) ||
     (labels.includes('SENT') && headers.some(h => /^from$/i.test(h.name) && isMailboxOwner(h.value,address))) ||
     memberForward(headers, isMember)
   );

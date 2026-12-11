@@ -25,8 +25,8 @@ android {
         applicationId = if (personalAi) "app.family.teamsheet.localai" else "app.family.teamsheet.localonly"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = if (personalAi) "0.1.10-local-ai" else "0.1.10-local"
+        versionCode = 12
+        versionName = if (personalAi) "0.1.11-local-ai" else "0.1.11-local"
     }
     sourceSets.getByName("main") {
         manifest.srcFile(shell.file("src/main/AndroidManifest.xml"))
@@ -50,5 +50,5 @@ tasks.register<Copy>("standaloneApk") {
     dependsOn("assembleDebug")
     from(layout.buildDirectory.file("outputs/apk/debug/localOnly-debug.apk"))
     into(appRoot.dir("build/artifacts"))
-    rename { if (personalAi) "kinday-local-ai.apk" else "family-team-sheet-local-only.apk" }
+    rename { if (personalAi) "samdag-local-ai.apk" else "samdag-local-only.apk" }
 }

@@ -67,7 +67,7 @@ test('the existing board, attendance, all-day dates, and separate work destinati
   assert.equal(shift.summary,'Work · Central Library'); assert.equal(shift.colorId,undefined);
   assert.equal(shift.end.dateTime,'2026-12-15T13:30:00.000Z');
 });
-test('repair existing KinDay colors in place from tagged board sessions and distinguish family-wide activities',async () => {
+test('repair existing Samdag colors in place from tagged board sessions and distinguish family-wide activities',async () => {
   const data = household(), api = fixtureApi(), styleCache = {};
   data.people.push({id:'sibling',name:'Charlie',color:'#d50000'});
   data.events.push({...event,id:'practice',title:'Swim lesson',personIds:['sibling']},

@@ -44,7 +44,7 @@ function googleError(error) {
       pendingGoogleLink = { email, credential };
       return { linkEmail: email };
     }
-    throw Error('This address already has a KinDay account. Choose Continue with email to sign in.');
+    throw Error('This address already has a Samdag account. Choose Continue with email to sign in.');
   }
   const reason = {
     'auth/popup-blocked': 'Allow the Google sign-in window in your browser, then try again.',
@@ -63,7 +63,7 @@ export async function connectGoogle(password) {
     ({ user } = await signInWithEmailAndPassword(auth, link.email, password));
   } catch (error) {
     if (['auth/invalid-credential', 'auth/wrong-password'].includes(error.code))
-      throw Error('Check your existing KinDay password and try again.');
+      throw Error('Check your existing Samdag password and try again.');
     throw error;
   }
   try {
@@ -131,7 +131,7 @@ export async function verifyDeletion(uid, method, password) {
     if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(error.code)) return false;
     if (error.code === 'auth/user-mismatch') throw Error('Choose the Google account shown here.');
     if (['auth/invalid-credential', 'auth/wrong-password'].includes(error.code))
-      throw Error('Check your KinDay password and try again.');
+      throw Error('Check your Samdag password and try again.');
     throw error;
   }
   return true;
@@ -237,7 +237,7 @@ export async function foregroundNotifications() {
   onMessage(getMessaging(app), async (message) => {
     if (Notification.permission !== 'granted') return;
     const r = await navigator.serviceWorker.ready;
-    await r.showNotification(message.notification?.title || message.data?.title || 'KinDay', {
+    await r.showNotification(message.notification?.title || message.data?.title || 'Samdag', {
       body: message.notification?.body || message.data?.body,
       tag: message.data?.tag,
       data: { url: message.data?.url || message.fcmOptions?.link || '/' },

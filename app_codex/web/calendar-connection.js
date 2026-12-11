@@ -39,7 +39,7 @@ export function calendarConnection({clientId, readAgenda, visible, changed, comp
   async function run(manual = false) {
     if (pending) return pending;
     if (!key || !saved || !enabled || !authorized()) { publish(); throw Error('Reconnect Google Calendar and confirm the destinations to sync.'); }
-    if (!visible()) throw Error('Open KinDay while online to sync.');
+    if (!visible()) throw Error('Open Samdag while online to sync.');
     const current = generation, signal = controller.signal, choice = saved;
     const api = googleCalendarApi(auth.token,signal);
     const results = [], previousError = error;

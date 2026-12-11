@@ -1,13 +1,13 @@
 // Runs only in the import worker. Family input never selects an identity endpoint or audience.
 export const federationSettings = [
-  'KINDAY_AI_AUTH', 'KINDAY_AI_SERVICE_ACCOUNT', 'OPENAI_WIF_AUDIENCE', 'OPENAI_IDENTITY_PROVIDER_ID',
+  'SAMDAG_AI_AUTH', 'SAMDAG_AI_SERVICE_ACCOUNT', 'KINDAY_AI_AUTH', 'KINDAY_AI_SERVICE_ACCOUNT', 'OPENAI_WIF_AUDIENCE', 'OPENAI_IDENTITY_PROVIDER_ID',
   'OPENAI_SERVICE_ACCOUNT_ID', 'ANTHROPIC_WIF_AUDIENCE', 'ANTHROPIC_FEDERATION_RULE_ID',
   'ANTHROPIC_ORGANIZATION_ID', 'ANTHROPIC_WORKSPACE_ID',
 ];
 
 export function usesFederation(env = process.env) {
-  const mode = env.KINDAY_AI_AUTH || 'api-key';
-  if (!['federation', 'api-key'].includes(mode)) throw Error('Unknown KINDAY_AI_AUTH value.');
+  const mode = env.SAMDAG_AI_AUTH || env.KINDAY_AI_AUTH || 'api-key';
+  if (!['federation', 'api-key'].includes(mode)) throw Error('Unknown SAMDAG_AI_AUTH value.');
   return mode === 'federation';
 }
 
@@ -39,9 +39,13 @@ function exchangeConfig(provider, env) {
   throw Error('Configure workload identity for the selected AI provider.');
 }
 
+export function aiServiceAccount(env = process.env) {
+  return env.SAMDAG_AI_SERVICE_ACCOUNT || env.KINDAY_AI_SERVICE_ACCOUNT;
+}
+
 export function validateFederation(providers, env = process.env) {
   if (!usesFederation(env)) return;
-  if (!env.KINDAY_AI_SERVICE_ACCOUNT) throw Error('Set KINDAY_AI_SERVICE_ACCOUNT to the import worker service account.');
+  if (!aiServiceAccount(env)) throw Error('Set SAMDAG_AI_SERVICE_ACCOUNT to the import worker service account.');
   for (const provider of providers) exchangeConfig(provider, env);
 }
 

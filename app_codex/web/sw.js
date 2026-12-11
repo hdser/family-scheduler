@@ -143,13 +143,13 @@ self.addEventListener('push', (event) => {
         url.searchParams.get('household') !== active.split(':').at(-1)
       )
         return;
-      const title = n.title || d.title || 'KinDay', detail = n.body || d.body || '';
+      const title = n.title || d.title || 'Samdag', detail = n.body || d.body || '';
       const task = url.searchParams.get('task'), id = task || url.searchParams.get('event');
       const batch = {id:'push:' + (d.tag || p.messageId || crypto.randomUUID()),at:Date.now(),count:1,
         lines:[{title,detail,...(id ? {id,group:task ? 'todos' : 'events',reminder:true} : {})}]};
       await self.registration.showNotification(title, {
         body: n.body || d.body,
-        icon: '/icons/icon-192.png',
+        icon: '/icons/samdag-192.png',
         tag: d.tag || d.occurrenceId,
         data: { url: url.href },
       });
@@ -171,7 +171,7 @@ self.addEventListener('message', event => {
     const active = await localGet('activeScope');
     if (!active || active !== m.scope || !await localGet('update-alerts:' + active)) return;
     await self.registration.showNotification(m.title,{
-      body:m.body,tag:'kinday-updates',icon:'/icons/icon-192.png',
+      body:m.body,tag:'kinday-updates',icon:'/icons/samdag-192.png',
       data:{update:m.id,scope:active,client:event.source.id,url:'/?notifications=1'},
     });
   })());

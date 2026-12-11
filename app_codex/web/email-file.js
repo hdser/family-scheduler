@@ -35,7 +35,7 @@ export async function readEmailFile(file) {
         mail.attachments[0].mimeType === 'message/rfc822')
       mail = await PostalMime.parse(mail.attachments[0].content, options);
   } catch {
-    throw Error('KinDay could not read this email file. You can paste the original message instead.');
+    throw Error('Samdag could not read this email file. You can paste the original message instead.');
   }
   const body = mail.text?.trim() || (mail.html && plainBody(mail.html));
   if (!body) throw Error('This email has no readable message text. If the schedule is in an image, import the image.');

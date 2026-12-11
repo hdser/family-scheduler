@@ -1,4 +1,4 @@
-import { approvedDirectNotice, approvedForward, familyMailQuery, isFamilyForward, isFamilyGmailAddress } from '../shared/gmail-approval.js';
+import { automaticLabelIds, approvedDirectNotice, approvedForward, familyMailQuery, isFamilyForward, isFamilyGmailAddress } from '../shared/gmail-approval.js';
 import { addressParser, decodeWords } from 'postal-mime';
 import { plainBody } from './email-file.js';
 
@@ -20,7 +20,7 @@ export function newGmailAddress(mailbox, tag) {
     tag = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
   }
   if (!/^[a-f0-9]{24}$/u.test(tag)) throw Error('Reconnect Gmail to create the household address.');
-  return (local.length > 30 ? local.replaceAll('.', '') : local) + '+kinday-' + tag.slice(0, 12) + '@gmail.com';
+  return (local.length > 30 ? local.replaceAll('.', '') : local) + '+samdag-' + tag.slice(0, 12) + '@gmail.com';
 }
 
 export function existingGmailAddress(mailbox, tag) {
@@ -70,7 +70,7 @@ async function gmailGet(token, path, params, signal) {
     }
     if (response.status === 404) message = 'This email is no longer available.';
     if (response.status === 429) message = 'Gmail is busy. Try again in a moment.';
-    if (response.status >= 500) message = 'Gmail is temporarily unavailable. KinDay will retry.';
+    if (response.status >= 500) message = 'Gmail is temporarily unavailable. Samdag will retry.';
     throw Object.assign(new GmailRequestError(message, response.status, path), {reconnect});
   }
   // An empty search with a partial fields projection can return no body at all.
@@ -207,12 +207,12 @@ function automaticMessageReader(token,address,{from,end},signal,isMember,sources
       const meta = await gmailGet(token,path,fields,signal);
       const received = Number(meta.internalDate);
       if (meta.id !== id || !Number.isFinite(received) || received < from || received >= end) return;
-      let approvedLabel;
-      if (!approvedDirectNotice(meta,sources) && !approvedForward(meta,address,'',isMember)) {
+      let approvedLabel = [];
+      if (!approvedDirectNotice(meta,sources) && !approvedForward(meta,address,[],isMember)) {
         if (isFamilyForward(meta,address)) {
           ensure();
           labelRequest ||= gmailGet(token,'labels',new URLSearchParams({fields:'labels(id,name)'}),signal)
-            .then(labels => labels.labels?.find(label => label.name === 'KinDay/Auto')?.id || '');
+            .then(labels => automaticLabelIds(labels.labels));
           approvedLabel = await labelRequest;
         }
         if (!approvedForward(meta,address,approvedLabel,isMember)) {

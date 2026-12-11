@@ -1,7 +1,7 @@
 import { btn, canEdit, H, icon, isOwner, privacyLink } from './ui.js';
 import { canUseFamilyGmail, firstEmailGuide } from './gmail-forwarding-ui.js';
 
-export const guideTitle = 'How KinDay works';
+export const guideTitle = 'How Samdag works';
 
 function topic(id, title, steps, action) {
   const rows = steps.map(([glyph, label, detail]) =>
@@ -48,9 +48,9 @@ function emailSteps(s) {
   const paste = btn('Add from email', 'describe', { value: 'email' });
   if (!s.deviceOnly && canUseFamilyGmail(s)) return {
     steps: [
-      ['inbox', 'Connect one family inbox', 'In Email forwarding, the owner chooses “Connect family Gmail.” Google grants read-only access to the whole selected mailbox. Your existing Gmail address works. Reuse your existing plus tag or let KinDay create one. Add a club email address or domain to read its original notices while the app is open. A domain includes all of its sending addresses and subdomains.'],
+      ['inbox', 'Connect one family inbox', 'In Email forwarding, the owner chooses “Connect family Gmail.” Google grants read-only access to the whole selected mailbox. Your existing Gmail address works. Reuse your existing plus tag or let Samdag create one. Add a club email address or domain to read its original notices while the app is open. A domain includes all of its sending addresses and subdomains.'],
       ['mail', 'Forward the whole message', 'Copy the family address. Everyone can forward to it from their own email app, even while the calendar is closed.'],
-      ['tasks', 'Turn on checks', 'KinDay checks about every five minutes while open. Clear notices from recognized family emails are added automatically. Use “Review forwarded mail” for other notices. Under Email & calendars, Import reader lets you choose on-device rules or use your own AI key for approved forwards.'],
+      ['tasks', 'Turn on checks', 'Samdag checks about every five minutes while open. Clear notices from recognized family emails are added automatically. Use “Review forwarded mail” for other notices. Under Email & calendars, Import reader lets you choose on-device rules or use your own AI key for approved forwards.'],
     ], action: btn('Email forwarding', 'forwarding') + (isOwner(s) ? firstEmailGuide : '') + (canEdit(s) ? paste : ''),
   };
   if (s.mode === 'firebase' && !s.spark && s.settings?.forwardingAvailable !== false && canEdit(s)) return {

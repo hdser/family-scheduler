@@ -1069,7 +1069,7 @@ async function action(name, p = {}) {
   return result;
 }
 async function privateClient(householdId) {
-  if (!runtime.spark || !runtime.firebase) throw Error('Open the shared KinDay installation to sync a family.');
+  if (!runtime.spark || !runtime.firebase) throw Error('Open the shared Samdag installation to sync a family.');
   const { privateCloud } = await import('./private-cloud.js');
   return privateCloud(runtime.firebase, { householdId, ...(runtime.emulators ? { emulatorHost: location.hostname } : {}) });
 }
@@ -1288,7 +1288,7 @@ export const store = {
     const current = scope;
     if (!current || !state.household) throw Error('Open a household to change notifications.');
     if (enabled && (!globalThis.Notification || !navigator.serviceWorker || await Notification.requestPermission() !== 'granted'))
-      throw Error('Allow KinDay notifications in your browser or phone settings. You can also read updates in KinDay.');
+      throw Error('Allow Samdag notifications in your browser or phone settings. You can also read updates in Samdag.');
     if (current !== scope) return;
     await localSet('update-alerts:' + current,enabled);
     if (current === scope) { state.updateAlerts = enabled; notify(); }

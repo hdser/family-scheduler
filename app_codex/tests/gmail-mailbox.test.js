@@ -19,7 +19,7 @@ test('family senders need an exact address and a matching Gmail authentication r
   function accepted(from, authentication, recipient = alias) {
     const mail = envelope('member','To',recipient);
     mail.payload.headers.push({name:'From', value:from}, ...authentication.map(value => ({name:'Authentication-Results',value})));
-    return approvedForward(mail,alias,'',address => roster.has(address));
+    return approvedForward(mail,alias,[],address => roster.has(address));
   }
   const pass = 'mx.google.com; dmarc=pass (p=REJECT) header.from=example.org';
   assert.ok(accepted('Robin <Robin@Example.org>',[pass]));
@@ -93,7 +93,7 @@ test('the receiving address uses a unique opaque tag and a verified personal Gma
     return { emailAddress: 'Demo.Parent@Gmail.com' };
   });
   assert.equal(await gmailMailboxProfile('simulated-token'), mailbox);
-  assert.equal(alias, 'demo.parent+kinday-' + tag.slice(0,12) + '@gmail.com');
+  assert.equal(alias, 'demo.parent+samdag-' + tag.slice(0,12) + '@gmail.com');
   assert.notEqual(newGmailAddress(mailbox), newGmailAddress(mailbox));
   assert.throws(() => newGmailAddress('teacher@school.example'), /personal Gmail/);
   assert.throws(() => newGmailAddress(mailbox, 'invalid'), /Reconnect/);
@@ -282,6 +282,7 @@ test('on-device checks isolate approved forwards, bound the window and preserve 
   const from = Date.parse(sent), end = from + 60000, opened = [], received = [];
   const samples = {
     self:envelope('self','To',alias,['SENT']), trusted:envelope('trusted','To',alias,['family-label']),
+    legacy:envelope('legacy','To',alias,['original-label']),
     old:envelope('old','To',alias,['SENT']), other:envelope('other','To',mailbox,['SENT']),
     spoof:envelope('spoof','To',alias,['INBOX']), changed:envelope('changed','To',alias,['family-label']),
     next:envelope('next','To',alias,['SENT']),
@@ -289,7 +290,9 @@ test('on-device checks isolate approved forwards, bound the window and preserve 
   samples.old.internalDate = String(from-1); samples.next.internalDate = String(end);
   for(const sample of Object.values(samples)) sample.payload.headers.push({name:'From',value:mailbox});
   mockApi(t,url=>{
-    if(url.pathname.endsWith('/labels')) return {labels:[{name:'KinDay/Auto',id:'family-label'}]};
+    if(url.pathname.endsWith('/labels')) return {labels:[
+      {name:'Samdag/Auto',id:'family-label'}, {name:'KinDay/Auto',id:'original-label'},
+    ]};
     if(url.pathname.endsWith('/messages')) {
       assert.match(url.searchParams.get('q'),new RegExp('after:'+(from/1000-1)+' before:'+end/1000));
       return {messages:Object.keys(samples).map(id=>({id})),nextPageToken:'more'};
@@ -303,7 +306,7 @@ test('on-device checks isolate approved forwards, bound the window and preserve 
   });
   const window = {from,end};
   assert.equal(await readAutomaticPage('simulated-token',alias,window,m=>received.push(m.id)),'more');
-  assert.deepEqual(opened,['self','trusted','changed']);
-  assert.deepEqual(received,['self','trusted']);
+  assert.deepEqual(opened,['self','trusted','legacy','changed']);
+  assert.deepEqual(received,['self','trusted','legacy']);
   await assert.rejects(readAutomaticPage('simulated-token',alias,window,()=>{throw Error('save failed');}),/save failed/);
 });

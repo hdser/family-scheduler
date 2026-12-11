@@ -35,7 +35,7 @@ function configuration() {
   const gmailClientId = process.env.GMAIL_WEB_CLIENT_ID || '';
   if (gmailClientId && !/^[a-z0-9-]+\.apps\.googleusercontent\.com$/.test(gmailClientId))
     throw Error('GMAIL_WEB_CLIENT_ID must be a public Google OAuth web client ID.');
-  const gmailSyncDeployment = process.env.KINDAY_GMAIL_DEPLOYMENT || '';
+  const gmailSyncDeployment = process.env.SAMDAG_GMAIL_DEPLOYMENT || process.env.KINDAY_GMAIL_DEPLOYMENT || '';
   if (gmailSyncDeployment && !/^[a-zA-Z0-9_-]{20,150}$/.test(gmailSyncDeployment)) throw Error('Invalid Google sync web app deployment ID.');
   return { firebase, emulators, spark, gmailClientId, gmailSyncDeployment, vapidKey: process.env.WEB_PUSH_VAPID_KEY || '' };
 }
@@ -100,6 +100,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
       },
     ],
   });
+  await rm(join(publicDir, 'icons'), { recursive: true, force: true });
   for (const file of ['index.html', 'style.css', 'appearance.js', 'manifest.webmanifest', 'icons']) {
     await cp(join(root, 'web', file), join(publicDir, file), { recursive: true });
   }
@@ -115,12 +116,12 @@ export async function buildApp({ server = true, output, preview = false, emulato
     const license = await readFile(join(root,'node_modules/@noble/ciphers/LICENSE'),'utf8');
     const approval = await readFile(join(root,'google-sync/approval.html'),'utf8');
     const project = JSON.stringify({projectId:config.firebase.projectId,apiKey:config.firebase.apiKey});
-    await build({...options, entryPoints:['google-sync/runner.js'], format:'iife', globalName:'KinDayRunner', target:'es2020',
+    await build({...options, entryPoints:['google-sync/runner.js'], format:'iife', globalName:'SamdagRunner', target:'es2020',
       banner:{js:'/* ' + license + ' */'}, footer:{js:[
-        'function doGet(){return HtmlService.createHtmlOutput(' + JSON.stringify(approval) + ').setTitle("KinDay Gmail sync").addMetaTag("viewport","width=device-width, initial-scale=1");}',
-        'function previewFamilyMail(family,key){return KinDayRunner.previewFamily(' + project + ',family,key);}',
-        'function enableFamilyMail(family,key){return KinDayRunner.enableFamily(' + project + ',family,key);}',
-        'function checkFamilyMail(){KinDayRunner.checkFamilies();}'
+        'function doGet(){return HtmlService.createHtmlOutput(' + JSON.stringify(approval) + ').setTitle("Samdag Gmail sync").addMetaTag("viewport","width=device-width, initial-scale=1");}',
+        'function previewFamilyMail(family,key){return SamdagRunner.previewFamily(' + project + ',family,key);}',
+        'function enableFamilyMail(family,key){return SamdagRunner.enableFamily(' + project + ',family,key);}',
+        'function checkFamilyMail(){SamdagRunner.checkFamilies();}'
       ].join('\n')}, outfile:join(dir,'Code.gs')});
     await cp(join(root,'google-sync/appsscript.json'),join(dir,'appsscript.json'));
     await rm(join(publicDir,'google-sync'), {recursive:true,force:true});
@@ -202,7 +203,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
     if (process.argv.includes('--release')) {
       validateFederation(hostedProviders());
       const envNames = ['APP_ORIGIN', 'FORWARD_DOMAIN',
-        ...[...federationSettings, 'KINDAY_AI_PROVIDERS','ANTHROPIC_MODEL','OPENAI_MODEL'].filter(name => process.env[name])];
+        ...[...federationSettings, 'SAMDAG_AI_PROVIDERS','KINDAY_AI_PROVIDERS','ANTHROPIC_MODEL','OPENAI_MODEL'].filter(name => process.env[name])];
       for (const name of envNames)
         if (!process.env[name] || /[\r\n]/.test(process.env[name]))
           throw Error('Missing or invalid production environment variable ' + name);
@@ -230,7 +231,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   const config = await buildApp({ server: !process.argv.includes('--web-only') });
   console.log(
-    'Built KinDay (' +
+    'Built Samdag (' +
       (config.localOnly ? 'local only' : config.emulators ? 'emulators' : config.spark ? 'Firebase Spark' : config.firebase ? 'Firebase' : 'fictional demo') +
       ').',
   );

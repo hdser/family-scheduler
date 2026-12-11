@@ -1,1 +1,1 @@
-Open KinDay.command
+Open Samdag.command

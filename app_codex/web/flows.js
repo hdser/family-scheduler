@@ -1228,7 +1228,7 @@ function settings(s, group) {
     section('Your privacy', attrs([['Calendar storage', storage], ['Import reader', readerLabel(s)],
       ['Edition', s.deviceOnly ? (s.personalAi ? 'Android · on-device calendar with optional AI' : 'Android · fully offline') : ''],
       ['Photo reader', photoReader.mode === 'hosted' && readerFor(s).mode === 'rules' ?
-        (photoReader.provider === 'anthropic' ? 'Claude' : 'OpenAI') + ' · paid by KinDay' : '']]) + privacyLink)];
+        (photoReader.provider === 'anthropic' ? 'Claude' : 'OpenAI') + ' · paid by Samdag' : '']]) + privacyLink)];
 }
 function members(s) {
   const owner = isOwner(s);
@@ -1315,14 +1315,14 @@ function forwarding(s, m) {
     return ['Set up a Gmail filter',
       section('Add your address', '<p>On a computer, open the Gmail account that receives the notices. Choose <b>Add a forwarding address</b> and paste this address.</p>' +
         copyBox(addr, 'Copy address', 'Your forwarding address') + external('Open Gmail forwarding settings', 'https://mail.google.com/mail/#settings/fwdandpop')) +
-      section('Confirm in Gmail', '<p>After Gmail sends a confirmation, check for it here using the same KinDay account.</p>' +
+      section('Confirm in Gmail', '<p>After Gmail sends a confirmation, check for it here using the same Samdag account.</p>' +
         (verify ? (verify.code ? copyBox(verify.code, 'Copy code', 'Gmail confirmation code') : '') + external('Confirm address with Google', verify.url) : '') +
         btn('Check for confirmation', 'refresh-forwarding', { disabled: s.online === false })) +
       section('Choose a sender', '<form data-form="gmail-filter" data-recipient="' + H(addr) + '">' +
         field('Sender email', 'sender', { type: 'email', value: m.sender || '', required: true, attrs: 'maxlength="254" placeholder="coach@example.com"' }) +
         submit('Download Gmail filter') + '</form><p>After confirming your address in Gmail, open <b>Import filters</b>, choose the downloaded XML, review the sender and click <b>Create filters</b>. Leave forwarding for all mail turned off.</p>' +
         external('Open Gmail filters', 'https://mail.google.com/mail/#settings/filters') +
-        '<section class="form-section"><h3>Set up manually or stop forwarding</h3><p>In Gmail search options, enter the sender under <b>From</b>, choose <b>Create filter</b> and select <b>Forward it to</b> with your KinDay address. To stop, delete that filter.</p></section>')];
+        '<section class="form-section"><h3>Set up manually or stop forwarding</h3><p>In Gmail search options, enter the sender under <b>From</b>, choose <b>Create filter</b> and select <b>Forward it to</b> with your Samdag address. To stop, delete that filter.</p></section>')];
   }
   let body = section('Your forwarding address', copyBox(addr, 'Copy address', 'Your forwarding address') +
     '<p>Open a message in your mail app, choose <b>Forward</b> and paste this address. Check the household inbox for the result.</p>') +
@@ -1425,15 +1425,15 @@ function feeds(s) {
 }
 function offlineStatus(s) {
   if (s.deviceOnly) return 'Ready to open offline. Your calendar is saved on this device.';
-  if (s.offlineLaunch === 'unavailable') return 'Offline setup is incomplete. Reopen KinDay while connected.';
-  if (s.offlineLaunch !== 'ready') return 'Preparing KinDay for offline use. Keep it open until it is ready.';
+  if (s.offlineLaunch === 'unavailable') return 'Offline setup is incomplete. Reopen Samdag while connected.';
+  if (s.offlineLaunch !== 'ready') return 'Preparing Samdag for offline use. Keep it open until it is ready.';
   if (s.localFamily || s.mode === 'demo' || (s.trustedDevice ?? s.settings?.trustedDevice))
     return 'Ready to open offline. Your calendar is saved on this device.';
-  return 'KinDay can open offline. Trust this device to save your calendar here.';
+  return 'Samdag can open offline. Trust this device to save your calendar here.';
 }
 function devices(s) {
   if (s.localFamily) return ['Offline access',
-    '<p role="status">' + H(offlineStatus(s)) + '</p><p>Close KinDay, switch on airplane mode and open the home-screen icon to try it.</p>'];
+    '<p role="status">' + H(offlineStatus(s)) + '</p><p>Close Samdag, switch on airplane mode and open the home-screen icon to try it.</p>'];
   const cfg = s.settings || {},
     p = cfg.preferences || cfg,
     trust = s.trustedDevice ?? cfg.trustedDevice,
@@ -1487,7 +1487,7 @@ function widgets(s, code = '') {
     'Android widget',
     section(
       'Pair a widget',
-      '<p>Add the KinDay widget on your Android home screen. Enter the code it shows to give that widget read-only schedule access.</p><form data-form="widget">' +
+      '<p>Add the Samdag widget on your Android home screen. Enter the code it shows to give that widget read-only schedule access.</p><form data-form="widget">' +
         field('Pairing code', 'code', {
           value: code,
           required: true,
@@ -1556,7 +1556,7 @@ export function modalContent(s, u, m) {
       return ['Review school notice','<form data-form="school-notice"><h3>' + H(m.title) + '</h3>' +
         attrs([['Household',s.household.name],['Starts',displayDateTime(m.start)],['Notes',m.notes]]) +
         selectField('Student','student',options([['','Choose a student'],...s.people.filter(p => p.kind !== 'adult').map(p => [p.id,p.name])],m.student)) +
-        '<p class="hint">KinDay checks this date for an existing event before saving.</p>' + save('Open or add to calendar') + '</form>'];
+        '<p class="hint">Samdag checks this date for an existing event before saving.</p>' + save('Open or add to calendar') + '</form>'];
     case 'fixtures':
       return possibleEventPicker(s, m);
     case 'event':
@@ -1705,7 +1705,7 @@ export function modalContent(s, u, m) {
     case 'confirm-deletion':
       return [
         'Delete your account?',
-        '<p>This permanently deletes the KinDay account for <strong>' + H(s.user?.email) +
+        '<p>This permanently deletes the Samdag account for <strong>' + H(s.user?.email) +
         '</strong> and signs you out. Any household where you are the only member, including its schedule, will also be deleted. Other households keep their schedules.</p>' +
         (s.pending?.length || s.conflicts?.length ? '<p>Unsynced edits on this device will be discarded.</p>' : '') +
         '<div class="actions">' + btn('Cancel', 'back') +
@@ -1834,7 +1834,7 @@ export function modalContent(s, u, m) {
           '</form>',
       ];
     default:
-      return ['KinDay', empty('Unavailable')];
+      return ['Samdag', empty('Unavailable')];
   }
 }
 export async function submitFlow({ store, s, u, m, open, back, close, notify }, form, submitter) {
@@ -1886,7 +1886,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     if ((!familyGmail && !direct) || !recipient || form.dataset.recipient !== recipient)
       throw Error('Open Email forwarding to check your receiving address.');
     const xml = gmailFilterXml(v('sender'), recipient);
-    if (await saveFile(new Blob([xml], { type: 'application/xml' }), 'kinday-gmail-filter.xml'))
+    if (await saveFile(new Blob([xml], { type: 'application/xml' }), 'samdag-gmail-filter.xml'))
       notify('Filter file ready to import in Gmail.');
     return;
   }
