@@ -1,3 +1,4 @@
+import { endingEdit } from '../shared/series-endings.js';
 import { publicSenderTeam } from './club-symbols.js';
 import { clearReader, personalRows, readerFor, readerSelection } from './import-reader.js';
 import { mailReconciliation } from './mail-reconciliation.js';
@@ -1587,6 +1588,30 @@ export const store = {
     check();
     if (gmail.settings?.address) gmail.scheduleReset();
     return { changed };
+  },
+  async endWeeklySeries(edits) {
+    writable();
+    const active = epoch;
+    for (const {original,to} of edits) {
+      if (!['routine','timetable'].includes(original.collection)) throw Error('Choose a weekly activity.');
+      endingEdit(state[original.collection].find(row=>row.id === original.id),original,to);
+    }
+    if (state.mode === 'demo') return mutateDemo(data=>{
+      for (const {original,to} of edits) {
+        const rows = data[original.collection], i = rows.findIndex(row=>row.id === original.id);
+        rows[i] = endingEdit(rows[i],original,to);
+      }
+    });
+    if (privateSession && (state.localFamily || (privateOnline && state.online && !state.pending.length)))
+      return privateSession.writeBatch(edits.map(({original,to})=>({collection:original.collection,id:original.id,
+        edit:current=>endingEdit(current,original,to)})));
+    // Other households and offline devices use their normal conflict-aware edit queue.
+    for (const {original,to} of edits) {
+      if (epoch !== active) throw Error('Reopen this change in the original household.');
+      const current = state[original.collection].find(row=>row.id === original.id);
+      if (endingEdit(current,original,to) !== current)
+        await queue(original.collection,original.id,{to},false,{to:original.to || null});
+    }
   },
   async importSchedule(input) {
     if (!state.household || state.role !== 'owner' || state.accountClosing || state.deletingAccount)

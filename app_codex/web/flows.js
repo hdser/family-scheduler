@@ -1,3 +1,5 @@
+import { asksToEndSeries } from '../shared/series-endings.js';
+import { reviewSeriesEndings, saveSeriesEndings, seriesEndingsView } from './series-endings.js';
 import { mailChangeView, saveMailChange } from './mail-change.js';
 import { taskHistoryFor } from '../shared/task-status.js';
 import { emailCopies, pairKey } from './notice-matches.js';
@@ -1591,6 +1593,7 @@ export function modalContent(s, u, m) {
         return ['Change people', '<p>Open the event in a household you can edit.</p>'];
       return ['Change people', '<form data-form="event-people"><h3>' + H(m.original.title) + '</h3>' +
         personCheckboxes(s,persons(m.original)) + submit('Save people') + '</form>'];
+    case 'series-endings': return seriesEndingsView(s,m);
     case 'mail-change': return mailChangeView(s,m);
     case 'ai-review': return aiReviewView(s, m);
     case 'email-review':
@@ -1918,6 +1921,16 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     if (!personIds.every(id => s.people.some(p => p.id === id))) throw Error('The family profiles changed. Open the event again.');
     await store.patch('events',m.id,{personIds},{personIds:m.original.personIds ?? null});
     if (m.household === s.household?.id && m.user === s.user?.uid) back();
+    return;
+  }
+  if (type === 'series-endings') return saveSeriesEndings({s,m,store,close,notify},f);
+  if (type === 'description' && asksToEndSeries(v('description'))) {
+    const reader = readerFor(s);
+    if (reader.needsKey) return open({name:'import-reader'});
+    if (reader.mode === 'personal' && s.online === false) throw Error('Reconnect to use the AI reader. Your description is still here.');
+    const review = await reviewSeriesEndings(s,v('description'),reader);
+    if (s.household?.id === review.household && s.user?.uid === review.user && canEdit(s) &&
+        (reader.mode === 'rules' || reader === readerFor(s))) open(review);
     return;
   }
   if (type === 'mail-change') return saveMailChange({s,m,store,open,notify}, f);

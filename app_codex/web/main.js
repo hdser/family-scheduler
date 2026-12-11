@@ -1,5 +1,5 @@
 import { emailCopies } from './notice-matches.js';
-import { changeSheet } from './mail-change.js';
+import { changeSheet, mailChangeOptions } from './mail-change.js';
 import { checkClaudeForm, readerFor, readWithAi } from './import-reader.js';
 import { ReaderRequestError } from '../shared/ai-extract.js';
 import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
@@ -1504,6 +1504,11 @@ function currentSymbolSearch(target, page = 0) {
   results.innerHTML = symbolResults(s, m);
 }
 document.addEventListener('input', (e) => {
+  if (e.target.name === 'mailChangeSearch' && e.target.form?.dataset.form === 'mail-change') {
+    const m = stack.at(-1);
+    m.search = e.target.value;
+    e.target.form.elements.mailChangeTarget.innerHTML = mailChangeOptions(s,m);
+  }
   updateMemberColor(e.target);
   if (e.target.form?.dataset.form === 'reader-settings') {
     const status = e.target.form.querySelector('[data-claude-test]');

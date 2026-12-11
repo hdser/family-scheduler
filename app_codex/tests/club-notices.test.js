@@ -311,3 +311,12 @@ test('saved bilingual meeting notices appear once without a Gmail or model sessi
   s.events[0] = {...briefing,title:'Birch HC volunteer training meeting for Sommarcupen'};
   assert.equal(rows().length,4);
 });
+
+test('the event correction picker limits results and searches beyond the first eight', async () => {
+  const {mailChangeOptions} = await import('../web/mail-change.js');
+  const events = Array.from({length:137},(_,i)=>({id:'e'+i,title:'Piano lesson '+i,start:'2026-12-11T09:00'}));
+  const s = {events,people:[]}, m = {proposal:{fields:{title:'Piano lesson'}}};
+  assert.equal((mailChangeOptions(s,m).match(/<option/g) || []).length,9);
+  assert.match(mailChangeOptions(s,{...m,search:'lesson 136'}),/value="e136"/);
+  assert.doesNotMatch(mailChangeOptions(s,{...m,search:'rugby'}),/value="e\d+"/);
+});

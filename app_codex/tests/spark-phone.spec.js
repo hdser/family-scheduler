@@ -1064,6 +1064,70 @@ test('a parent repairs daily camp hours on an existing event and opens its Thurs
   await expect(sheet.getByText('All day',{exact:true})).toBeVisible();
 });
 
+test('two swim series end together from one description on the phone', async ({page}) => {
+  await page.clock.setFixedTime(new Date('2026-12-11T09:00:00Z'));
+  const records = {
+    people:{robin:{name:'Robin',kind:'child'},alex:{name:'Alex',kind:'child'}},
+    routine:{crawl:{label:'Crawl 1',kid:'robin',day:1,start:'19:30',end:'20:15'},
+      lessons:{label:'Simträning · Sjöstjärnor',kid:'alex',day:7,start:'11:15',end:'12:00'},
+      volley:{label:'Volleyball',kid:'robin',day:1,start:'16:45',end:'18:00'}},
+    events:Object.fromEntries(Array.from({length:70},(_,i)=>['art'+i,{title:'Art meeting '+i,start:'2026-12-18'}]))
+  };
+  let calls = 0;
+  await page.route('https://api.anthropic.com/v1/messages',route=>{
+    calls++;
+    const req = route.request().postDataJSON(), input = JSON.parse(req.messages[0].content[0].text);
+    expect(req.tools[0].name).toBe('end_weekly_series');
+    expect(input.householdToday).toBe('2026-12-11');
+    expect(input.weeklySeries.map(r=>r.activity).sort()).toEqual(['Crawl 1','Simträning · Sjöstjärnor']);
+    return route.fulfill({json:{stop_reason:'tool_use',content:[{type:'tool_use',name:'end_weekly_series',input:{
+      changes:input.weeklySeries.map(r=>({series:r.series,through:r.people[0] === 'Robin' ? '2026-12-11' : '2026-12-13',certain:true}))}}]}});
+  });
+  await page.goto('/');
+  await button(page,'Create a private household').click();
+  const sheet = dialog(page);
+  await sheet.getByLabel('Household name').fill('Swim fixture family');
+  await button(sheet,'Create household').click();
+  await expect(sheet).toBeHidden();
+  await openSettings(page,'files');
+  await sheet.locator('[data-action=schedule-import]').click();
+  await sheet.getByLabel('Schedule or logo file').setInputFiles({name:'fixture.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify({format:'family-team-sheet',version:1,records}))});
+  await button(sheet,'Preview import').click();
+  await button(sheet,'Import').click();
+  await button(sheet,'Done').click();
+  await openSettings(page,'connections');
+  await sheet.locator('[data-action=import-reader]').click();
+  await sheet.locator('[name=reader]').selectOption('personal-anthropic');
+  await sheet.getByLabel('Anthropic API key').fill('fixture-only-series');
+  await button(sheet,'Use this reader').click();
+  if (await sheet.isVisible()) await button(sheet,'Close').click();
+  await button(page,'Add to the schedule').click();
+  await button(sheet,'Describe an event').click();
+  await sheet.getByLabel('What’s happening?').fill('The swimming events for Robin ended this week and for Alex this Sunday is the last one. Update the schedule.');
+  await button(sheet,'Fill in details').click();
+  await expect(sheet.getByRole('heading',{name:'End weekly activities'})).toBeVisible();
+  await expect(sheet.getByRole('checkbox')).toHaveCount(2);
+  await expect(sheet.getByRole('combobox')).toHaveCount(0);
+  await expect(sheet.getByLabel('Last session').first()).toHaveValue('2026-12-07');
+  await expect(sheet.getByLabel('Last session').last()).toHaveValue('2026-12-13');
+  await expect(sheet.getByRole('checkbox').first()).toBeChecked();
+  await expect(sheet.getByRole('checkbox').last()).toBeChecked();
+  await button(sheet,'Save last sessions').click();
+  await expect(sheet).toBeHidden();
+  expect(calls).toBe(1);
+  for (const [date,want,absent] of [
+    ['2026-12-07','Crawl 1','Simträning · Sjöstjärnor'], ['2026-12-13','Simträning · Sjöstjärnor','Crawl 1'], ['2026-12-14','Volleyball','Crawl 1'],
+  ]) {
+    await page.goto('/?calendar=day&date='+date);
+    await expect(page.locator('.planner-agenda')).toContainText(want);
+    await expect(page.locator('.planner-agenda')).not.toContainText(absent);
+  }
+  await page.goto('/?calendar=day&date=2026-12-20');
+  await expect(page.getByRole('heading',{name:'Calendar',exact:true})).toBeVisible();
+  await expect(page.locator('[data-id="r:lessons:2026-12-20"]')).toHaveCount(0);
+});
+
 test('a family can link two board entries from the calendar and see both stated finish times', async ({page}) => {
   const day = '2026-12-14', start = day+'T18:00', notice = 'Utbildningsmötet för Birch HC-föräldrar';
   const records = {
