@@ -5,6 +5,7 @@ import { deviceReader } from './reader-device.js';
 import { canEdit } from './ui.js';
 import { foregroundMail } from './foreground-mail.js';
 import { calendarConnection } from './calendar-connection.js';
+import { addNotification, enableHistory, historyKey, notificationHistory } from './notification-history.js';
 import { updateTracker } from './schedule-updates.js';
 import { planForward } from './forwarded-updates.js';
 import { agenda, dayKey } from '../shared/schedule.js';
@@ -121,11 +122,55 @@ const calendarSync = state.googleCalendarAvailable && calendarConnection({
   },
   changed(status) { state.googleCalendar = status; for (const fn of listeners) fn(state); },
 });
+const notificationTab = crypto.randomUUID();
+const historyTabs = new BroadcastChannel('kinday-notifications');
+let savedHistory = '', historyQueue = Promise.resolve();
+const renderUpdates = () => { for (const fn of listeners) fn(state); };
+
+function loadNotifications(batch, initialize = false) {
+  const key = savedHistory, generation = epoch, householdScope = scope;
+  const active = () => key === savedHistory && generation === epoch && Boolean(state.localFamily || trusted());
+  const work = async () => {
+    if (!active()) return;
+    if (initialize) await enableHistory(key,householdScope,active);
+    const rows = await notificationHistory(key,batch,active);
+    if (!active() || !rows) return;
+    state.recentUpdates = rows;
+    renderUpdates();
+    if (batch) historyTabs.postMessage(key);
+  };
+  historyQueue = historyQueue.then(work).catch(() => {
+    // When browser storage is unavailable, the open session can still show its alerts.
+    if (batch && active()) {
+      state.recentUpdates = addNotification(state.recentUpdates || [],batch);
+      renderUpdates();
+    }
+  });
+}
+function selectNotificationHistory(activeScope) {
+  const persistent = activeScope && state.mode === 'firebase' && (state.localFamily || trusted());
+  const key = persistent ? historyKey(activeScope + (state.privateFamily ? ':' + state.user.uid : '')) : '';
+  if (key === savedHistory) return;
+  savedHistory = key;
+  if (key) loadNotifications(null,true);
+}
+historyTabs.onmessage = ({data}) => { if (data === savedHistory && savedHistory) loadNotifications(); };
+function receiveNotification(batch) {
+  if (savedHistory) loadNotifications(batch);
+  else {
+    state.recentUpdates = addNotification(state.recentUpdates || [],batch);
+    renderUpdates();
+  }
+}
+navigator.serviceWorker?.addEventListener('message', ({data}) => {
+  if (data?.type === 'received-reminder' && scope && data.scope === scope && state.household && state.role)
+    receiveNotification(data.batch);
+});
 function reportScheduleUpdate(batch) {
   if (!scope || !state.household || !state.role || state.accountClosing || state.deletingAccount) return;
   batch.id = crypto.randomUUID();
-  state.recentUpdates = [batch,...(state.recentUpdates || [])].slice(0,8);
-  for (const fn of listeners) fn(state);
+  batch.source = notificationTab;
+  receiveNotification(batch);
   if (state.updateAlerts && globalThis.Notification?.permission === 'granted' && navigator.serviceWorker) {
     const current = scope;
     void navigator.serviceWorker.getRegistration().then(registration => {
@@ -190,7 +235,7 @@ async function applyGmailNotice(message, authorized, onAdded, stage, signal) {
   const previous = gmail.outcome(message.id)?.items;
   if (previous?.length && previous.every(({collection,id}) => {
     if (state[collection].some(item => item.id === id)) return true;
-    const occurrence = collection === 'events' && /^r:.+:(\d{4}-\d{2}-\d{2})$/.exec(id);
+    const occurrence = collection === 'events' && /^[rs]:.+:(\d{4}-\d{2}-\d{2})$/.exec(id);
     return occurrence && agenda(state,occurrence[1],occurrence[1]).some(item => item.occurrenceId === id);
   }))
     return {existing:previous.length,unchanged:1};
@@ -279,6 +324,7 @@ const notify = () => {
   calendarSync && calendarSync.select(state.role === 'owner' && state.household && !state.showingSavedCalendar &&
     !state.accountClosing && !state.deletingAccount ? scope : '');
   const active = state.household && state.role ? scope : '';
+  selectNotificationHistory(active);
   if (active !== alertScope) {
     alertScope = active; state.updateAlerts = false;
     if (active) void localGet('update-alerts:' + active).then(value => {
@@ -345,7 +391,7 @@ function unsubscribe() {
   stops = [];
 }
 function clearView() {
-  changes.reset(); state.recentUpdates = [];
+  changes.reset(); state.recentUpdates = []; savedHistory = '';
   if (scope && navigator.serviceWorker)
     void navigator.serviceWorker.getRegistration().then(r => r?.getNotifications({tag:'kinday-updates'})).then(list => list?.forEach(n => n.close())).catch(() => {});
   accountMembersLoaded = false;
@@ -385,6 +431,7 @@ async function setDemo() {
     now: '2026-10-17T05:30:00Z',
   });
   await localSet('activeScope', scope);
+  for (const key of collections) changes.observe(key,remote[key] || [],remote.people);
   project();
 }
 async function mutateDemo(run, shareId) {
@@ -394,6 +441,7 @@ async function mutateDemo(run, shareId) {
   remote = data;
   state.household = data.household;
   state.settings = data.settings;
+  for (const key of collections) changes.observe(key,remote[key] || [],remote.people);
   project();
   return result;
 }
@@ -706,11 +754,11 @@ async function queue(collection, recordId, fields, isNew = false, base = null, {
   if (!['people', 'events', 'routine', 'todos', 'timetable', 'breaks', 'clubs'].includes(collection))
     throw Error('This item cannot be edited.');
   if (state.mode === 'demo')
-    return mutateDemo((data) => {
+    return writeWithQuietResponse(collection,recordId,fields,isNew,() => mutateDemo((data) => {
       if (!ifAbsent || !data[collection].some(row => row.id === recordId))
         applyPending(data, { collection, recordId, fields });
       return { id: recordId };
-    }, shareId);
+    }, shareId));
   if (ifAbsent && state[collection].some(row => row.id === recordId)) return { id: recordId };
   if (state.localFamily) {
     const current = state[collection].find(row => row.id === recordId);
@@ -803,6 +851,10 @@ async function action(name, p = {}) {
     } else {
       localStorage.removeItem(key);
       state.settings.trustedDevice = false;
+      if (savedHistory) {
+        const previous = savedHistory; savedHistory = '';
+        await localDelete(previous); historyTabs.postMessage(previous);
+      }
       await localDelete(cacheKey());
       if (state.privateFamily) { privateSnapshot++; await forgetTrustedFamily(); }
     }
@@ -1051,6 +1103,7 @@ async function enterPrivate(session, uid, {keepKey = null, resumeAccess = null} 
     if (started !== epoch) return;
     if (error.code === 'permission-denied' || error.status === 403 || error.status === 404) {
       void forgetTrustedFamily();
+      if (savedHistory) void localDelete(savedHistory).catch(() => {});
       localStorage.removeItem('ts-trust:' + scope);
       clearView(); state.user = null; state.loading = false;
     }
@@ -1203,6 +1256,7 @@ export const store = {
   connectGoogleCalendar: () => calendarSync.connect(),
   startGoogleCalendar: choice => calendarSync.start(choice),
   stopGoogleCalendar: () => calendarSync.stop(),
+  get notificationScope() { return scope; },
   async setUpdateAlerts(enabled) {
     const current = scope;
     if (!current || !state.household) throw Error('Open a household to change notifications.');

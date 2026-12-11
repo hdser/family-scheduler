@@ -72,7 +72,7 @@ function withoutLocalResponses(group, before, after, responses) {
   return compared;
 }
 
-// Keep personally identifying summaries only in the open household session.
+// Take the initial snapshot silently and group related edits from subsequent snapshots.
 export function updateTracker(publish) {
   const snapshots = new Map(), changed = new Map(), responses = new Map();
   let timer;

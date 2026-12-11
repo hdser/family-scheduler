@@ -70,7 +70,7 @@ test('a timetable supplied for one date collapses for that day and can be reopen
   assert.deepEqual(visible(data, '2026-10-26'), []);
 });
 
-test('shared classes group once per child while notices that need attention and return buses stay on the agenda', () => {
+test('calendar events remain separate from each child’s timetable regardless of import ID or reply deadline', () => {
   const lesson = {id:'lab', title:'Lab', kind:'school', personIds:['alva','theo'],
     start:monday+'T10:00', end:monday+'T11:00'};
   const data = {...schedule, events:[lesson,
@@ -83,10 +83,10 @@ test('shared classes group once per child while notices that need attention and 
     const groups = rows.filter(r => r.schoolLessons);
     assert.equal(groups.length,person === 'all' ? 2 : 1);
     for (const group of groups) {
-      assert.equal(group.schoolLessons.filter(r => r.id === 'lab').length,1);
+      assert.equal(group.schoolLessons.some(r => r.id === 'lab'),false);
       assert.deepEqual(itemFor(data,group.occurrenceId).schoolLessons.map(r => r.id),group.schoolLessons.map(r => r.id));
     }
-    assert.deepEqual(rows.filter(r => r.collection === 'events').map(r => r.id).sort(), ['cancel','notice','reply']);
+    assert.deepEqual(rows.filter(r => r.collection === 'events').map(r => r.id).sort(), ['cancel','lab','notice','reply']);
     assert.equal(rows.some(r => r.id === 'home'), person !== 'theo');
   }
 });
@@ -109,4 +109,49 @@ test('school closures suppress weekly school and buses for the selected children
   assert.deepEqual(rows('2026-12-25').map(r=>r.id),['pe','visit','shift']);
   data.events[0].title = 'Training during Christmas break';
   assert.deepEqual(rows('2026-12-25').map(r=>r.id),['pe','visit','shift','bus']);
+});
+
+test('a celebration in a dated timetable is visible beside lessons and a matching email confirms it once', async () => {
+  const {planForward} = await import('../web/forwarded-updates.js');
+  const {nearbyMailEvents} = await import('../web/notice-matches.js');
+  const date = '2026-12-11', title = 'Lucia celebration at school';
+  const family = {household:{timezone:'Europe/Stockholm'},people:[{id:'a',name:'Alex'}],events:[],routine:[],todos:[],timetable:[
+    {id:'pe',label:'PE',kind:'school',day:5,person:'a',start:'08:10',end:'09:00',note:'Gym clothes'},
+    {id:'art',label:'Art',kind:'school',day:5,person:'a',start:'09:00',end:'14:10'},
+    {id:'concert',label:title,kind:'school',date,person:'a',start:'08:30',end:'10:00',place:'School hall'}]};
+  const rows = visible(family,date,'a'), slot = rows.find(row=>row.schoolLessons);
+  assert.deepEqual(slot.schoolLessons.map(row=>row.id),['pe','art']);
+  const notice = rows.find(row=>row.title === title);
+  assert.equal(notice.start,date+'T08:30');
+  assert.equal(itemFor(family,notice.occurrenceId).id,'concert');
+  const fields = {title,kind:'school',personIds:['a'],start:notice.start,end:notice.end,place:notice.place};
+  const text = 'Lucia celebration at school for Alex on 11 December at 08:30.';
+  const suggestions = nearbyMailEvents(family,text,'2026-12-07','office@school.example');
+  assert.ok(suggestions.some(row=>row.id === notice.occurrenceId));
+  assert.ok(!suggestions.some(row=>row.title === 'PE'));
+  const [existing] = await planForward(text,{today:'2026-12-07',timezone:family.household.timezone,people:family.people},
+    family,[{collection:'events',fields,warnings:[]}]);
+  assert.equal(existing.id,notice.occurrenceId);
+  assert.equal(existing.exists,true);
+});
+
+test('school notices from the email rules appear separately and retain their date, child and times', async () => {
+  const {planForward} = await import('../web/forwarded-updates.js');
+  const data = {...schedule,household:{timezone:'Europe/Stockholm'},people:[{id:'alva',name:'Alva'}],events:[],clubs:[],todos:[]};
+  const context = {today:'2026-12-07',timezone:data.household.timezone,people:data.people};
+  for (const text of [
+    'Subject: Luciafirande\n\nLuciafirande för Alva fredag 11 december kl. 08:30–10:00 i skolans aula.',
+    'Subject: School Lucia celebration\n\nLucia celebration for Alva on Friday 11 December from 08:30 to 10:00 at School Hall.',
+  ]) {
+    const [row] = await planForward(text,context,data);
+    assert.equal(row.fields.kind,'school');
+    assert.equal(row.fields.start,'2026-12-11T08:30');
+    assert.equal(row.fields.end,'2026-12-11T10:00');
+    assert.deepEqual(row.fields.personIds,['alva']);
+    const saved = {...data,events:[{...row.fields,id:row.id}]};
+    assert.equal(visible(saved,'2026-12-11','alva')[0].id,row.id);
+    assert.equal((await planForward(text,context,saved))[0].exists,true);
+  }
+  const [club] = await planForward('Subject: Swim club Lucia\n\nLucia for Alva on 12 December at 09:00 at the pool.',context,data);
+  assert.notEqual(club.fields.kind,'school');
 });

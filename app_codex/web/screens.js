@@ -686,6 +686,7 @@ export function shell(s, u) {
         : '<span class="demo-badge">Demo</span>'
       : '') +
     (s.spark ? '' : inboxButton(s)) +
+    btn('', 'schedule-updates', { cls:'icon-button', glyph:'bell', title:'Notifications' }) +
     btn('', 'settings', {
       cls: 'icon-button settings-mobile',
       glyph: 'settings',

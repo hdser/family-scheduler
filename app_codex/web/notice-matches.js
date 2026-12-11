@@ -1,4 +1,4 @@
-import { addDays, agenda, persons } from '../shared/schedule.js';
+import { addDays, agenda, isSchoolNotice, persons } from '../shared/schedule.js';
 import { emailDates } from '../shared/email-dates.js';
 import { groupMeetingNotices, mentionsAdults, preferredKeeper, sameOrganizer } from '../shared/meeting-notices.js';
 import { normalizeName } from '../shared/club-symbols.js';
@@ -7,13 +7,15 @@ const samePeople = (a,b) => [...(a || [])].sort().join('|') === [...(b || [])].s
 const name = value => normalizeName(value || '');
 const same = (a,b) => Boolean(a && b && name(a) === name(b));
 const isTraining = f => f.kind === 'training' || /\b(training|practice|traning)\b/u.test(name(f.title || f.label));
-const eventRows = (s,d) => agenda(s,d,d,'all',{groupMeetings:false}).filter(r => ['events','routine'].includes(r.collection));
+const mailCandidate = row => ['events','routine'].includes(row.collection) || isSchoolNotice(row);
+const eventRows = (s,d) => agenda(s,d,d,'all',{groupMeetings:false}).filter(mailCandidate);
 const imported = id => /^email-[a-f0-9]{64}$/.test(id);
 const mailEntry = row => imported(row.id) || row.source === 'email' || row.source === 'forward' || /^fw-[a-f0-9]{12,}$/i.test(row.id);
 // Old board imports kept their record IDs even when they lost the source field.
 const boardNoticeId = row => /^ev-\d{8}-[\w-]+$/u.test(row.id);
 function origin(row) {
   if (row.collection === 'routine') return 'weekly practice';
+  if (row.collection === 'timetable') return 'dated school notice';
   return mailEntry(row) ? 'email invitation' : 'family calendar event';
 }
 
@@ -34,7 +36,7 @@ export function nearbyMailEvents(s,text,reference,sender) {
   const dates = emailDates(notice,reference,undefined,/(?:träning|kallad|tors|mån|plats|december den)/iu.test(notice),s.household.timezone).dates;
   const days = dates.filter(Boolean).slice(0,8);
   const candidates = days.length ? days.flatMap(date => eventRows(s,date)) :
-    agenda(s,reference,addDays(reference,14),'all',{groupMeetings:false}).filter(r => ['events','routine'].includes(r.collection));
+    agenda(s,reference,addDays(reference,14),'all',{groupMeetings:false}).filter(mailCandidate);
   const matches = new Map();
   for (const event of candidates) {
     const club = (s.clubs || []).find(c => c.id === event.club);
@@ -72,6 +74,7 @@ export function matchNoticeEvent(s,event) {
   const matches = visible.filter(row => {
     if (event.matchedId) return event.matchedId === row.occurrenceId;
     if (known) return row.collection === 'events' && row.id === known.id;
+    if (row.collection === 'timetable') return same(row.title,f.title) && samePeople(row.personIds,f.personIds);
     if (existingBriefing) return row === existingBriefing;
     if (event.sharedClubMeeting && clubMeetingCandidate(s,f,row)) return true;
     if (!known && !samePeople(row.personIds,f.personIds) && clubMeetingCandidate(s,f,row) &&
@@ -130,6 +133,7 @@ export function emailCopies(s, onlyId, dayFilter, includeUnattributed = false) {
         !Object.keys(copy.attendBy || {}).length && !copy.statusByHand && !copy.games?.length &&
         clubMeetingCandidate(s,copy,original) && mentionsAdults(original.title) && preferredKeeper(original,copy);
       const sameProfiles = samePeople(original.personIds,participants);
+      if (original.collection === 'timetable') return sameProfiles && same(copy.title,original.title);
       const comparableSlot = sameProfiles && participants.length > 0 &&
         (same(copy.place,original.place) || sameOrganizer(s,copy,original) || !copy.place || !original.place);
       return comparableSlot || clubMeetingCandidate(s,copy,original);

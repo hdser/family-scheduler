@@ -1,10 +1,11 @@
-import { calendarFeedRows, instant } from '../shared/schedule.js';
-import { isSchoolNotice, schoolTransport } from './calendar.js';
+import { calendarFeedRows, instant, isSchoolNotice } from '../shared/schedule.js';
+import { schoolTransport } from './calendar.js';
 import { displayDateTime, displayTime, H, personName } from './ui.js';
 
 export function isFeaturedActivity(row) {
-  return !row.allDay && (row.kind !== 'school' || isSchoolNotice(row)) && row.kind !== 'work' &&
-    (row.collection === 'events' || row.collection === 'routine');
+  if (row.allDay || row.kind === 'work') return false;
+  if (row.kind === 'school') return isSchoolNotice(row);
+  return row.collection === 'events' || row.collection === 'routine';
 }
 
 // Use practical meeting times for both overlaps and short hand-offs in the family day.

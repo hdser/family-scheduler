@@ -1,3 +1,4 @@
+import { isSchoolNotice } from '../shared/schedule.js';
 import { compactState, eventStateLegend, stateChips } from './event-states.js';
 import { memberCardColor } from './member-colors.js';
 import { gridBadges } from './club-symbols.js';
@@ -69,13 +70,8 @@ export function schoolScheduleChoice(mode) {
     options([['slot', 'School-day slot'], ['lessons', 'Individual lessons']], mode));
 }
 export const schoolTransport = /^(?:(?:morning|afternoon)\s+)?(?:bus|buss|school bus|skolbuss|transport)(?:$|[\s:–-])/iu;
-export function isSchoolNotice(row) {
-  // On-device and restored notices retain their import ID even without source metadata.
-  return row.kind === 'school' && row.collection === 'events' &&
-    (['email','forward'].includes(row.source) || /^(?:email-[a-f0-9]{64}$|ev-\d{8}-|fw-[a-f0-9]{12,}$)/i.test(row.id) || Boolean(row.rsvpBy || row.rsvpUrl));
-}
 function groupableSchoolRow(row) {
-  return row.kind === 'school' && !isSchoolNotice(row) && row.personIds.length && row.eligible && !row.allDay &&
+  return row.collection === 'timetable' && row.kind === 'school' && !isSchoolNotice(row) && row.personIds.length && row.eligible && !row.allDay &&
     row.practical === row.start && !row.optional && !row.rsvpBy && !row.rsvpUrl && !row.attend &&
     !Object.keys(row.attendBy || {}).length &&
     row.start.slice(0, 10) === row.end.slice(0, 10);
@@ -84,7 +80,7 @@ function schoolLesson(row) {
   return groupableSchoolRow(row) && !schoolTransport.test(row.title.trim());
 }
 // Group visible occurrences after date, holiday and person filters. A lesson can
-// come from the weekly timetable, a dated timetable change or a school event.
+// come from the weekly timetable or a dated timetable change. Calendar events stay visible.
 export function schoolDaySlots(rows, person = 'all') {
   const byStudentDay = new Map(), visible = [], transport = [];
   const slotId = (student, date) => 'school-day:' + student + ':' + date;
@@ -447,7 +443,7 @@ function personColumns(s, day, lanes, range, status) {
 }
 
 function timetableContext({row}) {
-  return row.collection === 'timetable' && ['school','work'].includes(row.kind) && row.eligible;
+  return row.collection === 'timetable' && ['school','work'].includes(row.kind) && !isSchoolNotice(row) && row.eligible;
 }
 
 function timetableGroups(s, items) {

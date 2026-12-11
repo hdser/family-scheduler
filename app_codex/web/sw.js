@@ -1,4 +1,5 @@
 import { localGet, pruneDrafts, saveDraft } from './local.js';
+import { historyKey, notificationHistory } from './notification-history.js';
 import { sharedInput } from './email-share.js';
 // Lists and version are generated from the built client on every production build.
 const CACHE = 'team-sheet-__BUILD_ID__';
@@ -142,12 +143,20 @@ self.addEventListener('push', (event) => {
         url.searchParams.get('household') !== active.split(':').at(-1)
       )
         return;
-      await self.registration.showNotification(n.title || d.title || 'KinDay', {
+      const title = n.title || d.title || 'KinDay', detail = n.body || d.body || '';
+      const task = url.searchParams.get('task'), id = task || url.searchParams.get('event');
+      const batch = {id:'push:' + (d.tag || p.messageId || crypto.randomUUID()),at:Date.now(),count:1,
+        lines:[{title,detail,...(id ? {id,group:task ? 'todos' : 'events',reminder:true} : {})}]};
+      await self.registration.showNotification(title, {
         body: n.body || d.body,
         icon: '/icons/icon-192.png',
         tag: d.tag || d.occurrenceId,
         data: { url: url.href },
       });
+      // Only a trusted browser has a history record. Open untrusted windows keep reminders in memory.
+      await notificationHistory(historyKey(active),batch).catch(() => {});
+      for (const client of await clients.matchAll({type:'window'}))
+        client.postMessage({type:'received-reminder',scope:active,batch});
     })(),
   );
 });
@@ -163,7 +172,7 @@ self.addEventListener('message', event => {
     if (!active || active !== m.scope || !await localGet('update-alerts:' + active)) return;
     await self.registration.showNotification(m.title,{
       body:m.body,tag:'kinday-updates',icon:'/icons/icon-192.png',
-      data:{update:m.id,client:event.source.id,url:'/'},
+      data:{update:m.id,scope:active,client:event.source.id,url:'/?notifications=1'},
     });
   })());
 });
@@ -172,10 +181,11 @@ self.addEventListener('notificationclick', (event) => {
   const data = event.notification.data;
   if (data?.update && data.client) {
     event.waitUntil((async () => {
+      if (data.scope && await localGet('activeScope') !== data.scope) return;
       const source = await clients.get(data.client);
-      if (!source) return clients.openWindow('/');
+      if (!source) return clients.openWindow('/?notifications=1');
       await source.focus();
-      source.postMessage({type:'open-schedule-updates',id:data.update});
+      source.postMessage({type:'open-schedule-updates',id:data.update,scope:data.scope});
     })());
     return;
   }

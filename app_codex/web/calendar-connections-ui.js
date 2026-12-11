@@ -1,4 +1,4 @@
-import { H, btn, options, rowButton, section, selectField, submit } from './ui.js';
+import { H, btn, empty, options, rowButton, section, selectField, submit } from './ui.js';
 import { persons } from '../shared/schedule.js';
 
 export function googleCalendarLink(s) {
@@ -64,9 +64,27 @@ export function scheduleUpdatesView(s) {
   const alerts = supported ? '<p>Show schedule changes on this device when the open app receives them. Names, places and deadlines may appear on the lock screen.</p>' +
     btn(enabled ? 'Turn off update notifications' : 'Enable update notifications','schedule-update-alerts',{value:enabled ? 'off' : 'on'}) :
     '<p>This browser shows updates inside KinDay.</p>';
-  const batches = (s.recentUpdates || []).map(batch => section(new Date(batch.at).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'}),
-    batch.lines.map(line=>'<p><strong>' + H(line.title) + '</strong>' + (line.detail ? '<br>' + H(line.detail) : '') + '</p>').join('') +
-    (batch.count > batch.lines.length ? '<p>' + H(batch.count - batch.lines.length) + ' more changes.</p>' : ''))).join('');
-  return ['Schedule updates',section('Device notifications',alerts) + section('This session',
-    batches || '<p>New events, corrections and to-do changes will appear here while this household is open.</p>')];
+  const days = new Map(), zone = s.household?.timezone;
+  for (const batch of s.recentUpdates || []) {
+    const date = new Date(batch.at);
+    const day = date.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',timeZone:zone});
+    const time = date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',timeZone:zone});
+    let items = days.get(day) || '';
+    for (const line of batch.lines) {
+      const action = line.group === 'events' ? 'event' : line.group === 'todos' ? 'task' : '';
+      const exists = action && (line.reminder || s[line.group]?.some(row => row.id === line.id));
+      const content = '<small>' + H(time) + '</small><strong>' + H(line.title) + '</strong>' +
+        (line.detail ? '<span>' + H(line.detail) + '</span>' : '');
+      items += exists ? '<button class="notification-entry" data-action="' + action + '" data-id="' + H(line.id) + '">' + content + '</button>' :
+        '<div class="notification-entry">' + content + '</div>';
+    }
+    if (batch.count > batch.lines.length) items += '<p>' + H(batch.count-batch.lines.length) + ' more changes in this update.</p>';
+    days.set(day,items);
+  }
+  const feed = [...days].map(([day,items]) => section(day,items)).join('') ||
+    empty('No notifications yet','Schedule changes received on this device will appear here.','bell');
+  const retention = s.localFamily || s.settings?.trustedDevice
+    ? 'Shows the last seven days of updates received on this device.' : 'Updates are available while this household is open.';
+  return ['Notifications',feed + '<p class="hint">' + retention + '</p>' +
+    (s.mode === 'firebase' ? section('Device notifications',alerts) : '')];
 }

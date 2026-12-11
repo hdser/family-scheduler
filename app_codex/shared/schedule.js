@@ -111,7 +111,7 @@ function scheduledSlot(row, collection, date, person) {
   let end = row.end ? date + 'T' + row.end : wallMinutes(start, 90);
   if (end < start) end = addDays(date, 1) + 'T' + row.end;
   return item(
-    row,
+    collection === 'timetable' && row.kind === 'school' && row.date ? {...row, datedSchoolSlot:true} : row,
     collection,
     date,
     start,
@@ -134,6 +134,12 @@ function datedEvents(events, from, to, person) {
       result.push(item(e, 'events', date, start, end, e.id, person));
   }
   return result;
+}
+export function isSchoolNotice(row) {
+  if (row.kind !== 'school') return false;
+  if (row.collection === 'events') return true;
+  // Some board exports put a one-day celebration in the timetable alongside the lessons.
+  return Boolean(row.datedSchoolSlot) && /\b(?:celebration|assembly|concert|field trip|school play|lucia(?:firande|tåg|firandet)?|skolavslutning|konsert|utflykt)\b/iu.test(row.title);
 }
 export function possibleEvent(row) {
   return row?.status === 'tentative' || row?.status === 'possible';

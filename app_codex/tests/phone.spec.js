@@ -152,8 +152,10 @@ test('a change from another tab produces one opted-in device update @description
   await waitForOfflineShell(page);
   const other = await context.newPage(); await other.goto('/');
   await expect(other.locator('.household-name')).toHaveText('Updates test family');
-  await openSettings(page, 'device');
-  await sheet.getByRole('button',{name:/^Schedule updates/}).click();
+  const bell = page.getByRole('button',{name:'Notifications',exact:true});
+  await bell.click();
+  await expect(sheet.getByRole('heading',{name:'Notifications',exact:true})).toBeVisible();
+  await expect(sheet.getByText('No notifications yet')).toBeVisible();
   await sheet.getByRole('button',{name:'Enable update notifications'}).click();
   await expect(sheet.getByRole('button',{name:'Turn off update notifications'})).toBeVisible();
   const editor = await openAdd(other);
@@ -197,6 +199,28 @@ test('a change from another tab produces one opted-in device update @description
   await expect(sheet.getByText(/(?:Completed|Updated to-do) · Pack the library card/)).toHaveCount(0);
   await sheet.getByRole('button',{name:'Turn off update notifications'}).click();
   await expect(sheet.getByRole('button',{name:'Enable update notifications'})).toBeVisible();
+  await closeSheet(other);
+  await openAdd(other);
+  await editor.getByRole('button',{name:'Enter details'}).click();
+  await editor.getByLabel('Event name').fill('Visit the museum');
+  await editor.getByRole('button',{name:'Add event',exact:true}).click();
+  await expect(sheet.getByText('Added event · Visit the museum',{exact:true})).toBeVisible();
+  expect(await notifications()).toEqual([]);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(sheet.getByRole('heading',{name:'Notifications',exact:true})).toBeVisible();
+  const added = sheet.getByRole('button',{name:/Added event · Evening at the library/});
+  await expect(added).toHaveCount(1);
+  await expect(sheet.getByText('Added to-do · Pack the library card',{exact:true})).toHaveCount(1);
+  await added.click();
+  await expect(sheet.getByRole('heading',{name:'Evening at the library'})).toBeVisible();
+  await sheet.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(sheet.getByRole('heading',{name:'Notifications',exact:true})).toBeVisible();
+  await closeSheet(page);
+  for (const screen of ['calendar','tasks','today']) {
+    await page.locator('[data-action="nav"][data-id="'+screen+'"]:visible').click();
+    await expect(bell).toBeVisible();
+  }
 });
 test.describe('Private device agenda', { tag: '@description' }, () => {
   test.use({ serviceWorkers: 'block' });
@@ -2921,6 +2945,32 @@ test('school hours stay visible for both children when PE starts with school or 
   await page.getByLabel('School schedule').selectOption('lessons');
   await expect(cards).toHaveCount(0);
   await expect(grid.locator('.planner-block').filter({hasText:'Art'})).toBeVisible();
+});
+
+test('a school celebration is visible at its time with the school day collapsed @description', async ({page}) => {
+  const date = '2026-10-17', family = familyMorning(date);
+  family.timetable = [
+    {id:'pe',kind:'school',person:'kid',day:6,label:'PE',start:'08:10',end:'09:00',note:'Gym clothes'},
+    {id:'art',kind:'school',person:'kid',day:6,label:'Art',start:'09:00',end:'14:10'},
+    {id:'assembly',kind:'school',person:'kid',date,label:'School assembly',start:'11:00',end:'11:30'},
+  ];
+  family.events = [{id:'school-message-42',title:'Lucia celebration at school',kind:'school',source:'manual',
+    personIds:['kid'],start:date+'T08:30',end:date+'T10:00',place:'School hall'}];
+  await page.addInitScript(seed=>localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/?calendar=day&date='+date);
+  const demo = page.getByRole('button',{name:'Explore the demo'}), grid = page.locator('.time-planner');
+  await demo.or(grid).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  const celebration = grid.locator('.planner-block[data-id="school-message-42"]');
+  await expect(celebration).toHaveAttribute('data-start-minute','510');
+  await expect(celebration).toHaveAttribute('data-end-minute','600');
+  await expect(grid.locator('.planner-block').filter({hasText:'School assembly'})).toHaveCount(1);
+  await expect(grid.locator('.lesson-note')).toContainText('Gym clothes');
+  await expect(grid.locator('.school-hours-card')).toHaveCount(1);
+  await page.getByRole('button',{name:'Alva',exact:true}).click();
+  await expect(page.locator('.planner-agenda')).toContainText('Lucia celebration');
+  await celebration.click();
+  await expect(page.getByRole('dialog')).toContainText('School hall');
 });
 
 test('expired tasks and answered RSVPs stay in History while packing stays on Today @description', async ({page}) => {

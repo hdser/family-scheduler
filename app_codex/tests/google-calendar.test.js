@@ -274,3 +274,14 @@ test('own responses stay quiet while edits from other people still reach schedul
   observe();
   assert.equal(batches.at(-1).lines[0].title,'Completed · Pack the bag');
 });
+
+test('notification history expires older batches and coalesces the same delivery across two windows', async () => {
+  const {recentNotifications,addNotification} = await import('../web/notification-history.js');
+  const now = Date.now(), batch = {id:'a',at:now,source:'tab A',count:1,lines:[{title:'School concert',group:'events',id:'concert'}]};
+  const copy = {...batch,id:'b',at:now+50,source:'tab B'};
+  assert.deepEqual(addNotification([batch],copy),[batch]);
+  assert.equal(addNotification([batch],{...copy,lines:[{...batch.lines[0],id:'second-concert'}]}).length,2);
+  assert.equal(addNotification([batch],{...batch,id:'later',at:now+20000}).length,2);
+  assert.equal(recentNotifications([{...batch,at:now-7*86400000}],now).length,0);
+  assert.equal(recentNotifications(Array.from({length:35},(_,i)=>({...batch,at:now-i})),now).length,30);
+});

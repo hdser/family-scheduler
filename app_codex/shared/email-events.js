@@ -86,8 +86,10 @@ function parseFields(line, date, people, fallback) {
     .replace(/^(?:(?:den|on|from|to|through|and|och|till)\s*[:–—-]?\s*)+\b/iu, ''));
   if (fallback && (!substantive.test(title) || title.length > 78 || !activity.test(title) ||
     /^(?:(?:the|our|your) (?:tournament|event|cup|match|trip|camp|meeting|practice)|turneringen|cupen|vi (?:spelar|träffas))\b/iu.test(title))) title = fallback;
+  const occasion = /\b(?:lucia(?:firande|tåg|firandet)?|celebration|assembly|concert|konsert)\b/iu.test(title + ' ' + line);
+  const atSchool = occasion && /\b(?:school|classroom|skola|skolan|skolans)\b|[\p{L}]+skolan(?:s)?\b/iu.test([title,line,fallback].join(' '));
   const kind = shifts.test(title) ? 'work' : /(?:cup(?:en)?|spelen|turnering|tournament|festival)\b/iu.test(title) ? 'tournament' :
-    /skolavslutning|föräldramöte|skolutflykt|class trip/iu.test(title) ? 'school' :
+    (atSchool || /skolavslutning|föräldramöte|skolutflykt|class trip/iu.test(title)) ? 'school' :
     /träning/iu.test(title) ? 'training' : parsed.kind;
   return { title, kind, personIds: parsed.personIds, place: parsed.place,
     start: parsed.start, end: parsed.end, needsReview: parsed.needsReview.filter(hint =>

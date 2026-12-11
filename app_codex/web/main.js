@@ -46,9 +46,11 @@ let s = store.state,
   lastMarkup = openingScreen,
   sheetVersion = '',
   pendingLink = false;
-const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion', 'schoolBreak', 'through'];
+const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion', 'schoolBreak', 'through', 'notifications'];
 navigator.serviceWorker?.addEventListener('message', ({data}) => {
-  if (data?.type === 'open-schedule-updates' && s.recentUpdates?.some(batch => batch.id === data.id))
+  if (data?.type === 'open-schedule-updates' && s.household && s.role &&
+      (data.scope ? data.scope === store.notificationScope : s.recentUpdates?.some(batch => batch.id === data.id)) &&
+      stack.at(-1)?.name !== 'schedule-updates')
     open({name:'schedule-updates'});
 });
 function notify(msg, undo = null) {
@@ -110,13 +112,14 @@ window.addEventListener('storage', event => {
 function routeURL(m = null) {
   const url = new URL(location.href);
   if (s.privateFamily) {
-    url.search = '';
+    url.search = m?.name === 'schedule-updates' ? 'notifications=1' : '';
     url.hash = '';
     return url;
   }
   // Email authentication is an intermediate screen for inbound Android and web links.
   if (m?.name === 'auth') return url;
   for (const k of detailKeys) url.searchParams.delete(k);
+  if (m?.name === 'schedule-updates') url.searchParams.set('notifications','1');
   if (m && ['event', 'task'].includes(m.name)) {
     url.searchParams.set(m.name, m.id);
     if (s.household) url.searchParams.set('household', s.household.id);
@@ -459,6 +462,10 @@ function applyQuery() {
         pendingLink = false;
         draw();
       });
+    return;
+  }
+  if (p.has('notifications')) {
+    open({name:'schedule-updates'},false,false);
     return;
   }
   if (p.has('pair')) {
