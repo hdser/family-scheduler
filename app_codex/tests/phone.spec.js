@@ -2007,37 +2007,52 @@ test('connection indicator follows the device across phone and desktop views @de
   await expect(state).toHaveText('Online');
 });
 
-test('Samdag draws the opening mark once and respects reduced motion @description', async ({page}) => {
+test('Samdag shows the full launch animation even when the schedule is ready @description', async ({page}) => {
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.goto('/');
+  const opening = page.locator('.launch-screen');
+  await expect(opening.getByRole('heading', {name:'Samdag'})).toBeVisible();
+  const frames = await opening.evaluate(el => {
+    const animation = el.parentElement.getAnimations().find(a => a.animationName === 'samdag-launch');
+    animation.pause();
+    const timing = animation.effect.getTiming();
+    const stroke = el.querySelector('.brand-stroke'), sun = el.querySelector('.brand-sun');
+    const values = [0, .35, .9].map(fraction => {
+      animation.currentTime = fraction * timing.duration;
+      return [parseFloat(getComputedStyle(stroke).strokeDashoffset), Number(getComputedStyle(sun).opacity)];
+    });
+    return {values, duration:timing.duration, iterations:timing.iterations};
+  });
+  expect(frames.duration).toBe(4200);
+  expect(frames.iterations).toBe(1);
+  expect(frames.values[0]).toEqual([1, 0]);
+  expect(frames.values[1][0]).toBeGreaterThan(0);
+  expect(frames.values[1][0]).toBeLessThan(1);
+  expect(frames.values[1][1]).toBe(0);
+  expect(frames.values[2]).toEqual([0, 1]);
+  await expect(page.locator('.connection-status')).toHaveCount(0);
+  await opening.evaluate(el => el.parentElement.getAnimations()[0].play());
+  await expect(opening).toHaveCount(0);
+  await expect(page.locator('.connection-status')).toBeVisible();
+});
+
+test('Samdag waits for slow initialization only once and honors reduced motion @description', async ({page}) => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  await page.route('**/main.js', async route => { await gate; await route.continue(); });
+  await page.route('**/main.js', async route => { await gate; await route.continue(); }, {times:1});
   await page.emulateMedia({reducedMotion:'no-preference'});
   try {
     await page.goto('/', {waitUntil:'commit'});
-    await expect(page.locator('.launch-screen h1')).toHaveText('Samdag');
-    const sun = page.locator('.launch-screen .brand-sun');
-    await expect.poll(() => sun.evaluate(el => el.getBBox().width)).toBeGreaterThan(0);
-    const frames = await sun.evaluate(el => {
-      const animation = document.querySelector('#app').getAnimations()[0];
-      animation.pause();
-      const timing = animation.effect.getTiming();
-      const stroke = document.querySelector('.launch-screen .brand-stroke');
-      const values = [0, .35, 1].map(fraction => {
-        animation.currentTime = fraction * timing.duration;
-        return [parseFloat(getComputedStyle(stroke).strokeDashoffset), Number(getComputedStyle(el).opacity)];
-      });
-      return {values, duration:timing.duration, iterations:timing.iterations};
-    });
-    expect(frames.duration).toBe(2500);
-    expect(frames.iterations).toBe(1);
-    expect(frames.values[0]).toEqual([1, 0]);
-    expect(frames.values[1][0]).toBeGreaterThan(0);
-    expect(frames.values[1][0]).toBeLessThan(1);
-    expect(frames.values[1][1]).toBe(0);
-    expect(frames.values[2]).toEqual([0, 1]);
+    const opening = page.locator('.launch-screen');
+    await expect.poll(() => opening.locator('.brand-sun').evaluate(el => el.getBBox().width)).toBeGreaterThan(0);
+    await opening.evaluate(el => el.parentElement.getAnimations()[0].finish());
+    await expect(opening.getByRole('heading')).toHaveCSS('opacity', '1');
   } finally { release(); }
   await expect(page.locator('.connection-status')).toBeVisible();
+  await page.reload();
+  await expect(page.locator('.launch-screen')).toBeVisible();
   await page.emulateMedia({reducedMotion:'reduce'});
+  await expect(page.locator('.connection-status')).toBeVisible();
   await page.reload();
   await expect(page.locator('.connection-status')).toBeVisible();
   await expect(page.locator('#app')).toHaveCSS('animation-name', 'none');

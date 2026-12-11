@@ -1891,13 +1891,12 @@ form[data-form="import"] [hidden] {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  /* The opening mark continues in the header when the agenda becomes ready. */
-  #app { animation: samdag-launch 2500ms cubic-bezier(.22,.61,.36,1) 1; }
+  #app { animation: samdag-launch 4.2s ease-in-out; }
   @keyframes samdag-launch {
     0% { --samdag-offset: 1; --samdag-rise: 11px; --samdag-reveal: 0; }
-    49% { --samdag-rise: 11px; --samdag-reveal: 0; }
-    82% { --samdag-offset: 0; }
-    100% { --samdag-offset: 0; --samdag-rise: 0px; --samdag-reveal: 1; }
+    45% { --samdag-rise: 11px; --samdag-reveal: 0; }
+    74% { --samdag-offset: 0; }
+    85%, 100% { --samdag-offset: 0; --samdag-rise: 0px; --samdag-reveal: 1; }
   }
   .hero,
   .panel,

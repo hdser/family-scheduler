@@ -28,6 +28,7 @@ const app = document.querySelector('#app'),
   sheet = document.querySelector('#sheet'),
   notice = document.querySelector('#notice');
 const openingScreen = app.innerHTML;
+let openingAnimation = app.getAnimations?.().find(animation => animation.animationName === 'samdag-launch');
 const ui = {
   view: 'today', person: 'all', date: null, period: 'day', todoView: 'open',
   calendarScopes: [], calendarPreferences: normalizeCalendarPreferences(),
@@ -521,6 +522,8 @@ const gridObserver = new ResizeObserver(entries => {
   for (const {target} of entries) target.toggleAttribute('data-horizontal-scroll', target.scrollWidth > target.clientWidth + 2);
 });
 function draw() {
+  if (openingAnimation && !s.error && !s.deletingAccount) return;
+  openingAnimation = null;
   if (s.deletingAccount) {
     if (sheet.open) dismiss();
     const progress = '<main class="boot" id="content"><h1 role="status">Deleting your account…</h1></main>';
@@ -1708,6 +1711,15 @@ window.addEventListener('popstate', () => {
 setInterval(() => {
   if (!document.hidden && s.mode !== 'demo' && s.household) draw();
 }, 60000);
+// Loading runs in parallel. Reveal the latest state when the mark has settled,
+// including when reduced motion cancels the animation during startup.
+function finishOpening() {
+  if (openingAnimation) {
+    openingAnimation = null;
+    draw();
+  }
+}
+openingAnimation?.finished.then(finishOpening, finishOpening);
 store.subscribe((state) => {
   s = state;
   draw();

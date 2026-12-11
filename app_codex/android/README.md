@@ -1,14 +1,18 @@
 # Samdag for Android
 
+On Android, open Samdag in Chrome and choose **Install app** or **Add to Home screen**. An existing Chrome installation receives updates at the same address. You can keep a household on your phone, enable family sharing, and choose a personal Claude key inside the app. [Open Samdag](https://phoneapp-bf45e.web.app/)
+
+## Native Android development
+
 The Play package opens the scheduler’s HTTPS site in a Trusted Web Activity, handles shared text and PNG, JPEG or WebP images, and provides a Jetpack Glance home-screen widget. The widget shows one household per device. Its compact size shows the next activity, person and practical time. Resizing adds the venue and later commitments.
 
-## Install a private calendar on one phone
+### Test the network-disabled package
 
 From `app_codex`, run `npm run android:local-only`. Copy `build/artifacts/samdag-local-only.apk` to an Android 8 or newer phone, open it in Downloads and tap **Install**. Open **Samdag** to create your household. Settings lists the edition. If updating from Family Team Sheet Local, tap **Update** and open your existing family. The guide is in **Settings → How Samdag works**. You can import an existing schedule or start with an empty calendar.
 
-This internal debug package uses the application ID `app.family.teamsheet.localonly`. Its interface and calendar storage live on the device. Android reports connectivity changes to the header through the network-state permission. The APK requests no Internet permission and disables Android backup. Export your schedule before uninstalling or clearing app storage.
+This internal debug package uses the application ID `app.family.teamsheet.localonly`. Its interface and calendar storage live on the device. Android reports connectivity changes to the header through the network-state permission. The APK requests no Internet permission and disables Android backup. If you previously saved a family in a standalone test APK, export its schedule in Settings, then import the file into Samdag. Android isolates the data for each package. Keep the original until you have checked your calendar in Samdag.
 
-## Open the offline demo on your phone
+### Test the bundled demo
 
 On Android 8 or newer, open the APK from **Downloads**, tap **Install** or **Update**, then open **Samdag Demo**. Today opens to Alva’s Autumn Cup. Family profiles, club symbols and attendance edits stay on this phone. Build the current demo with `npm run android:demo` and install `build/artifacts/samdag-demo.apk`.
 

@@ -2,7 +2,7 @@
 
 <img src="web/icons/samdag.svg" alt="Samdag app icon" width="72" height="72">
 
-A private household agenda for Android and the web. The original board runs independently.
+Open **Samdag** in Chrome on your Android phone. Use **Install app** or **Add to Home screen** to keep it on your phone. If it’s already installed from Chrome, open your existing Samdag icon. [Open Samdag](https://phoneapp-bf45e.web.app/)
 
 ## How Samdag works
 
@@ -14,11 +14,12 @@ To try a fresh family, follow [Try your first family email](https://phoneapp-bf4
 
 To clear a family calendar, the owner opens **Settings → Schedule files → Reset schedule**. Review the counts, optionally export a backup, then confirm **Reset schedule**. This clears the reviewed events, recurring activities, school and work slots, school breaks and to-dos, including attendance and dated exceptions. Family profiles, access, clubs, logos and settings stay available. Other people's changes after the review are kept. Samdag Local works offline. A shared household needs a connection, and this device must finish syncing any pending edits first.
 
-| What you want to do | Samdag for Android (on-device calendar) | Samdag on the web |
-|---|---|---|
-| Save an event | Tap **+**, describe the event or enter its details, then review and save it on this phone. | The calendar starts on this device. Enable private sharing to sync encrypted changes with family members. |
-| Use a second phone | In Settings, **Export schedule and logos**. Transfer the file privately and select **Import schedule or logos** on the other phone. Each phone gets its own copy. | In a private household, open **Private household access → Share across phones**. Send an editor or viewer link. Keep the owner recovery link private. |
-| Add an email | In **Add from email**, paste the whole message or open an `.eml` file. Review the suggested events and to-dos, then save your selection. | The same import works here. For ongoing forwarding, the owner can also connect Gmail, share one family address and review incoming messages. Connecting Gmail is a separate choice from calendar sharing. |
+| In Samdag | Where to go |
+|---|---|
+| Keep the calendar on your phone | Choose **Create a private household → On this device**. |
+| Share that calendar with family | Open **Settings → Family & clubs → Private household access → Share across phones**. |
+| Use your own Claude key for imports | Open **Settings → Email & calendars → Import reader** and select Anthropic. |
+| Receive selected Gmail notices | The owner can connect Gmail under **Settings → Email & calendars → Email forwarding**. |
 
 ## Try Google Calendar and update notifications
 
@@ -34,15 +35,11 @@ The connected edition requires Google Calendar API (`calendar-json.googleapis.co
 
 ## Use the local-first agenda on Android
 
-Open [Samdag staging](https://phoneapp-bf45e.web.app/) in Chrome. Use **Install app** or **Add to Home screen**. The previously distributed standalone demo opens its own local example.
-
 To try an offline launch, open the Chrome-installed app once while connected. In **Settings → This phone → Offline access**, look for **Ready to open offline**. An on-device family saves its calendar automatically. For a shared family, select **Trust this device** while connected and check the status in Settings. Close Samdag, enable airplane mode and reopen it from the home-screen icon. Today and Calendar use the saved schedule. The header shows **Offline** in airplane mode, **Reconnecting** while Samdag checks access to a saved shared calendar, and **Online** when the device reports a connection and that check is clear. Pending shared edits show a separate count. Clearing Samdag’s site data removes its downloaded app and device calendar.
 
 In **Settings → Family & clubs → Club directory → Add club**, start typing a club name and tap its crest. The picker searches the built-in European badges and your device’s symbol library offline. Each public badge includes its source. Use **Search another club name** to keep a custom team name while choosing its parent club’s crest.
 
 The calendar and club picker load the bundled directory in `web/club-crests.json`. Each row has a display name and search aliases, sport, country or competition area, a public source, a credit and a small raster image. The repository’s privacy check recognizes the exact reviewed public directory by its SHA-256 digest. If it changes, ordinary privacy checks apply until the new records’ sources and images have been reviewed. Club and league marks belong to their respective owners. The bundled directory uses public sources. Family-specific logos stay in the household’s existing library or club records.
-
-Both Android editions appear as **Samdag** on the home screen. Check **Settings → Household → Edition** to identify the installed edition. Install the matching APK to update an existing calendar. The editions have separate app storage. To move a schedule between them, export it from the original edition and import it in the other. The test APKs use the project’s debug signing certificate. [Previous Android test release](https://github.com/hdser/family-scheduler/releases/tag/app-codex-android-v0.1.10)
 
 1. Choose **Create a private household** and leave **On this device** selected. Enter the names or nicknames you want on your calendar. No Samdag account is created. The app encrypts its primary schedule in browser storage with a device-held key. It works offline after the first visit. Export the schedule from Settings before clearing browser storage or switching phones. Anyone with an exported JSON file can read it.
 2. Use **+ → Describe an event**, enter it manually, or import an image. The description reader runs locally. A description such as “School Christmas break for Alva from 18 December to 6 January” opens a review with both dates and the child selected.
@@ -163,7 +160,7 @@ adb shell am start -a android.intent.action.VIEW -d http://localhost:4173
 
 Install from Chrome’s menu. Android treats device localhost as a secure context, which lets the service worker and share target operate during local development. Use the Play package to test the native widget.
 
-## Install the Android test APK
+## Developer testing on Android
 
 Before building, run `npm run test:descriptions` from this directory. It exercises typed and pasted descriptions against the source in a phone-sized browser, including saves and calendar dates. Run `npx playwright install chromium` once if Playwright asks for a browser.
 
