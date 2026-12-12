@@ -20,7 +20,8 @@ import {
 import { getFirestore, collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, connectFirestoreEmulator } from 'firebase/firestore';
 import { getMessaging, isSupported, getToken, deleteToken, onMessage } from 'firebase/messaging';
 import { runtime } from './firebase-config.js';
-const app = initializeApp(runtime.firebase);
+const usesSamdagDomain = location.origin === 'https://samdag.com' && runtime.firebase.projectId === 'phoneapp-bf45e';
+const app = initializeApp(usesSamdagDomain ? { ...runtime.firebase, authDomain: 'samdag.com' } : runtime.firebase);
 const auth = getAuth(app);
 const db = getFirestore(app);
 if (runtime.emulators) {
