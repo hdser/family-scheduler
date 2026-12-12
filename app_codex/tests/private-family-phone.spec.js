@@ -620,6 +620,7 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await page.evaluate(() => { window.blockChooser = true; });
   await button(page,'Reconnect Gmail').click();
   await expect(page.locator('.gmail-connection-banner')).toContainText('Allow pop-ups for Samdag');
+  expect(await page.evaluate(() => window.chooserPrompt)).toBe('');
   await visibility(true); await visibility(false);
   await expect(page.locator('.gmail-connection-banner')).toContainText('Allow pop-ups for Samdag');
   expect(selections).toBe(1);
@@ -669,6 +670,7 @@ test('an on-device family catches up visible Gmail forwards, pauses offline and 
   await expect(button(sheet,'Check now')).toBeEnabled();
   await expect(remember).toBeChecked();
   expect(selections).toBe(4);
+  expect(await page.evaluate(() => window.chooserPrompt)).toBe('');
   readDenied = true;
   await page.clock.setSystemTime(new Date(base+4860000));
   await button(sheet,'Check now').click();

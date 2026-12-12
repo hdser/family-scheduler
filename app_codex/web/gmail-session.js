@@ -30,7 +30,7 @@ export function loadGmailConsent() {
   return loading;
 }
 
-function requestToken(clientId, mailbox, reconnect) {
+function requestToken(clientId, mailbox, needsConsent) {
   let timeout;
   return new Promise((resolve, reject) => {
     const oauth = globalThis.google.accounts.oauth2;
@@ -38,8 +38,10 @@ function requestToken(clientId, mailbox, reconnect) {
       client_id: clientId, scope: gmailScope, include_granted_scopes: false,
       ...(mailbox ? { login_hint: mailbox } : {}),
       callback: result => {
-        if (result.error === 'access_denied' || (!result.error && result.access_token && !oauth.hasGrantedAllScopes(result, gmailScope)))
-          return reject(Error('Gmail read access was not granted. On the Google screen, allow Samdag to view your email.'));
+        if (result.error === 'access_denied' || (!result.error && result.access_token && !oauth.hasGrantedAllScopes(result, gmailScope))) {
+          const denied = new GmailRequestError('Gmail read access was not granted. On the Google screen, allow Samdag to view your email.', 403, 'authorization');
+          return reject(Object.assign(denied, {reconnect:true}));
+        }
         if (result.error || !result.access_token)
           return reject(Error('Google could not finish connecting the account. Try again with the Gmail account linked to this family.'));
         const lifetime = Number(result.expires_in) * 1000;
@@ -53,21 +55,23 @@ function requestToken(clientId, mailbox, reconnect) {
         : 'Samdag lost contact with the Google window. Open the connection again.')),
     });
     timeout = setTimeout(() => reject(Error('Google did not return to Samdag. Reopen the connection to finish.')), 120000);
-    client.requestAccessToken({ prompt: reconnect ? 'consent' : mailbox ? '' : 'select_account' });
+    client.requestAccessToken({ prompt: mailbox ? (needsConsent ? 'consent' : '') : 'select_account' });
   }).finally(() => clearTimeout(timeout));
 }
 
 export function gmailSession(clientId, isMember, accessChanged) {
+  let needsConsent = false;
   let token, address = '', mailbox = '', generation = 0, mailboxVersion = 0, sources = [];
   const hidden = new Set(), applied = new Map(), reviewed = new Set();
   function clear() {
     generation++; mailboxVersion++;
+    needsConsent = false;
     token = null; address = ''; mailbox = ''; sources = []; hidden.clear(); applied.clear(); reviewed.clear();
   }
   function ensure(current) {
     if (generation !== current) throw Error('The active mailbox changed. Open Email forwarding again.');
   }
-  async function authorize(householdId, existingTag, reconnect = false) {
+  async function authorize(householdId, existingTag) {
     const version = mailboxVersion;
     function sameMailbox() {
       if (version !== mailboxVersion) throw Error('The active mailbox changed. Open Email forwarding again.');
@@ -78,9 +82,16 @@ export function gmailSession(clientId, isMember, accessChanged) {
       if (globalThis.navigator?.userActivation?.isActive === false)
         throw Error('Google sign-in is ready. Tap again to open the Google window.');
     }
-    const fresh = await requestToken(clientId, mailbox, reconnect);
-    sameMailbox();
-    const account = await gmailMailboxProfile(fresh.value);
+    let fresh, account;
+    try {
+      fresh = await requestToken(clientId, mailbox, needsConsent);
+      sameMailbox();
+      account = await gmailMailboxProfile(fresh.value);
+    } catch (error) {
+      sameMailbox();
+      if (error.status === 403 && error.reconnect) needsConsent = true;
+      throw error;
+    }
     sameMailbox();
     if (mailbox && account.split('@')[0].replaceAll('.', '') !== mailbox.split('@')[0].replaceAll('.', '')) throw Error('Choose the Gmail account connected to this family address.');
     if (existingTag) {
@@ -94,6 +105,7 @@ export function gmailSession(clientId, isMember, accessChanged) {
       address = newGmailAddress(account, tag);
     }
     mailbox = account;
+    needsConsent = false;
     token = {...fresh, id:crypto.randomUUID()};
     await accessChanged?.();
   }
@@ -102,6 +114,7 @@ export function gmailSession(clientId, isMember, accessChanged) {
     catch (error) {
       if (error instanceof GmailRequestError && error.reconnect) {
         if (current !== generation || grant !== token) throw new DOMException('The Gmail session changed.', 'AbortError');
+        needsConsent = error.status === 403;
         token = null;
         await accessChanged?.(grant.id);
       }
@@ -132,7 +145,7 @@ export function gmailSession(clientId, isMember, accessChanged) {
     get sources() { return [...sources]; },
     async connect(householdId, existingTag = '') {
       generation++; mailboxVersion++;
-      await authorize(householdId, existingTag, Boolean(mailbox));
+      await authorize(householdId, existingTag);
     },
     get authorized() { return Boolean(token && Date.now() < token.until); },
     get grantId() { return this.authorized ? token.id : null; },
