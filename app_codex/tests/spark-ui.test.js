@@ -116,7 +116,7 @@ test('a Gmail filter has one literal sender and one verified forwarding destinat
 test('a configured Spark installation offers the owner a Gmail chooser and exposes only the connected local address', () => {
   const ready = { ...state, gmailAvailable: true };
   const setup = modal(ready, 'forwarding');
-  assert.match(setup, /Use your existing Gmail inbox/);
+  assert.match(setup, /Connect the Gmail inbox/);
   assert.doesNotMatch(setup, /accounts\.google\.com\/signup/);
   assert.match(setup, /data-form="connect-family-mail"/);
   assert.equal(hasAction(setup, 'copy'), false);
@@ -125,8 +125,10 @@ test('a configured Spark installation offers the owner a Gmail chooser and expos
   const address = 'fictional+family-test@gmail.com';
   const connected = { ...ready, settings: { gmailForwarding: { address, status: 'connected' } } };
   const owner = modal(connected, 'forwarding');
-  assert.ok(owner.includes('value="' + address + '"'));
-  for (const action of ['copy', 'forwarded-mail', 'gmail-disconnect']) assert.ok(hasAction(owner, action), action);
+  assert.ok(!owner.includes(address));
+  assert.ok(!hasAction(owner, 'copy'));
+  assert.ok(modal(connected, 'gmail-forwarding').includes('value="' + address + '"'));
+  for (const action of ['gmail-forwarding', 'forwarded-mail', 'gmail-disconnect']) assert.ok(hasAction(owner, action), action);
   assert.equal(hasAction(owner, 'gmail-connect'), false);
   assert.ok(!modal({ ...ready, settings: { gmailForwarding: { address, status: 'pending' } } }, 'forwarding').includes(address));
   for (const role of ['viewer', 'adult']) {

@@ -1278,7 +1278,7 @@ async function boot() {
 
 function gmailHousehold(online = true) {
   if (!state.gmailAvailable || state.mode !== 'firebase' || state.role !== 'owner' || !state.household ||
-      state.accountClosing || state.deletingAccount) throw Error('Open Email forwarding as the household owner.');
+      state.accountClosing || state.deletingAccount) throw Error('Open Gmail inbox as the household owner.');
   if (online && !state.online) throw Error('Connect to the internet to open Gmail.');
   return state.household.id;
 }
@@ -1339,7 +1339,7 @@ export const store = {
   async setupGmailForwarding(existingTag = '') {
     const active = epoch;
     await gmail.connect(gmailHousehold(), existingTag);
-    if (active !== epoch) throw Error('Open Email forwarding in the current family.');
+    if (active !== epoch) throw Error('Open Gmail inbox in the current family.');
     if (privateSession) {
       const address = gmail.settings.address;
       await privateSession.write('household', 'settings', current => {
@@ -1364,11 +1364,11 @@ export const store = {
     const session = privateSession, address = gmail.settings?.address;
     if (!address) throw Error('Connect your Gmail inbox first.');
     if (!session) return saveAccountMail(saved => {
-      if (saved && saved.address !== address) throw Error('The receiving inbox changed. Reopen Email forwarding.');
+      if (saved && saved.address !== address) throw Error('The receiving inbox changed. Reopen Gmail inbox.');
       return {address, sources:updateGmailSources(saved?.sources,value,remove)};
     });
     await session.write('household','settings', current => {
-      if (current.gmailAddress !== address) throw Error('The receiving inbox changed. Reopen Email forwarding.');
+      if (current.gmailAddress !== address) throw Error('The receiving inbox changed. Reopen Gmail inbox.');
       return {...current, gmailSources:updateGmailSources(current.gmailSources,value,remove)};
     });
   },

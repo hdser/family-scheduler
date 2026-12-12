@@ -92,7 +92,7 @@ export function householdImportView(s, m) {
       r.conflicts && quantity(r.conflicts, 'conflicting item skipped.', 'conflicting items skipped.'),
       r.logos && quantity(r.logos.added, 'logo added to this device’s library.', 'logos added to this device’s library.'),
       r.logos?.updated && quantity(r.logos.updated, 'logo gained club names.', 'logos gained club names.'),
-    ].filter(Boolean)) + (canUseFamilyGmail(s) ? rowButton('Email forwarding','Connect the inbox this family uses.','forwarding','','mail') : '') +
+    ].filter(Boolean)) + (canUseFamilyGmail(s) ? rowButton('Gmail inbox','Connect the inbox this family uses.','forwarding','','mail') : '') +
       googleCalendarLink(s) + btn('Done', 'close', { cls: 'button primary' })];
   }
   if (m.name === 'review-schedule-import') {

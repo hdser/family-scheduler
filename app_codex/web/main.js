@@ -211,10 +211,8 @@ function open(m, replace = false, writeRoute = true) {
     // Load the chooser on entering forwarding settings. The next tap can open Google's
     // consent popup while the browser still grants transient user activation.
     void store.prepareGmailConsent().catch(() => {});
-    if (s.privateFamily && !s.localFamily && familyMailAddress(s)) {
-      refreshMailStatus();
-    }
   }
+  if (m.name === 'gmail-forwarding') void refreshMailStatus();
   if (m.name === 'inbox' && canEdit(s) && store.listDrafts) {
     const household = s.household.id;
     store
@@ -855,7 +853,7 @@ async function handle(t) {
     return;
   }
   if (['gmail-week-scan','gmail-week-retry','gmail-week-device'].includes(a)) {
-    if (!canReadForwardedMail(s)) throw Error('Open Email forwarding as the connected household owner.');
+    if (!canReadForwardedMail(s)) throw Error('Open Gmail inbox as the connected household owner.');
     if (a === 'gmail-week-scan') open({name:'forwarded-mail',weekScan:true,loading:true,
       sourceScope:JSON.stringify([familyMailAddress(s),s.settings.gmailSources]),household:s.household.id,user:s.user.uid});
     const list = stack.at(-1);
@@ -866,7 +864,7 @@ async function handle(t) {
     return;
   }
   if (['forwarded-mail', 'refresh-forwarded-mail', 'more-forwarded-mail'].includes(a)) {
-    if (!canReadForwardedMail(s)) throw Error('Open Email forwarding and connect Gmail as the household owner.');
+    if (!canReadForwardedMail(s)) throw Error('Open Gmail inbox and connect Gmail as the household owner.');
     if (a === 'forwarded-mail') open({ name: a, household: s.household.id, user: s.user.uid, outcome:store.forwardedMailOutcome });
     const list = stack.at(-1);
     if (list?.name === 'forwarded-mail' && !list.loading) void loadForwardedMail(list, a === 'more-forwarded-mail');
@@ -1143,7 +1141,7 @@ async function handle(t) {
     await store.setupGmailForwarding();
     if (stack.at(-1) !== current || household !== s.household?.id || user !== s.user?.uid) return;
     drawSheet(true);
-    if (s.settings?.gmailForwarding?.status === 'connected') notify('Your household forwarding address is ready.');
+    if (s.settings?.gmailForwarding?.status === 'connected') notify('Gmail connected.');
     return;
   }
   if (a === 'gmail-check-enable') {
@@ -1440,7 +1438,7 @@ async function handle(t) {
 }
 async function refreshMailStatus() {
   const modal = stack.at(-1), household = s.household?.id;
-  if (modal?.name !== 'forwarding' || !s.privateFamily || s.localFamily || s.role !== 'owner' || !familyMailAddress(s) || !s.online) return;
+  if (modal?.name !== 'gmail-forwarding' || !s.privateFamily || s.localFamily || s.role !== 'owner' || !familyMailAddress(s) || !s.online) return;
   try {
     const {last, expires} = await store.googleMailStatus();
     if (stack.at(-1) !== modal || s.household?.id !== household) return;

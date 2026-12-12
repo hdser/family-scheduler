@@ -99,13 +99,13 @@ export function readerOptionsView(s, m) {
           type:'password', required:!same || current.needsKey,
           attrs:'autocomplete="off" spellcheck="false" autocapitalize="none" maxlength="512"',
         }) + '<p class="reader-hint">' +
-        (same && !current.needsKey ? 'Leave blank to use the current key. ' : '') +
+        (same && !current.needsKey ? (current.remembered ? 'Saved on this device. ' : 'Available for this session. ') + 'Leave blank to use the current key. ' : '') +
         'Your provider bills your account.</p>' +
         (provider === 'anthropic' ? btn('Test Claude access','test-claude-access') +
           '<small class="field-note">Runs a small billable test with sample text.</small><span class="field-note" data-claude-test role="status"></span>' : '') +
         (s.canRememberReader ? '<label class="check-row"><input type="checkbox" name="rememberKey"' +
           (same && current.remembered ? ' checked' : '') + '><span>Remember API key on this device</span></label>' +
-          '<small class="field-note">Encrypted for this family in this browser. Anyone who can open your family on this device can use the key.</small>' +
+          '<small class="field-note">Saves an encrypted key for this family in this browser on this site. Anyone who opens this family here can use it. If unchecked, reloading or closing Samdag clears the key.</small>' +
           (same && current.remembered ? btn('Forget saved key','forget-reader-key',{cls:'text-button mail-remove'}) : '') :
           '<small class="field-note">This key lasts for this session.</small>') + '</div>' : '') +
       (usesGmail ? '<label class="reader-mail"><span><strong>Use ' + H(providerName) + ' for Gmail checks</strong>' +

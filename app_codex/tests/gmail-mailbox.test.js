@@ -154,8 +154,11 @@ test('adding a club domain combines covered addresses and keeps independent sour
   assert.deepEqual(updateGmailSources(selected,'club.example',true),['other@myclub.example']);
   assert.deepEqual(suggestedGmailDomains(['team@north.co.uk','office@south.co.uk']),[]);
   assert.deepEqual(suggestedGmailDomains(['team@north.github.io','office@south.github.io']),[]);
+  assert.deepEqual(updateGmailSources([], 'coach@club.example, club.example\nschool.example'), ['club.example','school.example']);
+  assert.throws(() => updateGmailSources(existing, 'school.example, invalid'), /valid sender/);
+  assert.deepEqual(existing, ['office@club.example','team@post.club.example','other@myclub.example']);
   for (const invalid of ['se','co.uk','github.io','club..example','https://club.example','club.example OR in:inbox','127.0.0.1'])
-    assert.throws(() => updateGmailSources([], invalid),/organization/);
+    assert.throws(() => updateGmailSources([], invalid),/valid sender/);
 });
 
 test('a selected club domain includes its authenticated subdomains during review and automatic checks', async t => {

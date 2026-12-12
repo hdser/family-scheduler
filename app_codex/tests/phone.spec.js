@@ -434,8 +434,8 @@ test('a Gmail owner reviews one forwarded message, retries an edited selection a
   const sheet = page.getByRole('dialog');
   const openMail = async () => {
     await openSettings(page, 'connections');
-    await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
-    await sheet.getByRole('button', { name: /^Review forwarded mail/ }).click();
+    await sheet.getByRole('button', { name: /^Gmail inbox/ }).click();
+    await sheet.getByRole('button', { name: /^Review emails/ }).click();
   };
   await openMail();
   const message = sheet.getByRole('button', { name: /^School update/ });
@@ -468,7 +468,7 @@ test('a Gmail owner reviews one forwarded message, retries an edited selection a
   await sheet.getByRole('button', { name: /^Thank you/ }).click();
   await expect(sheet.getByRole('heading', { name: 'No schedule items found' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Hide for this session' }).click();
-  await expect(sheet.getByRole('heading', { name: 'Forwarded emails' })).toBeVisible();
+  await expect(sheet.getByRole('heading', { name: 'Review emails' })).toBeVisible();
   await expect(sheet.getByRole('button', { name: /^Thank you/ })).toHaveCount(0);
   expect(await page.evaluate(() => window.mailTest.hidden)).toEqual(['one', 'two']);
 });
@@ -1658,7 +1658,7 @@ test('a new family imports its baseline and compares a later board export withou
   await expect(sheet).toContainText('Pine family');
   await sheet.getByRole('button',{name:'Import',exact:true}).click();
   await expect(sheet.getByRole('heading',{name:'Import complete'})).toBeVisible();
-  await expect(sheet.getByRole('button',{name:/^Email forwarding/})).toBeVisible();
+  await expect(sheet.getByRole('button',{name:/^Gmail inbox/})).toBeVisible();
   await expect(sheet.getByRole('button',{name:/^Google Calendar sync/})).toBeVisible();
   await sheet.getByRole('button',{name:'Done'}).click();
   await openSettings(page, 'files');
@@ -2792,7 +2792,7 @@ test('save a personal reader and open scheduled Gmail checks in the same flow', 
   await toggle.check();
   await expect(sheet.getByLabel('Anthropic API key')).toHaveValue('fictional-test-key');
   await sheet.getByRole('button', {name:'Save and open email checks'}).click();
-  await expect(sheet.getByRole('heading',{name:'Email forwarding',exact:true})).toBeVisible();
+  await expect(sheet.getByRole('heading',{name:'Gmail inbox',exact:true})).toBeVisible();
   await expect(sheet.getByText('Reader for these checks · claude-sonnet-5-5')).toBeVisible();
   await expect(sheet.getByRole('button',{name:'Turn on checks'})).toBeVisible();
 });

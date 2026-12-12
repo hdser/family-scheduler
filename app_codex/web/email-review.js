@@ -21,15 +21,15 @@ function emptyForwardedMail(address, hasMatches, sources) {
   const gmail = new URL('https://mail.google.com/mail/u/');
   gmail.searchParams.set('authuser', address.split('+')[0] + '@gmail.com');
   gmail.hash = 'search/' + encodeURIComponent('in:anywhere ' + familyMailQuery(address, sources));
-  const guidance = sources.length ? 'Samdag checked for original notices from ' + sources.join(', ') + ' and mail sent to ' + address + '.' : 'For a one-off notice, forward it to ' + address + ', then tap Refresh here.';
+  const guidance = sources.length ? 'Samdag checked for original notices from ' + sources.join(', ') + ' and mail sent to ' + address + '.' : 'Add a club or school sender in Gmail inbox to find its notices here.';
   const message = hasMatches
     ? empty('Matching emails were dismissed', 'You hid these notices for this session.', 'mail')
-    : empty(sources.length ? 'No matching emails to review' : 'No forwarded emails to review', guidance, 'mail');
-  return message + external(sources.length ? 'Find notices in Gmail' : 'Find forwards in Gmail', gmail.href);
+    : empty('No matching emails to review', guidance, 'mail');
+  return message + external('Find notices in Gmail', gmail.href);
 }
 
 export function forwardedMailView(s, m) {
-  if (!canReadForwardedMail(s)) return ['Forwarded emails', empty('Connect Gmail in Email forwarding first.')];
+  if (!canReadForwardedMail(s)) return ['Review emails', empty('Connect your Gmail inbox first.')];
   if (m.weekScan) return weekScanView(s,m);
   const messages = m.messages || [];
   const list = messages.map(message => {
@@ -44,7 +44,7 @@ export function forwardedMailView(s, m) {
     return '<div class="link-row"><span><strong>' + H(subject) + '</strong><small>' + H(detail) + '</small></span></div>';
   }).join('');
   const sources = s.settings.gmailSources || [];
-  return [sources.length ? 'Family emails' : 'Forwarded emails', list + (m.loading ? '<p role="status">Checking Gmail…</p>' :
+  return ['Review emails', list + (m.loading ? '<p role="status">Checking Gmail…</p>' :
     (m.error ? '<p class="error-line" role="alert">' + H(m.error) + '</p>' :
       (!messages.length && m.loaded && !m.nextPageToken ? emptyForwardedMail(s.settings.gmailForwarding.address, m.hasMatches, sources) : '')) +
     '<div class="actions">' + btn('Refresh', 'refresh-forwarded-mail') +
@@ -183,7 +183,7 @@ export async function openImageReview(s, entry, texts, files, open) {
 }
 
 export async function openEmailReview(s, entry, text, open) {
-  if (entry.forwardedId && !canReadForwardedMail(s)) throw Error('Open Email forwarding as the connected household owner.');
+  if (entry.forwardedId && !canReadForwardedMail(s)) throw Error('Open Gmail inbox as the connected household owner.');
   if (!canEdit(s)) throw Error('A household editor can add events from email.');
   const original = text.trim();
   if (!original) throw Error('Paste the email or open an email file first.');

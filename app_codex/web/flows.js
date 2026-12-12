@@ -117,7 +117,7 @@ function emailEntry(s, m) {
       '<input type="file" name="emailFile" accept=".eml,message/rfc822"></label>' +
       '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>' +
       (readerFor(s).mode === 'hosted' ? 'Send to AI and review' : 'Find events and to-dos') + '</button></form>' +
-    (s.deviceOnly ? '' : rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail'))];
+    (s.deviceOnly ? '' : rowButton(canUseFamilyGmail(s) ? 'Gmail inbox' : 'Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail'))];
 }
 
 const schoolChildren = s => s.people.filter(p => ['kid', 'child'].includes(p.kind));
@@ -1174,7 +1174,7 @@ function reviewView(s, id) {
 }
 const settingsGroups = {
   family: ['Family & clubs', 'People, team logos and household access', 'users'],
-  connections: ['Email & calendars', 'Email forwarding, import reader and calendar sync', 'calendar'],
+  connections: ['Email & calendars', 'Email imports and calendar sync', 'calendar'],
   files: ['Schedule files', 'Import, export or reset your schedule', 'upload'],
   device: ['App & privacy', 'Notifications, appearance, offline access and help', 'settings'],
 };
@@ -1211,7 +1211,7 @@ function settings(s, group) {
   if (group === 'connections') {
     const usage = (!s.spark || s.settings?.fundedImports) && s.settings?.usage;
     return [title, (!s.deviceOnly && (canEdit(s) || canUseFamilyGmail(s)) ?
-      rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail') : '') +
+      rowButton(canUseFamilyGmail(s) ? 'Gmail inbox' : 'Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail') : '') +
       (canEdit(s) ? rowButton('Import reader', readerLabel(s), 'import-reader', '', 'note') +
         rowButton('Add from email', 'Paste a message or open an email file.', 'describe', '', 'mail', 'email') : '') +
       googleCalendarLink(s) + (s.spark ? rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar') :
@@ -1879,7 +1879,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
   }
   if (type === 'gmail-filter') {
     const cfg = s.settings || {};
-    const familyGmail = m.name === 'forwarding' && canUseFamilyGmail(s);
+    const familyGmail = canUseFamilyGmail(s) && (m.name === 'gmail-forwarding' || (m.name === 'forwarding' && !isOwner(s)));
     const direct = m.name === 'gmail-forwarding' && canEdit(s) && s.mode === 'firebase' && !s.spark && cfg.forwardingAvailable !== false;
     const recipient = familyGmail ? familyMailAddress(s) : forwardingAddress(cfg);
     if ((!familyGmail && !direct) || !recipient || form.dataset.recipient !== recipient)

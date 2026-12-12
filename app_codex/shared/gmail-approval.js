@@ -30,12 +30,17 @@ function covers(source, value) {
 
 export function updateGmailSources(previous, input, remove = false) {
   const sources = Array.isArray(previous) ? previous : [];
-  let source = input.trim().toLowerCase();
-  if (source.startsWith('@') && !source.slice(1).includes('@')) source = source.slice(1);
-  if (!validGmailSource(source)) throw Error('Enter one email address or an organization’s domain, such as coach@club.org or club.org.');
-  if (remove) return sources.filter(value => value !== source);
-  if (sources.some(value => covers(value,source))) return sources;
-  const updated = sources.filter(value => !covers(source,value)).concat(source);
+  const entries = remove ? [input] : input.trim().split(/[,;\n]+/);
+  let updated = [...sources];
+  for (const entry of entries) {
+    let source = entry.trim().toLowerCase();
+    if (source.startsWith('@') && !source.slice(1).includes('@')) source = source.slice(1);
+    if (!validGmailSource(source)) throw Error('Enter a valid sender address or domain for each entry.');
+    if (remove) return sources.filter(value => value !== source);
+    if (!updated.some(value => covers(value,source))) {
+      updated = updated.filter(value => !covers(source,value)).concat(source);
+    }
+  }
   if (updated.length > 20) throw Error('A household can select up to 20 sender addresses or domains.');
   return updated.sort();
 }

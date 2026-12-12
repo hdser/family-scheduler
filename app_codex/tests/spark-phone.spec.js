@@ -27,8 +27,8 @@ test('a parent can read a whole forwarded email and cancel before saving in the 
   await openSettings(page, 'connections');
   const sheet = dialog(page);
   await page.route('https://accounts.google.com/gsi/client', route => route.fulfill({ contentType: 'text/javascript', body: '/* fixture */' }));
-  await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
-  await expect(sheet.getByRole('heading', { name: 'Email forwarding', exact: true })).toBeVisible();
+  await sheet.getByRole('button', { name: /^Gmail inbox/ }).click();
+  await expect(sheet.getByRole('heading', { name: 'Gmail inbox', exact: true })).toBeVisible();
   await expect(button(sheet, 'Connect family Gmail')).toBeVisible();
   await expect(button(sheet, 'Copy address')).toHaveCount(0);
   await button(sheet, 'Back').click();
@@ -87,13 +87,13 @@ test('an account household combines club senders and remembers their domain on t
   const sheet = dialog(page);
   const openMail = async () => {
     await openSettings(page, 'connections');
-    await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+    await sheet.getByRole('button',{name:/^Gmail inbox/}).click();
   };
   await openMail(); await button(sheet,'Connect family Gmail').click();
   const source = sheet.getByLabel('Club or school email address or domain');
+  await source.fill(sender + '\ncoach@mail.club.example');
+  await button(sheet,'Add sender').click();
   for (const address of [sender,'coach@mail.club.example']) {
-    await source.fill(address);
-    await button(sheet,'Add sender').click();
     await expect(button(sheet,'Remove ' + address)).toBeVisible();
   }
   await button(sheet,'Use all senders from ' + domain).click();
@@ -127,8 +127,8 @@ test('an account household combines club senders and remembers their domain on t
   await button(sheet,'Add sender').click();
   await button(sheet,'Remove ' + domain).click();
   await expect(button(sheet,'Remove ' + domain)).toHaveCount(0);
-  await sheet.getByRole('button',{name:/^Review forwarded mail/}).click();
-  await expect(sheet.getByText('No forwarded emails to review')).toBeVisible();
+  await sheet.getByRole('button',{name:/^Review emails/}).click();
+  await expect(sheet.getByText('No matching emails to review')).toBeVisible();
   await openMail(); await button(sheet,'Disconnect Gmail').click();
   await button(sheet,'Disconnect Gmail').click();
   await expect(button(sheet,'Connect family Gmail')).toBeVisible();
@@ -185,7 +185,7 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
   await expect(page.locator('.household-name')).toHaveText('Week scan family');
   const settings = async () => {
     await openSettings(page, 'connections');
-    await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+    await sheet.getByRole('button',{name:/^Gmail inbox/}).click();
   };
   const scan = () => sheet.getByRole('button',{name:/^Scan last 7 days/}).click();
   await settings(); await button(sheet,'Connect family Gmail').click();
@@ -879,7 +879,7 @@ test('the remembered Claude reader compares two differently worded notices after
   await expect(reopened.locator('.household-name')).toHaveText('Reader fixture family');
   await expect.poll(() => calls.some(call => call.notice.includes(notices.fresh))).toBe(true);
   await openSettings(reopened, 'connections'); sheet = dialog(reopened);
-  await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await sheet.getByRole('button',{name:/^Gmail inbox/}).click();
   if (await button(sheet,'Reconnect Gmail').isVisible()) await button(sheet,'Reconnect Gmail').click();
   await sheet.getByRole('button',{name:/Scan last 7 days/}).click();
   try {
@@ -910,7 +910,7 @@ test('the remembered Claude reader compares two differently worded notices after
   await expect(reopened.locator('.planner-agenda')).toContainText('Volleyball from family schedule');
   await expect(reopened.locator('.planner-agenda')).not.toContainText(notices.one);
   await openSettings(reopened, 'connections');
-  await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await sheet.getByRole('button',{name:/^Gmail inbox/}).click();
   await sheet.getByRole('button',{name:/Matched invitations/}).click();
   await expect(sheet.getByRole('heading',{name:'Volleyball from family schedule',exact:true})).toBeVisible();
   await button(sheet,'Show as separate event').click();
@@ -957,7 +957,7 @@ test('the remembered Claude reader compares two differently worded notices after
   expect(await readStored(reopened)).toBeNull();
   await reopened.reload();
   await openSettings(reopened, 'connections');
-  await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  await sheet.getByRole('button',{name:/^Gmail inbox/}).click();
   await button(sheet,'Connect Claude').click();
   await expect(sheet.locator('[name=reader]')).toHaveValue('personal-anthropic');
   await expect(sheet.getByLabel(/Use Claude for Gmail checks/)).toBeChecked();
@@ -1235,7 +1235,7 @@ for (const reader of ['device','Claude','Claude omission','Claude access recover
     await sheet.getByLabel('Anthropic API key').fill('fixture-only');
     await sheet.getByLabel(/Use Claude for Gmail checks/).check();
     await button(sheet,'Save and open email checks').click();
-  } else await sheet.getByRole('button',{name:/^Email forwarding/}).click();
+  } else await sheet.getByRole('button',{name:/^Gmail inbox/}).click();
   await button(sheet,'Connect family Gmail').click();
   await sheet.getByLabel('Club or school email address or domain').fill(sender); await button(sheet,'Add sender').click();
   const scan = () => sheet.getByRole('button',{name:/^Scan last 7 days/}).click();
