@@ -57,6 +57,28 @@ function splitMail(raw) {
   }
   return { subject: genericSubject.test(subject) ? '' : subject, sent, clauses };
 }
+// A purchase timestamp often has both a date and a clock, just like an activity.
+// For a receipt, pass on only independently dated activities or outstanding actions.
+const receiptHeading = /^(?:(?:digitalt |ditt |betalnings)?kvitto(?:$|\s*[:#–—-]|\s+(?:på|för|från|nr)(?!\p{L}))|(?:(?:your|payment|purchase|sales|digital)\s+)*receipt(?:$|\s*[:#–—-]|\s+(?:for|from|no\.?)(?!\p{L}))|(?:payment received|betalning mottagen|tack för ditt köp|thank you for your purchase)\b)/iu;
+const transaction = /\b(?:köp(?:tillfälle|datum|tid)?|betald|betalades|betalningstid|transaktion(?:sdatum)?|ordernummer|orderdatum|purchase(?:d)?|payment received|paid|transaction|order placed|receipt|kvitto|subtotal|total|moms|sek)\b/iu;
+const eventLabel = /^(?:event(?: date)?|match(?: date)?|game(?: date)?|evenemang|matchstart|avkast|avspark|matchdatum|evenemangsdatum|föreställning|kickoff|kick-off|tip-off)\s*:/iu;
+
+export function schedulingText(text, context) {
+  // Avoid splitting ordinary notices twice.
+  if (!/(?:kvitto|receipt|payment received|betalning mottagen|tack för ditt köp|thank you for your purchase)/iu.test(text)) return text;
+  const {subject,sent,clauses} = splitMail(text);
+  if (!receiptHeading.test(subject) && !receiptHeading.test(clauses[0] || '')) return text;
+  const dated = clauses.filter(line => {
+    if (transaction.test(line) || receiptHeading.test(line)) return false;
+    if (!activity.test(line) && !eventLabel.test(line) && !(deadline.test(line) && deadlineTiming.test(line))) return false;
+    return emailDates(line,context.today,undefined,true,context.timezone).dates.some(Boolean);
+  });
+  if (!dated.length) return '';
+  // Retain a named fixture as context for a separately printed match date.
+  const title = receiptHeading.test(subject) ? subject.split(/\s+[-–—]\s+/u).slice(1).join(' - ') : subject;
+  return (title ? 'Subject: ' + title + '\n' : '') + (sent ? 'Date: ' + sent + '\n' : '') + '\n' + dated.join('\n');
+}
+
 function introTitle(line) {
   // Introductions commonly carry the only event name in a Swedish team notice.
   const match = /^(?:nu\s+)?(.{2,85}?)\s+(?:närmar sig|is (?:coming up|almost here)|is approaching|är snart här)\b/iu.exec(line);
@@ -106,6 +128,8 @@ function taskTitle(line, context) {
 
 /** Review candidates for a pasted email. An empty date must be resolved by a parent. */
 export function parseEmailEvents(text, { today, people = [], timezone }) {
+  text = schedulingText(text, {today,timezone});
+  if (!text) return [];
   const { subject, sent, clauses } = splitMail(text);
   const swedish = /\b(?:hej|föräldrar|spelas|kl|svara|skickat|senast|kioskpass|skolavslutning|föräldramöte|utflykt|den|och|till|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag)\b|(?:^|\s)(?:ämne:|på\s)/iu.test(text);
   const sentDays = emailDates(sent, today, undefined, swedish, timezone).dates;

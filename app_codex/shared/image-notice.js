@@ -1,5 +1,5 @@
 import { emailDates } from './email-dates.js';
-import { parseEmailEvents } from './email-events.js';
+import { parseEmailEvents, schedulingText } from './email-events.js';
 
 const invitation = /^([^\n:]{1,100}?)\s+(?:är|ar)\s+kallad(?:e)?\s+till\s*:/gimu;
 const clock = /\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/u;
@@ -53,7 +53,7 @@ function invitationRow(name, body, context) {
 }
 
 export function parseImageNotice(text, context) {
-  const normalized = text.normalize('NFC').replace(/\r/g, '');
+  const normalized = schedulingText(text, context).normalize('NFC').replace(/\r/g, '');
   const headers = [...normalized.matchAll(invitation)];
   if (!headers.length) return parseEmailEvents(normalized, context);
   return headers.map((header, i) => invitationRow(header[1],

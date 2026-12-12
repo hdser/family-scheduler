@@ -9,6 +9,7 @@ import { calendarConnection } from './calendar-connection.js';
 import { addNotification, enableHistory, historyKey, notificationHistory } from './notification-history.js';
 import { updateTracker } from './schedule-updates.js';
 import { countMailResult, googleReport, mailExample, mailReport, newMailCounts } from './sync-reports.js';
+import { schedulingText } from '../shared/email-events.js';
 import { conflictsWithSchoolAnnouncement, missingSchoolAnnouncements, planGmailRows, schoolAnnouncements } from './forwarded-updates.js';
 import { matchNoticeEvent } from './notice-matches.js';
 import { ReaderRequestError } from '../shared/ai-extract.js';
@@ -211,7 +212,8 @@ async function planGmailNotice(message,active,stage,signal,deviceOnly) {
   if (message.needsReview) return {reason:message.reviewReason};
   const context = {today:dayKey(message.receivedAt,state.household.timezone),timezone:state.household.timezone,
     people:state.people,sender:message.sender};
-  const text = 'Subject: ' + message.subject + '\nDate: ' + context.today + '\n\n' + message.text;
+  const text = schedulingText('Subject: ' + message.subject + '\nDate: ' + context.today + '\n\n' + message.text, context);
+  if (!text) return {rows:[]};
   const evidence = schoolAnnouncements(text,context,state);
   const previous = gmail.outcome(message.id)?.items;
   if (previous?.length && evidence.every(row => matchNoticeEvent(state,row)) && previous.every(({collection,id}) => {

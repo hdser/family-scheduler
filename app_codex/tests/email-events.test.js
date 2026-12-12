@@ -110,3 +110,25 @@ test('calendar timestamps stay in household wall time, including a date change a
   assert.equal(converted.fields.end, '2026-12-27T02:00');
   assert.deepEqual(converted.needsReview, []);
 });
+
+test('a ticket purchase timestamp creates no event or task in either mail reader', async () => {
+  const { extractSchedule } = await import('../shared/ai-extract.js');
+  const { parseImageNotice } = await import('../shared/image-notice.js');
+  const purchase = 'Kvitto på ditt köp - Example Handboll - Example HK\n\nKöpdatum: 12 december 2026 kl. 13.44\nMatchbiljett\nTotalt: 180 SEK';
+  for (const text of [purchase, 'Ämne: ' + purchase, 'Subject: Fwd: ' + purchase,
+    'Subject: Your receipt for Winter Cup\n\nPurchase date: December 12, 2026 at 13:44.']) {
+    assert.deepEqual(read(text), []);
+    assert.deepEqual(parseImageNotice(text, options), []);
+    assert.deepEqual(await extractSchedule({input:{text}, context:options, request:assert.fail}), []);
+  }
+});
+
+test('a ticket can give a separate match date and an outstanding deadline', () => {
+  const receipt = 'Subject: Receipt - East - West\n\nPurchase date: December 12, 2026 at 13:44.\n' +
+    'The match starts on December 13, 2026 at 14:00.\nPayment due by December 15, 2026.';
+  assert.deepEqual(read(receipt).map(brief), [
+    ['events', 'East - West', '2026-12-13T14:00', null],
+    ['todos', 'Payment · East - West', '2026-12-15', undefined],
+  ]);
+  assert.equal(read('Subject: Winter Cup\n\nPractice on December 13, 2026 at 14:00. Bring your receipt.')[0].fields.start, '2026-12-13T14:00');
+});
