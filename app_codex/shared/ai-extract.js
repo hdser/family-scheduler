@@ -1,4 +1,4 @@
-import { schedulingText } from './email-events.js';
+import { applyInvitationSubject, invitationSubject, schedulingText } from './email-events.js';
 import { emailDates } from './email-dates.js';
 
 const candidateSchema = {
@@ -53,6 +53,7 @@ export function imageDescriptionFor(input) {
 
 export const reviewIssues = Object.freeze({
   conflict: 'The image and your description disagree. Check the details before adding this item.',
+  invitation: 'Check the activity, date and time against the invitation.',
   date: 'Check the date. The message does not give a clear calendar date.',
   person: 'Choose who this item is for.',
   illegible: 'Part of the image is hard to read. Check the details.',
@@ -136,6 +137,7 @@ export async function extractForPeople({ input, context, ...options }) {
   const description = input.imageDescription?.trim();
   const source = input.text || description || '';
   const singleEvent = rows.filter(r => r.collection === 'events').length === 1;
+  const invitation = singleEvent ? invitationSubject(source) : null;
   return rows.map((row) => {
     const fields = { ...row.fields };
     const spansDates = row.collection === 'events' && typeof fields.start === 'string' && fields.start.includes('T') &&
@@ -175,6 +177,10 @@ export async function extractForPeople({ input, context, ...options }) {
     for (const key of ['person', 'personId', 'personIds', 'who', 'kid', 'eventId', 'club'])
       delete fields[key];
     fields.personIds = assigned;
+    if (row.collection === 'events' && (!row.intent || row.intent === 'add' || row.intent === 'confirm')) {
+      const issue = applyInvitationSubject(fields, invitation, context.people);
+      if (issue) row = {...row, certain:false, reviewIssue:issue === 'person' ? 'person' : 'invitation'};
+    }
     if (row.collection === 'breaks') fields.who = assigned;
     if (row.collection === 'timetable' && assigned.length === 1) fields.person = assigned[0];
     const invalidMatch = (row.scheduledItem != null || row.intent === 'confirm') && !matched;

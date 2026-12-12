@@ -514,3 +514,20 @@ test('Claude camp proposals distinguish daily hours, overnight stays and registr
     assert.equal((await read('Camp daily 09:00–15:00. Reply by Friday 11 December.','daily',{rsvpBy:'2026-12-11'})).fields.rsvpBy,'2026-12-11');
   } finally { clearReader(); }
 });
+
+test('a reader returning the raw club invitation as an all-day household event reuses the timed training', async () => {
+  const {planGmailRows} = await import('../web/forwarded-updates.js');
+  const subject = 'Kallelse U12: Extra träning med U13 2026-12-12 10:30 för Ava Example';
+  const text = 'Subject: ' + subject + '\n\nDatum: 2026-12-12';
+  const saved = {id:'training',title:'Extra volleyball training (U13)',kind:'training',club:'volley',kid:'secret-id',
+    start:'2026-12-12T10:30',end:'2026-12-12T12:00',attendBy:{'secret-id':'going'}};
+  const state = {...family,clubs:[{id:'volley',name:'Birch Volley'}],events:[saved]};
+  const sender = 'Birch Volley <club@example.org>';
+  selectReader(state,'personal-anthropic','fixture-key',false);
+  try {
+    const rows = await personalRows(state,{text},null,()=>response('anthropic',[{collection:'events',certain:true,intent:'add',
+      fields:{title:subject,kind:'training',start:'2026-12-12',personIds:[]}}]),sender);
+    const plan = await planGmailRows(text,{today:'2026-12-12',people:state.people,sender},state,rows);
+    assert.deepEqual(plan.rows.map(r=>[r.id,r.exists]),[[saved.id,true]]);
+  } finally { clearReader(state); }
+});

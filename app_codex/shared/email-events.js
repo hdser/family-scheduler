@@ -1,5 +1,7 @@
 import { parseEventDescription, hasRepeatPattern } from './event-description.js';
 import { emailDates } from './email-dates.js';
+import { normalizeName } from './club-symbols.js';
+import { validDate } from './records.js';
 
 const activity = /(?:\b(?:cup|match|games?|meet(?:ing)?|practice|training|party|picnic|shift|duty|tournament|tävling|assembly|concert|trip|camp|race|gala|lesson|tryout|workshop|competition|class|uppvisning|utflykt|skolavslutning|föräldramöte|övning|samling|matchen|turnering(?:en)?|träning(?:en)?|träff|kiosk(?:en)?|bemanning|arbetspass|spelpass|funktionär|sekretariat|spelas|spelar)\b|[\p{L}-]+(?:cup(?:en)?|spelen|turnering|match|träning|pass|festival)\b)/iu;
 const deadline = /\b(?:rsvp|reply by|please reply|respond by|register by|sign up by|registration deadline|payment due|deadline|svara?|osa|o\.s\.a\.?|anmäl(?:an|a|er| dig)?|meddela|betala|bekräfta)\b/iu;
@@ -57,6 +59,50 @@ function splitMail(raw) {
   }
   return { subject: genericSubject.test(subject) ? '' : subject, sent, clauses };
 }
+// A club can put the session time and addressee in the subject and only the day in the body.
+const addressedSession = /^(?:kallelse|invitation)\s*:?\s+(.+?)\s+(\d{4}-\d{2}-\d{2})[ T]([01]?\d|2[0-3])[:.]([0-5]\d)\s+(?:för|for)\s+([\p{L}][\p{L}\p{M} .’'&-]*)$/iu;
+
+export function invitedPeople(name, people) {
+  const invited = normalizeName(name);
+  if (/\s(?:och|and)\s/u.test(invited) || name.includes('&')) return [];
+  const exact = people.filter(p => normalizeName(p.name) === invited);
+  const matches = exact.length ? exact : people.filter(p => {
+    const profile = normalizeName(p.name);
+    return profile.split(' ')[0] === invited.split(' ')[0] && (!profile.includes(' ') || !invited.includes(' '));
+  });
+  return matches.length === 1 ? [matches[0].id] : [];
+}
+
+export function invitationSubject(text) {
+  if (!/(?:kallelse|invitation)/iu.test(text)) return null;
+  return addressedSession.exec(splitMail(text).subject);
+}
+
+// Reconcile independently printed facts before computing the email ID or matching the schedule.
+export function applyInvitationSubject(fields, subjectMatch, people) {
+  const heading = fields.title || '';
+  const inTitle = addressedSession.exec(heading);
+  const printed = subjectMatch || inTitle;
+  if (!printed) {
+    return fields.start?.length === 10 && /\b\d{4}-\d{2}-\d{2}[ T](?:[01]?\d|2[0-3])[:.][0-5]\d\b/u.test(heading) ? 'conflict' : '';
+  }
+  if (inTitle && subjectMatch && normalizeName(inTitle[0]) !== normalizeName(subjectMatch[0])) return 'conflict';
+  const [subject, title, date, hour, minute, recipient] = printed;
+  const start = date + 'T' + hour.padStart(2,'0') + ':' + minute;
+  if (!validDate(date) || (fields.start !== date && fields.start !== start) ||
+      (fields.end && fields.end !== date && (fields.end.length === 10 || fields.end < start))) return 'conflict';
+  const namesActivity = normalizeName(title).includes(normalizeName(heading)) && Boolean(normalizeName(heading));
+  if (!inTitle && !namesActivity && (fields.start === date || !fields.personIds?.length)) return 'conflict';
+  const personIds = invitedPeople(recipient,people);
+  if (!personIds.length || (fields.personIds?.length &&
+      (fields.personIds.length !== 1 || fields.personIds[0] !== personIds[0]))) return 'person';
+  fields.start = start;
+  fields.personIds = personIds;
+  if (fields.end === date) delete fields.end;
+  if (fields.title === subject || namesActivity) fields.title = title;
+  return '';
+}
+
 // A purchase timestamp often has both a date and a clock, just like an activity.
 // For a receipt, pass on only independently dated activities or outstanding actions.
 const receiptHeading = /^(?:(?:digitalt |ditt |betalnings)?kvitto(?:$|\s*[:#–—-]|\s+(?:på|för|från|nr)(?!\p{L}))|(?:(?:your|payment|purchase|sales|digital)\s+)*receipt(?:$|\s*[:#–—-]|\s+(?:for|from|no\.?)(?!\p{L}))|(?:payment received|betalning mottagen|tack för ditt köp|thank you for your purchase)\b)/iu;
@@ -238,6 +284,12 @@ export function parseEmailEvents(text, { today, people = [], timezone }) {
     const choices = { startTime: fields.start.slice(11), endTime: fields.end?.slice(11) || '' };
     fields.start = ''; fields.end = null;
     offer('events', fields, undated.line, ['The email does not give a date.', ...needsReview], choices);
+  }
+  const events = results.filter(row => row.collection === 'events');
+  const invitation = events.length === 1 ? addressedSession.exec(subject) : null;
+  for (const row of events) {
+    const issue = applyInvitationSubject(row.fields, invitation, people);
+    if (issue) row.needsReview.push(issue === 'person' ? 'Check the invited person.' : 'Check the invitation date and time.');
   }
   return results;
 }

@@ -320,3 +320,23 @@ test('the event correction picker limits results and searches beyond the first e
   assert.match(mailChangeOptions(s,{...m,search:'lesson 136'}),/value="e136"/);
   assert.doesNotMatch(mailChangeOptions(s,{...m,search:'rugby'}),/value="e\d+"/);
 });
+
+test('a date-only body and a timed personal invitation subject resolve to the existing training', async () => {
+  const subject = 'Kallelse U12: Extra träning med U13 2026-12-12 10:30 för Mira Example';
+  const text = 'Ämne: ' + subject + '\n\nDatum: 2026-12-12';
+  const activity = {id:'training',title:'Extra volleyball training (U13)',kid:'mira',kind:'training',club:'volley',
+    start:'2026-12-12T10:30',end:'2026-12-12T12:00',optional:true,attendBy:{mira:'going'}};
+  const data = {...context,household:{timezone:context.timezone},events:[activity],clubs:[{id:'volley',name:'Birch Volley'}]};
+  const sender = {...context,sender:'Birch Volley <club@example.org>'};
+  const [parsed] = parseClubNotice(text,sender);
+  assert.deepEqual([parsed.fields.title,parsed.fields.start,parsed.fields.personIds,parsed.needsReview],
+    ['U12: Extra träning med U13',activity.start,['mira'],[]]);
+  const [result] = await planForward(text,sender,data);
+  assert.equal(result.exists,true);
+  assert.equal(result.id,activity.id);
+  for (const unclear of [text.replace('Mira Example','Another Child'),text.replace('Datum: 2026-12-12','Träning den 12 december kl. 12:30')]) {
+    assert.equal(await planForward(unclear,sender,data),null);
+  }
+  const [other] = await planForward('Subject: Tournament\n\nCup on December 13.',sender,data);
+  assert.equal(other.fields.start,'2026-12-13');
+});
