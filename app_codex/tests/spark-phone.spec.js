@@ -145,6 +145,7 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
     invite:['Volleyball training','Optional volleyball training for Robin on 19 December 2026 at 10:30–12:00 at North Hall.\nReply by 19 December at 10:30.'],
     news:['Club newsletter','Thank you to all volunteers for a wonderful season.'],
     newPractice:['Tennis practice','Tennis practice for Robin on 21 December 2026 from 16:00 to 17:00 at Rose Hall.'],
+    dateOnly:['Extra träning','Extra träning den 19 december.'],
     change:['Practice moved','Practice moved to Friday at 18:00.'],
     guest:['Visitor notice','Unapproved invitation'],old:['Old notice','Outside the scan window'],
   };
@@ -162,7 +163,7 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
       if (arrived) return route.fulfill({json:{messages:[{id:'newPractice'}]}});
       if (clearOnly) return route.fulfill({json:{messages:[{id:'notice'},{id:'invite'},{id:'news'}]}});
       if (url.searchParams.get('pageToken')) {
-        return route.fulfill({json:{messages:[{id:'notice'},{id:'invite'},{id:'news'},{id:'change'},{id:'guest'}]}});
+        return route.fulfill({json:{messages:[{id:'notice'},{id:'invite'},{id:'news'},{id:'change'},{id:'dateOnly'},{id:'guest'}]}});
       }
       return route.fulfill({json:{messages:[{id:'old'},{id:'notice'}],nextPageToken:'two'}});
     }
@@ -198,9 +199,10 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
   failReadingInvite = false;
   await button(sheet,'Retry scan').click();
   await expect(sheet.getByRole('heading',{name:'Added 2 calendar items',exact:true})).toBeVisible();
-  await expect(sheet).toContainText('5 emails checked · 1 item already on the schedule · 1 email with no schedule items');
-  await expect(sheet.getByRole('heading',{name:'Needs review (2)'})).toBeVisible();
-  await expect(sheet.locator('[data-action=review-forwarded-mail]')).toHaveCount(2);
+  await expect(sheet).toContainText('6 emails checked · 1 item already on the schedule · 1 email with no schedule items');
+  await expect(sheet.getByRole('heading',{name:'Needs review (3)'})).toBeVisible();
+  await expect(sheet.locator('[data-action=review-forwarded-mail]')).toHaveCount(3);
+  await expect(sheet.getByRole('button',{name:/^Extra träning/})).toBeVisible();
   await expect(sheet.getByRole('button',{name:/^Practice moved.*Choose which event to update/})).toBeVisible();
   await expect(sheet.getByRole('button',{name:/^Visitor notice.*Confirm this sender/})).toBeVisible();
   await expect(sheet).not.toContainText('Club newsletter');
@@ -212,7 +214,7 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
   await settings(); await scan();
   await expect(sheet.getByRole('heading',{name:'No new calendar items added'})).toBeVisible();
   await expect(sheet).toContainText('3 items already on the schedule');
-  await expect(sheet.locator('[data-action=review-forwarded-mail]')).toHaveCount(2);
+  await expect(sheet.locator('[data-action=review-forwarded-mail]')).toHaveCount(3);
   clearOnly = true;
   await button(sheet,'Back').click();
   await scan();
@@ -222,6 +224,7 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
   await expect(page.locator('.planner-agenda button').filter({hasText:'Basketball practice'})).toHaveCount(1);
   await page.goto('/?calendar=day&date=2026-12-19');
   await expect(page.locator('.planner-agenda button').filter({hasText:'Volleyball training'})).toHaveCount(1);
+  await expect(page.locator('.planner-agenda button').filter({hasText:'Extra träning'})).toHaveCount(0);
   expect(bodies).not.toContain('guest');
   expect(bodies).not.toContain('old');
   await page.goto('/?notifications=1');
@@ -232,7 +235,7 @@ test('the seven-day scan adds clear notices and reply deadlines automatically an
   const finished = reports.filter({hasText:'Added 2 calendar items.'});
   await expect(finished).toContainText('Volleyball training');
   await expect(finished).toContainText('1 item already on the schedule.');
-  await expect(finished).toContainText('2 notices to review.');
+  await expect(finished).toContainText('3 notices to review.');
   await expect(finished.getByRole('button',{name:'Review emails'})).toBeVisible();
   await expect(reports.first()).toContainText('3 items already on the schedule.');
   await sheet.getByRole('button',{name:/^Gmail checks/}).click();

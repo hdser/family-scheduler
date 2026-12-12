@@ -6,7 +6,7 @@ import { clubField, publicSenderTeam } from './club-symbols.js';
 import { aiModels, aiNames, extractForPeople, reviewIssues, testClaudeAccess } from '../shared/ai-extract.js';
 import { cleanFields, complete } from '../shared/records.js';
 import { dayKey } from '../shared/schedule.js';
-import { emailItemId } from '../shared/mail-import.js';
+import { emailItemId, missingSessionDetails } from '../shared/mail-import.js';
 import { H, btn, canEdit, displayDateTime, external, field, options, selectField, submit } from './ui.js';
 
 let session;
@@ -366,6 +366,12 @@ export async function readWithAi({ s, store, m, open }, input) {
         if (row.matchedId && s.events?.some(e => e.id === row.matchedId && !e.hidden)) {
           row.intent = 'update';
         } else row.warnings.push('This notice overlaps a calendar entry with different details. Check it before adding.');
+      } else if (!match && (m.forwardedId || m.sender || /^(?:Subject|Ämne):/imu.test(input.text || ''))) {
+        const warning = missingSessionDetails(row.fields, rows.filter(item => item.collection === 'events').length === 1 ? input.text : '');
+        if (warning) {
+          row.warnings.push(warning);
+          row.selected = false;
+        }
       }
     } else if (s[row.collection]?.some(record => record.id === row.id)) row.saved = true;
   }

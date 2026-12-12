@@ -5,7 +5,7 @@ import { changeAction, isMailChange } from './mail-change.js';
 import { parseClubNotice } from '../shared/club-notice.js';
 import { schoolAudience } from '../shared/school-audience.js';
 import { clubField, publicSenderTeam } from './club-symbols.js';
-import { emailItemId, mailChangesSchedule } from '../shared/mail-import.js';
+import { emailItemId, mailChangesSchedule, missingSessionDetails } from '../shared/mail-import.js';
 import { canUseFamilyGmail } from './gmail-forwarding-ui.js';
 import { cleanFields, complete } from '../shared/records.js';
 import { familyMailQuery, isFamilyGmailAddress } from '../shared/gmail-approval.js';
@@ -153,10 +153,20 @@ async function reviewRows(candidates) {
   return [...new Map(rows.map(row => [row.id, row])).values()];
 }
 
-function markSaved(s, rows) {
+const similarNotice = 'A similar event is already scheduled. Check the time and people before adding another.';
+
+function markSaved(s, rows, text) {
+  const singleEvent = rows.filter(row => row.collection === 'events').length === 1;
   for (const row of rows) {
     if (isMailChange(row)) continue;
     const match = row.collection === 'events' && !row.needsReview?.length && matchNoticeEvent(s,row);
+    if (row.collection === 'events' && !row.needsReview?.length && !match) {
+      const warning = match === null ? similarNotice : missingSessionDetails(row.fields, singleEvent ? text : row.source);
+      if (warning) {
+        row.selected = false;
+        row.needsReview.push(warning);
+      }
+    }
     if (match || s[row.collection]?.some(record => record.id === row.id)) {
       if (match) {
         for (const task of rows) if (task.relatedEventId === row.id) task.relatedEventId = match.occurrenceId;
@@ -175,7 +185,7 @@ export async function openImageReview(s, entry, texts, files, open) {
   const context = { today: dayKey(s.now || new Date(), timezone), people: s.people, clubs:s.clubs, places, timezone };
   const perImage = texts.map(text => parseClubNotice(text, context));
   const rows = await reviewRows(perImage.flat());
-  markSaved(s, rows);
+  markSaved(s, rows, texts.join('\n'));
   if (!rows.length) throw Error('No calendar item found. Try a closer crop of the notice, or tap Enter details myself.');
   if (s.household?.id === household && s.user?.uid === user && canEdit(s))
     open({ name: 'email-review', imageReview: true, sourceImages: files, shareId: entry.shareId,
@@ -204,7 +214,7 @@ export async function openEmailReview(s, entry, text, open) {
     entry.emailReview = { name: 'email-review', household, user, rows,
       ...(entry.forwardedId ? { forwardedId: entry.forwardedId } : { text: original, shareId: entry.shareId }) };
   }
-  markSaved(s, entry.emailReview.rows);
+  markSaved(s, entry.emailReview.rows, original);
   open(entry.emailReview);
 }
 
@@ -330,7 +340,8 @@ export async function saveEmailSelection({ s, m, u, store, form, open, close, no
       if (value('start') && value('through') && !value('end'))
         throw Error('Choose an end time for the last date, or clear the start time for an all-day event.');
       const fields = complete(row.collection, cleanFields(row.collection, row.fields, true));
-      chosen.push({ row, fields, item, i });
+      const match = row.collection === 'events' && matchNoticeEvent(s,{...row,fields});
+      chosen.push({ row, fields, item, i, id:match?.occurrenceId || row.id, exists:Boolean(match) });
     } catch (error) {
       item.querySelector('input[name="' + (!row.fields.title ? 'title' : 'date') + '-' + i + '"]').focus();
       throw Error((row.fields.title ? row.fields.title + ' — ' : '') + error.message);
@@ -339,19 +350,26 @@ export async function saveEmailSelection({ s, m, u, store, form, open, close, no
   if (!chosen.length) throw Error('Choose at least one event or to-do.');
   // Save an event before any deadline that links to it, including on a partial retry.
   chosen.sort((a, b) => Number(a.row.collection === 'todos') - Number(b.row.collection === 'todos'));
+  const included = new Map(m.rows.filter(row => row.saved).map(row => [row.id,row.id]));
+  for (const entry of chosen) {
+    included.set(entry.row.id,entry.id);
+    included.set(entry.id,entry.id);
+  }
   if (m.forwardedId) {
-    const included = new Set([...chosen.map(({ row }) => row.id), ...m.rows.filter(row => row.saved).map(row => row.id)]);
-    await store.saveForwardedMail(m.forwardedId, chosen.map(({ row, fields, i }) => ({
-      id: row.id, index: i, collection: row.collection,
-      fields: row.relatedEventId && included.has(row.relatedEventId) ? { ...fields, eventId: row.relatedEventId } : fields,
+    await store.saveForwardedMail(m.forwardedId, chosen.map(({ row, fields, i, id, exists }) => ({
+      id, exists, index: i, collection: row.collection,
+      fields: included.has(row.relatedEventId) ? { ...fields, eventId: included.get(row.relatedEventId) } : fields,
     })), !m.rows.some(row => !row.saved && isMailChange(row)));
     if (!inHousehold()) return;
     m.rows = null;
-  } else for (const { row, fields, item, i } of chosen) {
+  } else for (const { row, fields, item, i, id, exists } of chosen) {
     if (!inHousehold()) throw Error('The active household changed.');
-    if (row.relatedEventId && m.rows.some(event => event.id === row.relatedEventId && event.saved))
-      fields.eventId = row.relatedEventId;
-    await store.addEmailItem(row.collection, row.id, fields);
+    if (included.has(row.relatedEventId)) fields.eventId = included.get(row.relatedEventId);
+    if (!exists) await store.addEmailItem(row.collection, id, fields);
+    if (id !== row.id) {
+      for (const task of m.rows) if (task.relatedEventId === row.id) task.relatedEventId = id;
+      row.id = id;
+    }
     row.saved = true;
     row.selected = false;
     item.outerHTML = reviewRow(row, i, s);
@@ -370,7 +388,8 @@ export async function saveEmailSelection({ s, m, u, store, form, open, close, no
     u.view = 'tasks'; u.todoView = 'open';
     if (!people.length) u.person = 'all';
   }
-  if (chosen.length === 1) open({ name: first.row.collection === 'events' ? 'event' : 'task', id: first.row.id }, true);
+  if (chosen.length === 1) open({ name: first.row.collection === 'events' ? 'event' : 'task', id: first.id }, true);
   else close();
-  notify(chosen.length === 1 ? 'Added to your household schedule.' : 'Added ' + chosen.length + ' items to your household schedule.');
+  const added = chosen.filter(entry => !entry.exists).length;
+  notify(added === 0 ? 'Already on the schedule.' : added === 1 ? 'Added to your household schedule.' : 'Added ' + added + ' items to your household schedule.');
 }

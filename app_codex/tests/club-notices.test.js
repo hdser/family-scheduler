@@ -340,3 +340,31 @@ test('a date-only body and a timed personal invitation subject resolve to the ex
   const [other] = await planForward('Subject: Tournament\n\nCup on December 13.',sender,data);
   assert.equal(other.fields.start,'2026-12-13');
 });
+
+test('incomplete session emails stay in review across translations, weekly schedules and repeat scans', async () => {
+  const {planGmailRows} = await import('../web/forwarded-updates.js');
+  const {automaticMailRows} = await import('../shared/mail-import.js');
+  const {matchNoticeEvent} = await import('../web/notice-matches.js');
+  const date = '2026-12-15', document = 'Ämne: Inbjudan till extra träning\n\nTräning den 15 december.';
+  const state = {...context,household:{timezone:context.timezone},events:[],
+    routine:[{id:'weekly',day:2,label:'Volleyball practice',kind:'training',club:'volley',personIds:['mira'],start:'10:30',end:'12:00'}]};
+  const fields = {title:'Extra träning',kind:'training',club:'volley',personIds:[],start:date};
+  const proposed = [{collection:'events',intent:'add',fields}];
+  assert.equal(matchNoticeEvent(state,proposed[0]),null);
+  for (const schedule of [state,{...state,routine:[]}]) {
+    const expected = {reason:'details'};
+    assert.deepEqual(await planGmailRows(document,context,schedule),expected);
+    assert.deepEqual(await planGmailRows(document,context,schedule,proposed),expected);
+  }
+  assert.deepEqual(automaticMailRows(document,context),[]);
+  assert.deepEqual(await planGmailRows(document,context,{...state,routine:[]},[{...proposed[0],fields:{...fields,start:date+'T10:30'}}]),{reason:'details'});
+  const invented = [{...proposed[0],fields:{...fields,title:'All-day training',personIds:['mira']}}];
+  assert.deepEqual(await planGmailRows(document,context,{...state,routine:[]},invented),{reason:'details'});
+  const wholeDay = 'All-day training for Mira on December 15.';
+  const [genuine] = await planForward(wholeDay,context,{...state,routine:[]},[{...proposed[0],fields:{...fields,personIds:['mira']}}]);
+  assert.equal(genuine.fields.start,date);
+  const [other] = await planForward('Training for Max at 15:00',context,state,[{...proposed[0],
+    fields:{...fields,personIds:['max'],start:date+'T15:00'}}]);
+  assert.equal(other.exists,undefined);
+  assert.equal(other.fields.start,date+'T15:00');
+});

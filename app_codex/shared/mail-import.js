@@ -25,13 +25,35 @@ export function requiresMailReview(text) {
   return mailChangesSchedule(text) || /\b(?:varje|every)\b/iu.test(text);
 }
 
+const sessionTitle = /\b(?:practice|training|match|game|lesson|appointment|fixture|träning(?:en)?|matchen|lektion(?:en)?)\b/iu;
+const addressedInvite = /\b(?:kallelse|kallad(?:e)? till|inbjudan|invitation|invited to|call[- ]up)\b/iu;
+
+export function missingSessionDetails(fields, evidence = '') {
+  const title = fields.title || '';
+  if (!['training','match','game','lesson','appointment'].includes(fields.kind) && !sessionTitle.test(title) &&
+      !addressedInvite.test(title)) return '';
+  const allDay = /\b(?:all[- ]day|whole day|heldag(?:s\p{L}*)?|hela dagen)\b/iu;
+  if (fields.start?.length === 10) {
+    const confirmed = evidence.split(/[\n!?]+|\.\s+/u).some(line => allDay.test(line) &&
+      !/\b(?:not|never|inte|ingen)\b/iu.test(line) &&
+      (sessionTitle.test(line) || /^(?:(?:duration|time|tid|längd)\s*:\s*)?(?:all[- ]day|hela dagen|heldag)\.?$/iu.test(line.trim())));
+    if (!confirmed) return 'Check the start time or confirm that this activity lasts all day.';
+  }
+  if (!fields.personIds?.length && (fields.club || addressedInvite.test(title + '\n' + evidence)) &&
+      !/\b(?:whole family|entire family|all families|hela familjen|alla familjer)\b/iu.test(evidence))
+    return 'Choose who the invitation is for.';
+  return '';
+}
+
 export function automaticMailRows(text, context) {
   if (requiresMailReview(text)) return [];
   const rows = parseEmailEvents(text, context);
+  const singleEvent = rows.filter(row => row.collection === 'events').length === 1;
   if (
     rows.some(
       (row) =>
         row.needsReview.length ||
+        (row.collection === 'events' && missingSessionDetails(row.fields, singleEvent ? text : row.source)) ||
         row.relatedTitle ||
         row.fields.optional ||
         row.fields.status === 'tentative',

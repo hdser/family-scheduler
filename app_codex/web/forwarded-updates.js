@@ -1,4 +1,4 @@
-import { emailItemId, mailChangesSchedule, requiresMailReview } from '../shared/mail-import.js';
+import { emailItemId, mailChangesSchedule, missingSessionDetails, requiresMailReview } from '../shared/mail-import.js';
 import { assignNoticeClubs, parseClubNotice } from '../shared/club-notice.js';
 import { cleanFields, complete } from '../shared/records.js';
 import { matchNoticeEvent } from './notice-matches.js';
@@ -35,7 +35,11 @@ export async function planForward(text, context, schedule, aiRows) {
       event.id = existing.occurrenceId;
       event.exists = true;
       event.newReplyLink = Boolean(event.fields.rsvpUrl && existing.rsvpUrl !== event.fields.rsvpUrl);
-    } else proposedSchedule.events.push({...event.fields,id:event.id});
+    } else {
+      const evidence = events.length === 1 ? text : candidates[rows.indexOf(event)].source || '';
+      if (missingSessionDetails(event.fields,evidence)) return null;
+      proposedSchedule.events.push({...event.fields,id:event.id});
+    }
   }
   for (const [i,task] of rows.entries()) {
     if (task.collection !== 'todos') continue;

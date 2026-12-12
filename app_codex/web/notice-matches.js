@@ -113,7 +113,21 @@ export function matchNoticeEvent(s,event) {
       row.practical <= f.start && f.start < row.end;
   });
   const [r] = matches;
-  if (!r) return known || event.matchedId ? null : undefined;
+  if (!r) {
+    if (known || event.matchedId) return null;
+    // A translated or abbreviated date-only notice can miss both the stored title and start time.
+    // These clues can hold a possible duplicate for review, but cannot confirm the match.
+    const possibleCopy = visible.some(other => {
+      if (other.allDay === (f.start.length === 10) || (f.club && other.club && f.club !== other.club)) return false;
+      const people = persons(f);
+      if (people.length && other.personIds.length && !people.some(id => other.personIds.includes(id))) return false;
+      if (same(f.title,other.title)) return true;
+      const similarActivity = (isTraining(f) && isTraining(other)) ||
+        (f.kind && f.kind !== 'other' && f.kind === other.kind);
+      return similarActivity && (sameOrganizer(s,f,other) || same(f.place,other.place) || same(f.team,other.team));
+    });
+    return possibleCopy ? null : undefined;
+  }
   const series = r.dailyHours ? s.events.find(e => e.id === r.id) : null;
   if (f.dailyHours && (!series || series.start !== f.start || series.end !== f.end)) return null;
   const sameClub = Boolean(f.club && r.club === f.club);

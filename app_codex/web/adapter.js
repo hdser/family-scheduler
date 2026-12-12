@@ -48,7 +48,7 @@ const gmail = gmailSession(runtime.gmailClientId, address => {
   if (error.name !== 'AbortError') errorNotice(Error('Could not update the saved Gmail connection on this device.'));
 }));
 let privateSession = null, privateUid = '', stopAuth, privateSnapshot = 0, privateOnline = false, rememberedAccess;
-let accountMembersLoaded = false;
+let accountScheduleLoaded = false;
 const state = {
   privateFamily: false, localFamily: false, deviceFamilyAvailable: false, deviceOnly: Boolean(runtime.localOnly), personalAi: Boolean(runtime.personalAi),
   gmailSyncAvailable: Boolean(runtime.spark && runtime.gmailSyncDeployment),
@@ -317,7 +317,7 @@ const mailChecks = state.gmailAvailable ? foregroundMail({
 function mailCheckScope() {
   const address = gmail.settings?.address;
   if (!scope || !address || !state.gmailAvailable || state.mode !== 'firebase' || state.role !== 'owner' ||
-      state.deletingAccount || state.accountClosing || (state.privateFamily ? !privateSession : !accountMembersLoaded)) return '';
+      state.deletingAccount || state.accountClosing || (state.privateFamily ? !privateSession : !accountScheduleLoaded)) return '';
   // The tag binds this opt-in to a mailbox without storing the email address a second time.
   return 'gmail-check:' + scope + ':' + address.split('+')[1].split('@')[0];
 }
@@ -423,7 +423,7 @@ function clearView() {
   changes.reset(); state.recentUpdates = []; savedHistory = '';
   if (scope && navigator.serviceWorker)
     void navigator.serviceWorker.getRegistration().then(r => r?.getNotifications({tag:'kinday-updates'})).then(list => list?.forEach(n => n.close())).catch(() => {});
-  accountMembersLoaded = false;
+  accountScheduleLoaded = false;
   readerMemberVerified = false;
   savedReader.clear();
   clearReader();
@@ -626,6 +626,7 @@ async function attach(hid) {
       notify();
     }, fail));
   }
+  const mailInputs = new Set(['members','events','routine','timetable','breaks','people','clubs','todos']);
   const crestInputs = new Set(['events', 'clubs', 'teamSymbols']);
   for (const key of collections) {
     if (runtime.spark && key === 'inbox') continue;
@@ -636,7 +637,8 @@ async function attach(hid) {
           if (epoch === active) {
             remote[key] = rows;
             changes.observe(key,rows,remote.people);
-            if (key === 'members') accountMembersLoaded = true;
+            mailInputs.delete(key);
+            accountScheduleLoaded = mailInputs.size === 0;
             crestInputs.delete(key);
             state.teamSymbolsReady = !crestInputs.size;
             retain();
@@ -1442,6 +1444,7 @@ export const store = {
   },
   async scanRecentMail(signal, report, onAdded, progress, deviceOnly = false) {
     const household = gmailHousehold(), generation = epoch;
+    if (!mailCheckScope()) throw Error('Your calendar is still syncing. Wait for it to load before scanning Gmail.');
     if (mailChecks?.restoring) await mailChecks.restoring;
     if (!deviceOnly && await waitingForMailReader()) throw new ReaderRequestError('Open Import reader and re-enter your API key to scan with your chosen reader.');
     signal.throwIfAborted();
