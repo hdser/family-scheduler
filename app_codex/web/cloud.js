@@ -177,6 +177,10 @@ export function watchList(path, callback, error) {
   );
 }
 async function fundedReader(householdId, body) {
+  if (runtime.readerDeployment) {
+    const { scriptReader } = await import('./script-reader.js');
+    return scriptReader(runtime.readerDeployment, householdId, await auth.currentUser.getIdToken(), body);
+  }
   const { getFunctions, httpsCallable, connectFunctionsEmulator } = await import('firebase/functions');
   const functions = getFunctions(app, 'europe-west1');
   if (runtime.emulators) connectFunctionsEmulator(functions, location.hostname, 15001);

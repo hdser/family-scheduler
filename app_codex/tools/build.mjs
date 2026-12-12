@@ -37,8 +37,12 @@ function configuration() {
     throw Error('GMAIL_WEB_CLIENT_ID must be a public Google OAuth web client ID.');
   const gmailSyncDeployment = process.env.SAMDAG_GMAIL_DEPLOYMENT || process.env.KINDAY_GMAIL_DEPLOYMENT || '';
   if (gmailSyncDeployment && !/^[a-zA-Z0-9_-]{20,150}$/.test(gmailSyncDeployment)) throw Error('Invalid Google sync web app deployment ID.');
+  const readerDeployment = process.env.SAMDAG_CLAUDE_DEPLOYMENT || '';
+  if (readerDeployment && !/^[a-zA-Z0-9_-]{20,150}$/.test(readerDeployment))
+    throw Error('Invalid Samdag Claude Apps Script deployment ID.');
   return { firebase, emulators, spark, gmailClientId, gmailSyncDeployment, vapidKey: process.env.WEB_PUSH_VAPID_KEY || '',
-    ...(spark && process.env.SAMDAG_FUNDED_IMPORTS === '1' ? { fundedImports:true } : {}) };
+    ...(spark && (readerDeployment || process.env.SAMDAG_FUNDED_IMPORTS === '1') ? { fundedImports:true } : {}),
+    ...(spark && readerDeployment ? {readerDeployment} : {}) };
 }
 // A bundled local installation has no identity or network providers. Omit their
 // implementations (and dependent SDKs) even when esbuild sees a dynamic import.
@@ -57,6 +61,15 @@ async function tree(path) {
   }
   return list;
 }
+export async function buildSparkReader(projectId, dir) {
+  await mkdir(dir, {recursive:true});
+  await build({absWorkingDir:root, bundle:true, entryPoints:['google-reader/runner.js'], format:'iife',
+    globalName:'SamdagReader',target:'es2020',legalComments:'none',
+    footer:{js:'function doPost(e){return SamdagReader.post(' + JSON.stringify(projectId) + ',e);}'},
+    outfile:join(dir,'Code.gs')});
+  await cp(join(root,'google-reader/appsscript.json'),join(dir,'appsscript.json'));
+}
+
 export async function buildApp({ server = true, output, preview = false, emulatorDir } = {}) {
   const config = configuration();
   const buildRoot = join(root, config.emulators
@@ -124,6 +137,7 @@ export async function buildApp({ server = true, output, preview = false, emulato
         'function enableFamilyMail(family,key){return SamdagRunner.enableFamily(' + project + ',family,key);}',
         'function checkFamilyMail(){SamdagRunner.checkFamilies();}'
       ].join('\n')}, outfile:join(dir,'Code.gs')});
+    await buildSparkReader(config.firebase.projectId,join(buildRoot,'google-reader'));
     await cp(join(root,'google-sync/appsscript.json'),join(dir,'appsscript.json'));
     await rm(join(publicDir,'google-sync'), {recursive:true,force:true});
   }

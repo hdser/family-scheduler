@@ -102,7 +102,7 @@ function isOpeningDate(source, value, context) {
 }
 
 // A provider only needs first names and relationships to match a notice to profiles.
-export async function extractForPeople({ input, context, ...options }) {
+export async function extractForPeople({ input, context, readSchedule = extractSchedule, ...options }) {
   const people = context.people.map(({ id, name, kind }, i) => ({
     id,
     alias: 'p' + (i + 1),
@@ -112,7 +112,7 @@ export async function extractForPeople({ input, context, ...options }) {
   const scheduled = context.scheduled || [];
   const hint = input.hint || {};
   const personId = people.find((p) => p.id === hint.personId)?.alias;
-  const rows = await extractSchedule({
+  const rows = await readSchedule({
     ...options,
     input: { ...input, hint: { kind: hint.kind || null, personId: personId || null } },
     context: {
@@ -188,17 +188,7 @@ export async function extractForPeople({ input, context, ...options }) {
   });
 }
 
-export async function extractSchedule({
-  provider,
-  key,
-  bearerToken,
-  model,
-  input,
-  context,
-  personal = false,
-  request = fetch,
-  signal,
-}) {
+export function scheduleTask(input, context) {
   const images = input.images || [];
   if ((!input.text && !images.length) || (input.text || '').length > 32000 || images.length > 4)
     throw Error('Use up to 32,000 characters or four images per import.');
@@ -210,8 +200,25 @@ export async function extractSchedule({
   const coverage = context.checkSchoolStarts?.length ? ' Re-read the original bulletin. A prior reading may have missed an occasion at one of checkSchoolStarts. Independently verify each against the original text. Return any supported missing event. Mark conflicting evidence for review.' : '';
   const instructions = system + ' For a correction naming a saved event, use update and its scheduledItem. Return only the revised fields plus the identifying title. If the parent says an event is only for a named person, set changeParticipants true and return exactly that person in fields.personIds. For new player activities, use the named participant, team and relevant club membership in context.clubs to identify the child. A parent meeting or invitation to another age group can have a different audience. If participation is unclear set reviewIssue person and certain false. Set wholeHousehold true only for an explicitly family-wide activity.' + schoolInstructions + coverage + (images.length ? imageInstructions : '');
   const timing = ' For the same hours on consecutive dates (e.g. Monday–Thursday, 09:00–15:00 each day), return one event with the first start, last finish and timePattern daily. For different daily hours or excluded dates use separate sessions. A residential stay can be continuous. If the source is unclear, use timePattern unclear. Registration opening (anmälan öppnar) goes in fields.registrationOpens, never in rsvpBy or a reply-deadline task. Only a closing date or explicit reply deadline belongs in rsvpBy.';
-  const output = await callTool({provider,key,bearerToken,model,personal,request,signal,images,notice,instructions:instructions + timing,
-    tool,schema:candidateSchema,description:'Return proposed schedule entries.'});
+  return {images,notice,instructions:instructions + timing,tool,schema:candidateSchema,description:'Return proposed schedule entries.'};
+}
+
+export async function extractSchedule({
+  provider,
+  key,
+  bearerToken,
+  model,
+  input,
+  context,
+  personal = false,
+  request = fetch,
+  signal,
+}) {
+  const output = await callTool({provider,key,bearerToken,model,personal,request,signal,...scheduleTask(input,context)});
+  return scheduleCandidates(output);
+}
+
+function scheduleCandidates(output) {
   const rows = output?.candidates;
   if (
     !Array.isArray(rows) ||
@@ -241,6 +248,37 @@ export async function testClaudeAccess({key,model},request = fetch,signal) {
     tool:'check_connection',description:'Confirm the connection.',
     schema:{type:'object',properties:{ok:{type:'boolean'}},required:['ok']}});
   if (result?.ok !== true) throw new ReaderRequestError('Claude accepted the request but did not complete the tool test. Check the selected model.');
+}
+
+export function claudeToolBody({model,images,notice,instructions,tool,schema,description,maxTokens = 6000}) {
+  const content = [
+    { type: 'text', text: notice },
+    ...images.map(({ mediaType, data }) => ({
+      type: mediaType === 'application/pdf' ? 'document' : 'image',
+      source: { type: 'base64', media_type: mediaType, data },
+    })),
+  ];
+  // Sonnet and Opus 5.5 reject forced tools. All three 5.5 models accept auto.
+  const automaticTool = /^claude-(haiku|sonnet|opus)-5-5(?:-|$)/.test(model);
+  return {
+    model,
+    max_tokens: maxTokens,
+    system: automaticTool ? instructions + ' Return the complete result in a single call to ' + tool + ', including when there are no items.' : instructions,
+    messages: [{ role: 'user', content }],
+    tools: [
+      { name: tool, description, input_schema: schema },
+    ],
+    tool_choice: automaticTool ? { type: 'auto' } : { type: 'tool', name: tool },
+  };
+}
+
+function claudeToolResult(result, name) {
+  const calls = result.content?.filter(item => item.type === 'tool_use');
+  if (result.stop_reason === 'tool_use' && calls?.length === 1 && calls[0].name === name) return calls[0].input;
+}
+
+export function claudeScheduleResult(result) {
+  return scheduleCandidates(claudeToolResult(result, tool));
 }
 
 async function callTool({provider,key,bearerToken,model,personal,request,signal,images,notice,instructions,tool,schema,description,maxTokens = 6000}) {
@@ -282,25 +320,7 @@ async function callTool({provider,key,bearerToken,model,personal,request,signal,
     else headers['x-api-key'] = key;
     headers['anthropic-version'] = '2023-06-01';
     if (personal) headers['anthropic-dangerous-direct-browser-access'] = 'true';
-    const content = [
-      { type: 'text', text: notice },
-      ...images.map(({ mediaType, data }) => ({
-        type: mediaType === 'application/pdf' ? 'document' : 'image',
-        source: { type: 'base64', media_type: mediaType, data },
-      })),
-    ];
-    // Sonnet and Opus 5.5 reject forced tools. All three 5.5 models accept auto.
-    const automaticTool = /^claude-(haiku|sonnet|opus)-5-5(?:-|$)/.test(model);
-    body = {
-      model,
-      max_tokens: maxTokens,
-      system: automaticTool ? instructions + ' Return the complete result in a single call to ' + tool + ', including when there are no items.' : instructions,
-      messages: [{ role: 'user', content }],
-      tools: [
-        { name: tool, description, input_schema: schema },
-      ],
-      tool_choice: automaticTool ? { type: 'auto' } : { type: 'tool', name: tool },
-    };
+    body = claudeToolBody({model,images,notice,instructions,tool,schema,description,maxTokens});
   }
   let response;
   try {
@@ -345,10 +365,7 @@ async function callTool({provider,key,bearerToken,model,personal,request,signal,
       const call = result.output?.find((item) => item.type === 'function_call' && item.name === tool);
       output = JSON.parse(call?.arguments);
     }
-    if (provider === 'anthropic' && result.stop_reason === 'tool_use') {
-      const calls = result.content?.filter(item => item.type === 'tool_use');
-      if (calls?.length === 1 && calls[0].name === tool) output = calls[0].input;
-    }
+    if (provider === 'anthropic') output = claudeToolResult(result, tool);
   } catch {
     /* Report a single actionable error without displaying raw provider output. */
   }
