@@ -3107,7 +3107,7 @@ form[data-form="import"] [hidden] {
 .overview-item .event-title strong { font-size: 1.08rem; }
 .overview-item .agenda-entry .event-title small, .overview-item .agenda-entry .time small,
 .overview-item .overview-status, .overview-item .overview-directions, .overview-item .agenda-reply,
-.overview-item .overview-event > .icon, .overview-item .club-opponents small { color: inherit; }
+.overview-item .overview-event > .icon, .overview-item .club-opponents, .overview-item .club-opponents small { color: inherit; }
 .overview-item .agenda-member { outline: 1px solid rgb(255 255 255 / 62%); }
 .overview-item :focus-visible { outline-color: white; }
 .school-overview .overview-item { background: var(--surface); color: var(--ink); border-inline-start: 4px solid var(--activity-color); }

@@ -2802,7 +2802,8 @@ test('family summary fits the members, prints the overview cards and gives simul
   family.people.push({id:'sibling',name:'Theo',color:'#227249'}, {id:'parent',name:'Alexandra',color:'#36669a'});
   family.routine = [];
   family.events = [
-    {id:'practice-a',title:'Handball',personIds:['kid'],start:day+'T16:30',end:day+'T18:00',place:'Oak Hall'},
+    {id:'practice-a',title:'Handball',personIds:['kid'],start:day+'T16:30',end:day+'T18:00',place:'Oak Hall',
+      games:[{home:'Northside',away:'East Harbour'}]},
     {id:'practice-b',title:'Basketball',personIds:['sibling'],start:day+'T17:00',end:day+'T18:00',place:'Elm Hall'},
     {id:'late',title:'Volunteer briefing',personIds:['kid'],start:day+'T18:00',end:day+'T19:00'},
   ];
@@ -2813,6 +2814,9 @@ test('family summary fits the members, prints the overview cards and gives simul
   await demo.or(focus).first().waitFor();
   if (await demo.isVisible()) await demo.click();
   const members = page.getByRole('group',{name:'People',exact:true});
+  const teams = focus.locator('[data-id="practice-a"] .club-opponents');
+  await expect(teams.locator(':scope > span').filter({hasText:'East Harbour'})).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(teams.getByText('vs', {exact:true})).toHaveCSS('color', 'rgb(255, 255, 255)');
   for (const [width, font] of [[320,24],[393,16],[1280,16]]) {
     await page.setViewportSize({width,height:850});
     await page.evaluate(font => document.documentElement.style.fontSize = font+'px', font);
