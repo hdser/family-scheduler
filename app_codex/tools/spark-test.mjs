@@ -11,7 +11,7 @@ const sourceOnly = process.argv.includes('--source-only');
 const serve = process.argv.includes('--serve');
 const env = { ...process.env, TS_EMULATORS: '1', TS_SPARK: '1', TS_SPARK_TEST: '1' };
 // The phone tests intercept the Google chooser and Gmail API with fictional fixtures.
-if (!serve) env.KINDAY_GMAIL_DEPLOYMENT = 'fictional-sync-deployment-id';
+if (!serve) env.SAMDAG_GMAIL_DEPLOYMENT = 'fictional-sync-deployment-id';
 if (!serve) env.GMAIL_WEB_CLIENT_ID = 'mock-device-test.apps.googleusercontent.com';
 
 function run(command, args, cwd = root) {

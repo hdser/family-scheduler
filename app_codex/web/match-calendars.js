@@ -1,5 +1,5 @@
 import { calendarDescription, calendarFile, eventCalendarRows, instant, possibleEvent, wallKey } from '../shared/schedule.js';
-import { H, btn, dateLabel, displayTime, empty, external, options, selectField, who } from './ui.js';
+import { H, btn, dateLabel, displayTime, empty, external, itemKey, options, selectField, who } from './ui.js';
 import { saveFile } from './file-export.js';
 
 function upcoming(s, person) {
@@ -24,7 +24,7 @@ export function possibleEventPicker(s, modal) {
   const clubRows = scopedRows(rows, { club: modal.club });
   const teams = [...new Set(clubRows.map((r) => r.team).filter(Boolean))].sort();
   const shown = scopedRows(clubRows, modal);
-  const selected = shown.filter((r) => !modal.unchecked.has(r.id));
+  const selected = shown.filter((r) => !modal.unchecked.has(itemKey(r)));
   const choices = shown
     .map((r) => {
       const date = dateLabel(r.date, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
@@ -32,15 +32,15 @@ export function possibleEventPicker(s, modal) {
       const subtitle = [when, r.team, who(s, r), r.place].filter(Boolean).join(' · ');
       return (
         '<div class="fixture-choice"><label class="check-row"><input type="checkbox" name="fixture" value="' +
-        H(r.id) +
+        H(itemKey(r)) +
         '"' +
-        (modal.unchecked.has(r.id) ? '' : ' checked') +
+        (modal.unchecked.has(itemKey(r)) ? '' : ' checked') +
         '><span><strong>' +
         H(r.title) +
         '</strong><small>' +
         H(subtitle) +
         '</small></span></label>' +
-        btn('Details', 'event', { id: r.id, value: r.date, cls: 'text-button' }) +
+        btn('Details', 'event', { id: itemKey(r), value: r.date, cls: 'text-button' }) +
         '</div>'
       );
     })
@@ -110,7 +110,7 @@ export function downloadCalendar(s, rows, filename, name) {
 
 export async function exportPossibleEvents(s, modal, form) {
   const ids = new Set(new FormData(form).getAll('fixture'));
-  const rows = scopedRows(upcoming(s, modal.person), modal).filter((row) => ids.has(row.id));
+  const rows = scopedRows(upcoming(s, modal.person), modal).filter((row) => ids.has(itemKey(row)));
   if (!rows.length || rows.length !== ids.size)
     throw Error('The possible events have changed. Reopen the list and choose the events to export.');
   return downloadCalendar(

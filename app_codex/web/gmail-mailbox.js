@@ -1,4 +1,4 @@
-import { approvedDirectNotice, approvedForward, isFamilyForward, isFamilyGmailAddress, plainMailbox } from '../shared/gmail-approval.js';
+import { automaticLabelIds, approvedDirectNotice, approvedForward, familyMailQuery, isFamilyForward, isFamilyGmailAddress } from '../shared/gmail-approval.js';
 import { addressParser, decodeWords } from 'postal-mime';
 import { plainBody } from './email-file.js';
 
@@ -20,7 +20,7 @@ export function newGmailAddress(mailbox, tag) {
     tag = [...bytes].map(byte => byte.toString(16).padStart(2, '0')).join('');
   }
   if (!/^[a-f0-9]{24}$/u.test(tag)) throw Error('Reconnect Gmail to create the household address.');
-  return (local.length > 30 ? local.replaceAll('.', '') : local) + '+kinday-' + tag.slice(0, 12) + '@gmail.com';
+  return (local.length > 30 ? local.replaceAll('.', '') : local) + '+samdag-' + tag.slice(0, 12) + '@gmail.com';
 }
 
 export function existingGmailAddress(mailbox, tag) {
@@ -36,21 +36,52 @@ function taggedAddress(value) {
   return address;
 }
 
+export class GmailRequestError extends Error {
+  constructor(message, status, resource) {
+    super(message);
+    this.status = status;
+    this.resource = resource;
+  }
+}
+
 async function gmailGet(token, path, params, signal) {
   if (typeof token !== 'string' || !token.trim()) throw Error('Connect Gmail to read forwarded emails.');
   const url = new URL(path, api);
   url.search = params.toString();
-  const response = await fetch(url, { signal, headers: { Authorization: 'Bearer ' + token }, credentials: 'omit',
-    cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
+  let response;
+  try {
+    response = await fetch(url, { signal, headers: { Authorization: 'Bearer ' + token }, credentials: 'omit',
+      cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+    throw new GmailRequestError('Could not reach Gmail. Check your connection and try again.', 0, path);
+  }
   if (!response.ok) {
     let message = 'Gmail could not load your forwarded emails. Try again.';
+    let reconnect = response.status === 401;
     if (response.status === 401) message = 'Your Gmail connection expired. Reconnect Gmail to continue.';
-    if (response.status === 403) message = 'Gmail access was denied. Check that KinDay has permission to read Gmail and that the Gmail API is enabled.';
+    if (response.status === 403) {
+      const {error} = await response.json().catch(() => ({})) || {};
+      const reasons = [...(Array.isArray(error?.errors) ? error.errors : []), ...(Array.isArray(error?.details) ? error.details : [])].map(item => item?.reason);
+      reconnect = reasons.some(r => ['insufficientPermissions','ACCESS_TOKEN_SCOPE_INSUFFICIENT'].includes(r));
+      message = reconnect ? 'Reconnect Gmail and allow read access to resume checks.' : 'Google declined the Gmail request. Check that Gmail access is allowed.';
+      if (reasons.some(r => ['userRateLimitExceeded','rateLimitExceeded','dailyLimitExceeded'].includes(r)))
+        message = 'Gmail has reached a request limit. Try again later.';
+    }
     if (response.status === 404) message = 'This email is no longer available.';
     if (response.status === 429) message = 'Gmail is busy. Try again in a moment.';
-    throw Object.assign(Error(message), { status: response.status });
+    if (response.status >= 500) message = 'Gmail is temporarily unavailable. Samdag will retry.';
+    throw Object.assign(new GmailRequestError(message, response.status, path), {reconnect});
   }
-  return response.json();
+  // An empty search with a partial fields projection can return no body at all.
+  if (response.status === 204 && path === 'messages') return { messages: [] };
+  try {
+    const data = await response.json();
+    if (data && typeof data === 'object' && !Array.isArray(data)) return data;
+  } catch (error) {
+    if (error.name === 'AbortError') throw error;
+  }
+  throw new GmailRequestError('Gmail returned an incomplete response. Try again.', response.status, path);
 }
 
 export async function gmailMailboxProfile(token) {
@@ -82,14 +113,9 @@ async function metadata(token, address, id, sources) {
   return matchingSummary(await gmailGet(token, messagePath(id), params), id, address, sources);
 }
 
-function sourceQuery(address, sources) {
-  if (sources.length > 20 || !sources.every(plainMailbox)) throw Error('Check the selected sender addresses.');
-  return '{' + ['to:' + address, 'cc:' + address, 'deliveredto:' + address, ...sources.map(sender => 'from:' + sender)].join(' ') + '}';
-}
-
 export async function listGmailMessages(token, value, { pageToken = '', since, sources = [] } = {}) {
   const address = taggedAddress(value);
-  let q = sourceQuery(address, sources);
+  let q = familyMailQuery(address, sources);
   if (since !== undefined && since !== '') {
     const date = new Date(since);
     if (!Number.isFinite(date.valueOf())) throw Error('Choose a valid date for the Gmail search.');
@@ -145,7 +171,12 @@ export async function readGmailMessage(token, value, id, sources = []) {
   if (!summary) throw Error('This email is no longer available to this household.');
   const text = messageText(message);
   if (!text) throw Error('This email has no readable message text. If the schedule is in an image, import the image.');
-  return { ...summary, text };
+  return { ...summary, text, sender:messageSender(message) };
+}
+
+function messageSender(message) {
+  const from = (message.payload?.headers || []).filter(h => h.name.toLowerCase() === 'from');
+  return from.length === 1 ? decodeWords(from[0].value).replace(/[\r\n]+/g,' ').slice(0,300) : '';
 }
 
 function messageText(message) {
@@ -155,44 +186,96 @@ function messageText(message) {
   return text;
 }
 
-// Keep the search window fixed as Gmail pages through it. Validate recipients and sender
-// approval from metadata before fetching a body, then recheck the full message.
-export async function readAutomaticPage(token, address, {from, end, pageToken}, onMessage, signal, isMember, sources = []) {
-  taggedAddress(address);
-  const q = sourceQuery(address, sources) + ' after:' +
-    (Math.floor(from / 1000) - 1) + ' before:' + Math.floor(end / 1000);
-  const params = new URLSearchParams({q, maxResults:String(pageSize), fields:'messages(id),nextPageToken'});
+// The narrow query and receipt window stay fixed across every page of a check.
+export function listMailWindow(token,address,{from,end,pageToken},sources,limit,signal) {
+  const q = familyMailQuery(address, sources) + ' after:' +
+    (Math.floor(from / 1000) - 1) + ' before:' + Math.ceil(end / 1000);
+  const params = new URLSearchParams({q,maxResults:String(limit),fields:'messages(id),nextPageToken'});
   if (pageToken) params.set('pageToken',pageToken);
-  const page = await gmailGet(token,'messages',params,signal);
-  if (!page.messages?.length) return page.nextPageToken || '';
-  let approvedLabel;
-  for (const {id} of page.messages) {
+  return gmailGet(token,'messages',params,signal);
+}
+
+function automaticMessageReader(token,address,{from,end},signal,isMember,sources,includeForReview,ensure) {
+  let labelRequest;
+  const fields = new URLSearchParams({format:'metadata',fields:'id,internalDate,labelIds,payload(headers)'});
+  for (const h of ['To','Cc','Delivered-To','From','Authentication-Results']) fields.append('metadataHeaders',h);
+  if (includeForReview) fields.append('metadataHeaders','Subject');
+  return async id => {
     const path = messagePath(id);
-    let candidate;
     try {
-      const fields = new URLSearchParams({format:'metadata',fields:'id,internalDate,labelIds,payload(headers)'});
-      for (const h of ['To','Cc','Delivered-To','From','Authentication-Results']) fields.append('metadataHeaders',h);
+      ensure();
       const meta = await gmailGet(token,path,fields,signal);
       const received = Number(meta.internalDate);
-      if (meta.id !== id || !Number.isFinite(received) || received < from || received >= end) continue;
-      if (!approvedDirectNotice(meta,sources) && !approvedForward(meta,address,approvedLabel,isMember)) {
-        if (!isFamilyForward(meta,address)) continue;
-        if (approvedLabel === undefined) {
-          const labels = await gmailGet(token,'labels',new URLSearchParams({fields:'labels(id,name)'}),signal);
-          approvedLabel = labels.labels?.find(label => label.name === 'KinDay/Auto')?.id || '';
+      if (meta.id !== id || !Number.isFinite(received) || received < from || received >= end) return;
+      let approvedLabel = [];
+      if (!approvedDirectNotice(meta,sources) && !approvedForward(meta,address,[],isMember)) {
+        if (isFamilyForward(meta,address)) {
+          ensure();
+          labelRequest ||= gmailGet(token,'labels',new URLSearchParams({fields:'labels(id,name)'}),signal)
+            .then(labels => automaticLabelIds(labels.labels));
+          approvedLabel = await labelRequest;
         }
-        if (!approvedForward(meta,address,approvedLabel,isMember)) continue;
+        if (!approvedForward(meta,address,approvedLabel,isMember)) {
+          const summary = includeForReview && matchingSummary(meta,id,address,sources);
+          return summary ? {...summary,needsReview:true,reviewReason:'sender'} : undefined;
+        }
       }
+      ensure();
       const mail = await gmailGet(token,path,new URLSearchParams({format:'full',fields:'id,internalDate,labelIds,payload'}),signal);
-      if (mail.id !== id || (!approvedDirectNotice(mail,sources) && !approvedForward(mail,address,approvedLabel,isMember))) continue;
+      if (mail.id !== id || (!approvedDirectNotice(mail,sources) && !approvedForward(mail,address,approvedLabel,isMember))) return;
       let text;
-      try { text = messageText(mail); } catch { continue; } // Leave unreadable or oversized messages for review.
-      if (text) candidate = {id, text, receivedAt:new Date(received).toISOString(),
+      try { text = messageText(mail); } catch { /* Leave unreadable or oversized notices in review. */ }
+      const summary = {id,receivedAt:new Date(received).toISOString(),
         subject:decodeWords(mail.payload.headers.find(h => h.name.toLowerCase() === 'subject')?.value || '')};
+      return text ? {...summary,text,sender:messageSender(mail)} : {...summary,needsReview:true,reviewReason:'unreadable'};
     } catch (error) {
       if (error.status !== 404) throw error;
     }
+  };
+}
+
+export async function readAutomaticPage(token,address,window,onMessage,signal,isMember,sources = [],includeForReview = false) {
+  const page = await listMailWindow(token,address,window,sources,pageSize,signal);
+  const read = automaticMessageReader(token,address,window,signal,isMember,sources,includeForReview,() => signal?.throwIfAborted());
+  for (const {id} of page.messages || []) {
+    const candidate = await read(id);
     if (candidate) await onMessage(candidate);
   }
   return page.nextPageToken || '';
+}
+
+export async function readMailWeek(token,address,window,onMessage,signal,isMember,sources,hidden,ensure,progress) {
+  const ids = new Set(), pages = new Set();
+  let pageToken = '';
+  do {
+    ensure();
+    if (pages.has(pageToken)) throw Error('Gmail repeated a page of results. Run the scan again.');
+    pages.add(pageToken);
+    const page = await listMailWindow(token,address,{...window,pageToken},sources,500,signal);
+    ensure();
+    for (const {id} of page.messages || []) if (!hidden.has(id)) ids.add(id);
+    pageToken = page.nextPageToken || '';
+    progress({stage:'search',found:ids.size});
+  } while (pageToken);
+
+  const messages = [...ids], total = messages.length;
+  const read = automaticMessageReader(token,address,window,signal,isMember,sources,true,ensure);
+  // Overlap Gmail reads, then apply in result order so matching sees earlier writes.
+  const batchSize = 4;
+  for (let start = 0; start < total; start += batchSize) {
+    ensure();
+    progress({stage:'gmail',done:start,total});
+    const batch = messages.slice(start,start + batchSize).map(id => read(id).then(
+      message => ({message}), error => ({error})));
+    for (const [index,reading] of batch.entries()) {
+      const result = await reading;
+      ensure();
+      const done = start + index;
+      if (result.error) throw result.error;
+      if (result.message) await onMessage(result.message,stage =>
+        progress({stage,done,total,subject:result.message.subject}));
+      ensure();
+      progress({stage:'gmail',done:done + 1,total});
+    }
+  }
 }

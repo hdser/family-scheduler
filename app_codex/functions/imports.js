@@ -1,3 +1,4 @@
+import { assignNoticeClubs } from '../shared/club-notice.js';
 import { extractForPeople, imageDescriptionFor, reviewIssues } from '../shared/ai-extract.js';
 import { hostedProviders } from './ai-config.js';
 import { getStorage } from 'firebase-admin/storage';
@@ -68,7 +69,8 @@ export function importContent(body, forwarded = false) {
   } catch (error) {
     throw new Problem(400, error.message);
   }
-  return { text, images: attachments, ...(imageDescription ? { imageDescription } : {}), ...(hint ? { hint } : {}), ...(provider ? { provider } : {}) };
+  const mailSender = typeof body.mailSender === 'string' ? body.mailSender.replace(/[\r\n]+/g, ' ').trim().slice(0,512) : '';
+  return { text, ...(mailSender ? {mailSender} : {}), images: attachments, ...(imageDescription ? { imageDescription } : {}), ...(hint ? { hint } : {}), ...(provider ? { provider } : {}) };
 }
 export async function intake(
   h,
@@ -175,7 +177,7 @@ export async function receiveMail(req, secret) {
     return { verification: true };
   }
   const content = importContent(
-    { text: [b.subject, b.text].filter(Boolean).join('\n\n'), images: b.images },
+    { mailSender: b.fromName ? b.fromName + ' <' + sender + '>' : sender, text: [b.subject && 'Subject: ' + b.subject, b.text].filter(Boolean).join('\n\n'), images: b.images },
     true,
   );
   const key = label(b.messageId || digest(JSON.stringify(content)), 512);
@@ -294,12 +296,13 @@ export async function processJob(h, key, getCredentials) {
   let finished = false;
   try {
     const [buf] = await file.download();
-    const [people, house] = await Promise.all([documents(h.collection('people')), h.get()]);
+    const [people, clubs, house] = await Promise.all([documents(h.collection('people')), documents(h.collection('clubs')), h.get()]);
     requireThat(house.exists && !house.get('deleting'), 410, 'Household removed.');
     await membership(h, job.uid);
     const zone = house.get('timezone');
+    const input = JSON.parse(buf.toString());
     const extracted = await extract(
-      JSON.parse(buf.toString()),
+      input,
       {
         people: people.map(({ id, name, kind }) => ({ id, name, kind })),
         timezone: zone,
@@ -328,6 +331,7 @@ export async function processJob(h, key, getCredentials) {
           },
         });
     }
+    assignNoticeClubs(extracted, clubs, input.text, input.mailSender);
     requireThat(extracted.length <= 60, 422, 'Split this notice into smaller parts.');
     const tableNames = [...new Set(extracted.map((x) => x.collection))];
     requireThat(
@@ -347,7 +351,7 @@ export async function processJob(h, key, getCredentials) {
           fields,
         };
       const choice = suggest(normalized, tables[x.collection]);
-      let certain = x.certain === true;
+      let certain = x.certain === true && !((x.intent === 'cancel' || x.intent === 'update') && !choice.targetId);
       try {
         complete(x.collection, fields);
       } catch {

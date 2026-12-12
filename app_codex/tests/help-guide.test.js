@@ -25,7 +25,10 @@ test('Settings offers the same guide entry for every family setup, including vie
     [{ ...shared, role: 'viewer' }, 'Encrypted sync across family devices'],
     [original, 'Account-based shared calendar'], [demo, 'Fictional calendar on this device'],
   ]) {
-    const settings = modalContent(state, {}, { name: 'settings' })[1];
+    const home = modalContent(state, {}, { name: 'settings' })[1];
+    assert.equal((home.match(/data-action="settings-group"/g) || []).length, state.role === 'viewer' ? 3 : 4);
+    assert.doesNotMatch(home, /data-action="(?:signout|review-schedule-reset|import-reader)"/);
+    const settings = modalContent(state, {}, { name: 'settings-group', id: 'device' })[1];
     assert.match(settings, /data-action="help-guide"/);
     assert.ok(settings.includes(storage));
     assert.match(settings, /Your privacy[\s\S]+On-device rules[\s\S]+href="\/privacy"/);
@@ -34,7 +37,7 @@ test('Settings offers the same guide entry for every family setup, including vie
       assert.ok(body.includes(label), label);
   }
   const hosted = { ...original, spark: false, settings: { aiProviders: ['anthropic'] } };
-  assert.match(modalContent(hosted, {}, { name: 'settings' })[1], /Photo reader[\s\S]+Claude · paid by KinDay/);
+  assert.match(modalContent(hosted, {}, { name: 'settings-group', id: 'device' })[1], /Import reader[\s\S]+Claude · paid by Samdag/);
 });
 
 test('the offline Android guide teaches file transfers and manual email import', () => {

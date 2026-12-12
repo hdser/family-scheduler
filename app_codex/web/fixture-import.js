@@ -51,7 +51,7 @@ export function fixtureImportView(s,m) {
   }
   const entry = !s.deviceOnly ? field('Public schedule link','url',{type:'url',value:m.url || '',placeholder:'https://…'}) : '';
   return ['Import team fixtures', '<form data-form="fixture-import-read">' +
-    (s.deviceOnly ? '<p>Choose an .ics calendar, a league fixture file or a file saved with “Save selected for an offline phone” in the KinDay web app.</p>' :
+    (s.deviceOnly ? '<p>Choose an .ics calendar, a league fixture file or a file saved with “Save selected for an offline phone” in the Samdag web app.</p>' :
       '<p>Paste a public competition, club calendar or iCalendar link. You’ll choose which games and crests to keep.</p>') + entry +
     (m.problem ? '<p role="status">'+H(m.problem)+'</p>' : '') +
     (m.problem ? officialFiles(m.url) : '') +
@@ -138,11 +138,11 @@ export async function submitFixtureImport({s,store,m,open,notify},form,submitter
       try { source = await loadFixtureLink(url,zone); }
       catch (err) {
         check(s,expected);
-        let problem = 'KinDay could not read this link. Choose a downloadable calendar (.ics) or league fixture file. '+(err instanceof TypeError ? '' : err.message);
+        let problem = 'Samdag could not read this link. Choose a downloadable calendar (.ics) or league fixture file. '+(err instanceof TypeError ? '' : err.message);
         if (handballPage(url)) {
           problem = localFixturePreview() ?
             ((err instanceof TypeError || err.name === 'TimeoutError' ? 'The local preview could not finish reading the league.' : err.message) + ' Use the official match files below.') :
-            'This league could not be read directly. On your Mac, use Open KinDay.command to import the link with crests, or choose the official match files here.';
+            'This league could not be read directly. On your Mac, use Open Samdag.command to import the link with crests, or choose the official match files here.';
         }
         open({name:'fixture-import', id:m.id, url:url.href, problem},true);
         return;
@@ -174,7 +174,7 @@ export async function submitFixtureImport({s,store,m,open,notify},form,submitter
   if (!rows.length) throw Error('Choose at least one fixture.');
   if (submitter?.name === 'download') {
     const fixtures = rows.map(({saved,homeLogo,awayLogo,...r})=>r);
-    if (await saveFile(new Blob([JSON.stringify({format:'kinday-fixtures',version:1,sport:m.sport,timezone:zone,fixtures})],{type:'application/json'}),'kinday-fixtures.json')) notify('Fixture file saved.');
+    if (await saveFile(new Blob([JSON.stringify({format:'kinday-fixtures',version:1,sport:m.sport,timezone:zone,fixtures})],{type:'application/json'}),'samdag-fixtures.json')) notify('Fixture file saved.');
     return;
   }
   if (s.mode === 'firebase' && !s.localFamily && !s.online) throw Error('Connect to add fixtures to the shared household.');

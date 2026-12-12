@@ -31,14 +31,16 @@ export function localSet(key, value) {
 }
 // Read the latest value and commit its replacement in the same transaction.
 // A shared draft, when supplied, is consumed only if that commit succeeds.
-export async function updateLocal(key, change, consumeKey = null) {
+export async function updateLocal(key, change, consumeKey = null, expectedScope = null) {
   let outcome, failure;
   try {
     await operation('readwrite', (records) => {
+      const active = expectedScope ? records.get('activeScope') : null;
       const source = consumeKey ? records.getKey(consumeKey) : null;
       const current = records.get(key);
       current.onsuccess = () => {
         try {
+          if (active && active.result !== expectedScope) throw Error('The active household changed.');
           if (source && source.result === undefined) throw Error('This shared draft is no longer available.');
           outcome = change(current.result);
           records.put(outcome.data, key);

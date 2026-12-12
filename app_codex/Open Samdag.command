@@ -9,7 +9,7 @@ preview_url="http://$HOST:$PORT"
 preview_is_ready() {
   curl -fsS --noproxy '*' --max-time 1 "$preview_url/manifest.webmanifest" 2>/dev/null |
     /usr/bin/plutil -extract name raw -o - -- - 2>/dev/null |
-    /usr/bin/grep -qx 'KinDay'
+    /usr/bin/grep -qx 'Samdag'
 }
 
 if preview_is_ready; then
@@ -28,7 +28,7 @@ trap 'exit 0' HUP INT TERM
 while kill -0 "$preview_pid" 2>/dev/null; do
   if preview_is_ready; then
     open "$preview_url"
-    print 'KinDay is open. Leave this Terminal window open while using the preview.'
+    print 'Samdag is open. Leave this Terminal window open while using the preview.'
     break
   fi
   sleep 0.3

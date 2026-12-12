@@ -1,6 +1,7 @@
-import { usesFederation, workerCredentials } from './ai-identity.js';
+import { aiServiceAccount, usesFederation, workerCredentials } from './ai-identity.js';
 import { hostedProviders } from './ai-config.js';
-import { onRequest } from 'firebase-functions/v2/https';
+import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
+import { householdRead } from './household-reader.js';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { defineSecret } from 'firebase-functions/params';
@@ -41,6 +42,22 @@ const region = process.env.FUNCTION_REGION || 'europe-west1';
 const mailKey = defineSecret('INBOUND_HMAC_SECRET');
 const federated = usesFederation();
 const modelKeys = Object.fromEntries((federated ? [] : hostedProviders()).map(name => [name, defineSecret(name.toUpperCase() + '_API_KEY')]));
+const importCredentials = federated ? workerCredentials : provider => ({key:modelKeys[provider]?.value()});
+const readerIdentity = federated && aiServiceAccount() ? {serviceAccount:aiServiceAccount()} : {};
+export const householdReader = onCall({
+  region, secrets:Object.values(modelKeys), ...readerIdentity, timeoutSeconds:150, memory:'512MiB', maxInstances:5,
+}, async request => {
+  try {
+    const user = await identity(request.rawRequest);
+    return await householdRead(user, request.data || {}, importCredentials);
+  } catch (error) {
+    if (error instanceof Problem) {
+      const code = {400:'invalid-argument',401:'unauthenticated',403:'permission-denied',429:'resource-exhausted',503:'unavailable'}[error.status];
+      throw new HttpsError(code || 'failed-precondition',error.message);
+    }
+    throw new HttpsError('unavailable','Samdag could not finish this import. Try again later.');
+  }
+});
 async function limitPairRequests(ip) {
   const bucket = Math.floor(Date.now() / 3600000),
     key = digest('pair-grant|' + bucket + '|' + ip),
@@ -157,13 +174,12 @@ export const processImport = onDocumentCreated(
     region,
     document: 'households/{h}/importJobs/{key}',
     secrets: Object.values(modelKeys),
-    ...(federated && process.env.KINDAY_AI_SERVICE_ACCOUNT ? { serviceAccount: process.env.KINDAY_AI_SERVICE_ACCOUNT } : {}),
+    ...readerIdentity,
     retry: true,
     timeoutSeconds: 150,
     memory: '512MiB',
   },
-  (event) => processJob(family(event.params.h), event.params.key, federated
-    ? workerCredentials : (provider) => ({ key: modelKeys[provider]?.value() })),
+  (event) => processJob(family(event.params.h), event.params.key, importCredentials),
 );
 export const updateReminderSchedule = onDocumentWritten(
   { region, document: 'households/{h}/{collection}/{item}', retry: true },

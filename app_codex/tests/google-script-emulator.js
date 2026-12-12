@@ -18,7 +18,7 @@ export async function googleScriptFixture(setup) {
     entryPoints: [new URL('../google-sync/runner.js', import.meta.url).pathname],
     bundle: true,
     format: 'iife',
-    globalName: 'KinDayRunner',
+    globalName: 'SamdagRunner',
     write: false,
   });
   const now = new Date(),
@@ -130,17 +130,17 @@ export async function googleScriptFixture(setup) {
   });
   vm.runInContext(script.outputFiles[0].text, context);
   return {
-    install: () => vm.runInContext('KinDayRunner.install(config)', context),
+    install: () => vm.runInContext('SamdagRunner.install(config)', context),
     sync() {
       stored.set('cursor', JSON.stringify({ from: Math.floor(+now / 1000) - 120 }));
-      vm.runInContext('KinDayRunner.sync(config)', context);
+      vm.runInContext('SamdagRunner.sync(config)', context);
     },
-    stop: () => vm.runInContext('KinDayRunner.stop()', context),
-    preview(id,key) { return context.KinDayRunner.previewFamily({apiKey:'demo',projectId},id,key); },
-    enable(id,key) { return context.KinDayRunner.enableFamily({apiKey:'demo',projectId},id,key); },
+    stop: () => vm.runInContext('SamdagRunner.stop()', context),
+    preview(id,key) { return context.SamdagRunner.previewFamily({apiKey:'demo',projectId},id,key); },
+    enable(id,key) { return context.SamdagRunner.enableFamily({apiKey:'demo',projectId},id,key); },
     check(id) {
       stored.set('family.' + id + '.cursor',JSON.stringify({from:Math.floor(+now/1000)-120}));
-      context.KinDayRunner.checkFamilies();
+      context.SamdagRunner.checkFamilies();
     },
     triggers,
   };

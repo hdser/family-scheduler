@@ -1,4 +1,6 @@
+import { isSchoolNotice } from '../shared/schedule.js';
 import { compactState, eventStateLegend, stateChips } from './event-states.js';
+import { memberCardColor } from './member-colors.js';
 import { gridBadges } from './club-symbols.js';
 import { H, dateLabel, shortDate, displayTime, atLocal, hm, ids, itemKey, personName, who, selectField, options } from './ui.js';
 
@@ -39,7 +41,7 @@ export function calendarLegend(s) {
   const workKeys = [...peopleAtWork].map(id =>
     '<span class="work-key" style="--person-color:' + personColor(s, id) + '">' +
     H(personName(s, id)) + '</span>').join('');
-  return '<section class="calendar-legend"><h3>Calendar legend</h3>' + eventStateLegend() +
+  return '<section class="calendar-legend"><h3>Calendar legend</h3><p>In the school-day view, tap a colored line beside the activities to open that person’s school hours, bus ride or work shift. The day agenda lists each one by name.</p>' + eventStateLegend() +
     (workKeys ? '<p>In a child’s calendar, these lines mark booked work shifts.</p><div class="work-keys">' + workKeys + '</div>' : '') +
     '</section>';
 }
@@ -68,40 +70,58 @@ export function schoolScheduleChoice(mode) {
     options([['slot', 'School-day slot'], ['lessons', 'Individual lessons']], mode));
 }
 export const schoolTransport = /^(?:(?:morning|afternoon)\s+)?(?:bus|buss|school bus|skolbuss|transport)(?:$|[\s:–-])/iu;
-export function isSchoolNotice(row) {
-  // On-device and restored notices retain their import ID even without source metadata.
-  return row.kind === 'school' && row.collection === 'events' &&
-    (row.source === 'email' || /^email-[a-f0-9]{64}$/.test(row.id) || Boolean(row.rsvpBy || row.rsvpUrl));
-}
-function schoolLesson(row) {
-  return row.kind === 'school' && !isSchoolNotice(row) && row.personIds.length && row.eligible && !row.allDay &&
+function groupableSchoolRow(row) {
+  return row.collection === 'timetable' && row.kind === 'school' && !isSchoolNotice(row) && row.personIds.length && row.eligible && !row.allDay &&
     row.practical === row.start && !row.optional && !row.rsvpBy && !row.rsvpUrl && !row.attend &&
     !Object.keys(row.attendBy || {}).length &&
-    row.start.slice(0, 10) === row.end.slice(0, 10) && !schoolTransport.test(row.title.trim());
+    row.start.slice(0, 10) === row.end.slice(0, 10);
+}
+function schoolLesson(row) {
+  return groupableSchoolRow(row) && !schoolTransport.test(row.title.trim());
 }
 // Group visible occurrences after date, holiday and person filters. A lesson can
-// come from the weekly timetable, a dated timetable change or a school event.
+// come from the weekly timetable or a dated timetable change. Calendar events stay visible.
 export function schoolDaySlots(rows, person = 'all') {
-  const byStudentDay = new Map(), visible = [];
+  const byStudentDay = new Map(), visible = [], transport = [];
+  const slotId = (student, date) => 'school-day:' + student + ':' + date;
   for (const row of rows) {
+    if (row.collection === 'timetable' && row.personIds.length === 1 &&
+        row.title.trim().toLowerCase() === 'transport' && groupableSchoolRow(row)) {
+      transport.push(row);
+      continue;
+    }
     if (!schoolLesson(row)) {
       visible.push(row);
       continue;
     }
     for (const student of row.personIds) {
       if (person !== 'all' && person !== student) continue;
-      const id = 'school-day:' + student + ':' + row.date;
+      const id = slotId(student, row.date);
       if (!byStudentDay.has(id)) byStudentDay.set(id, { student, lessons: [] });
       byStudentDay.get(id).lessons.push(row);
     }
   }
+  // Board timetables can label the gap between classes simply "Transport".
+  // Only fold it into an established school day for this student.
+  for (const row of transport) {
+    const lessons = byStudentDay.get(slotId(row.personIds[0], row.date))?.lessons;
+    if (lessons?.some(lesson => lesson.start <= row.start) && lessons.some(lesson => lesson.end >= row.end))
+      lessons.push(row);
+    else visible.push(row);
+  }
   for (const [id, { student, lessons }] of byStudentDay) {
     lessons.sort((a,b) => a.start.localeCompare(b.start));
     const first = lessons[0];
+    const openings = new Set(visible.filter(r => r.collection === 'events' && r.kind === 'school' && !r.optional &&
+      r.eligible && r.date === first.date && r.personIds.includes(student) &&
+      (r.notes || '').includes('School starts at ' + r.start.slice(11,16) + '.')).map(r => r.start));
+    const end = lessons.reduce((end, row) => end > row.end ? end : row.end, first.end);
+    const opening = [...openings][0];
+    const start = openings.size === 1 && opening < end ? opening : first.start;
     visible.push({
       id, occurrenceId: id, date: first.date,
       personIds: [student], collection: 'timetable', kind: 'school', title: 'School',
-      start: first.start, practical: first.start, end: lessons.reduce((end, row) => end > row.end ? end : row.end, first.end),
+      start, practical: start, end,
       allDay: false, eligible: true, status: 'confirmed', schoolLessons: lessons,
     });
   }
@@ -240,7 +260,7 @@ function eventTitle(s, row, states) {
     ? 'All day'
     : [
         row.meet && hm(row.practical) !== hm(row.start) ? 'Meet ' + displayTime(row.practical) : '',
-        start + '–' + end,
+        row.differentEnds ? start + ' · End times differ' : row.estimatedEnd ? start + ' · End time unconfirmed' : start + '–' + end,
       ]
         .filter(Boolean)
         .join(' · ');
@@ -255,13 +275,13 @@ function eventTitle(s, row, states) {
     .filter(Boolean)
     .join(' · ');
 }
-function block(s, item, range, status, position, compact, laneIndex, laneCount) {
+function block(s, item, range, status, position, compact, laneIndex, laneCount, summary = false) {
   const r = item.row,
     states = status(r),
     visibleStates = states.filter((v) => v.key !== 'work-overlap'),
     key = personLane(r);
   const long = eventTitle(s, r, states),
-    time = clockAt(item.start) + '–' + clockAt(item.end);
+    time = r.differentEnds ? clockAt(item.start) + ' · End times differ' : r.estimatedEnd ? clockAt(item.start) : clockAt(item.start) + '–' + clockAt(item.end);
   const col = (laneIndex + position.column / position.total) / laneCount,
     w = 1 / (laneCount * position.total);
   const classes = [
@@ -288,7 +308,7 @@ function block(s, item, range, status, position, compact, laneIndex, laneCount) 
     ';--compact-width:' +
     percent(1 / compact.total) +
     ';--person-color:' +
-    personColor(s, key);
+    personColor(s, key) + (summary ? ';--card-color:' + memberCardColor(s.people,key) : '');
   const meet = item.activity > item.start;
   const initials = Array.from(r.title.trim().split(/\s+/u).slice(0, 2), (word) => Array.from(word)[0]).join(
     '',
@@ -314,13 +334,13 @@ function block(s, item, range, status, position, compact, laneIndex, laneCount) 
     compactState(visibleStates) +
     '<strong class="block-title">' +
     gridBadges(s, r) +
-    H(r.title) +
+    '<span class="block-name">' + H(r.title) + '</span>' +
     '</strong><strong class="block-initials" aria-hidden="true">' +
     H(initials) +
     '</strong></span>' +
     stateChips(visibleStates, 'grid-states') +
     '<span class="block-time">' +
-    H((meet ? 'Meet ' : '') + time) +
+    H((meet ? 'Meet ' : '') + time + (summary ? ' · ' + who(s,r) : '')) +
     '</span>' +
     (meet ? '<span class="block-actual">Starts ' + H(displayTime(r.start)) + '</span>' : '') +
     (r.place ? '<span class="block-place">' + H(r.place) + '</span>' : '') +
@@ -369,6 +389,7 @@ function allDayRow(s, days, status) {
     '</div>'
   );
 }
+const hourFormatter = new Intl.DateTimeFormat(undefined, {hour:'numeric', timeZone:'UTC'});
 function hourRuler(range) {
   let ticks = '';
   for (let h = range.lo; h < range.hi; h++) {
@@ -376,12 +397,12 @@ function hourRuler(range) {
       '<span class="hour-tick" style="top:' +
       percent((h - range.lo) / (range.hi - range.lo)) +
       '">' +
-      H(clockAt(h * 60)) +
+      H(hourFormatter.format(Date.UTC(2000,0,1,h))) +
       '</span>';
   }
   return '<div class="hour-ruler" aria-hidden="true">' + ticks + '</div>';
 }
-function dayColumn({ s, day, lanes, range, today, now, status }) {
+function personColumns(s, day, lanes, range, status) {
   let out = '';
   const laneFor = (item) => (lanes.length === 1 ? 0 : lanes.indexOf(personLane(item.row)));
   const workIds = [...new Set(day.work.flatMap((x) => ids(x.row)))];
@@ -424,6 +445,91 @@ function dayColumn({ s, day, lanes, range, today, now, status }) {
         lane === -1 ? 1 : lanes.length,
       );
   }
+  return out;
+}
+
+function timetableContext({row}) {
+  return row.collection === 'timetable' && ['school','work'].includes(row.kind) && !isSchoolNotice(row) && row.eligible;
+}
+
+function timetableGroups(s, items) {
+  const groups = new Map(s.people.map(p => [p.id, []]));
+  for (const item of items) {
+    const person = personLane(item.row);
+    if (!groups.has(person)) groups.set(person, []);
+    groups.get(person).push(item);
+  }
+  return [...groups].filter(([, periods]) => periods.length);
+}
+
+function schoolHours(s, day, status) {
+  const periods = day.items.filter(({row}) => row.schoolLessons);
+  if (!periods.length) return '';
+  // Follow the same family order as the member filter and the coloured time rails.
+  const cards = timetableGroups(s,periods).flatMap(([,items]) => items.map(({row,start,end}) =>
+    '<button type="button" class="school-hours-card" ' + eventAction(row) +
+    ' data-start-minute="' + start + '" data-end-minute="' + end + '" style="--person-color:' +
+    personColor(s,personLane(row)) + '" aria-label="' + H(eventTitle(s,row,status(row))) +
+    '"><strong>' + H(who(s,row)) + '</strong><span>' + H(clockAt(start) + '–' + clockAt(end)) + '</span></button>'
+  ));
+  return '<section class="school-hours" aria-label="School hours"><h3>School hours</h3>' +
+    '<div class="school-hours-cards">' + cards.join('') + '</div></section>';
+}
+
+function summaryColumn(s, day, range, status, week) {
+  const activities = day.items.filter(item => !timetableContext(item));
+  const context = [...day.items.filter(timetableContext), ...day.work];
+  const notedLessons = new Map();
+  if (!week) for (const {row} of context) {
+    for (const lesson of row.schoolLessons || []) {
+      if (lesson.notes?.trim() && !schoolTransport.test(lesson.title)) notedLessons.set(itemKey(lesson),lesson);
+    }
+  }
+  const notes = [...notedLessons.values()].map(lesson => {
+    const item = rangeOnDate(lesson);
+    return {...item, end:Math.min(item.end,item.start + 30)};
+  });
+  const foreground = [...activities,...notes];
+  // Captions explain the rails in open space. A shift starting during practice
+  // must never narrow the practice blocks into another column.
+  const captions = week ? [] : context.filter(({row}) => !row.schoolLessons).map(item => ({...item, period:item, end:Math.min(item.end,item.start + 45)}))
+    .filter(caption => !foreground.some(item => item.start < caption.end && caption.start < item.end));
+  const captionedBuses = new Set(captions.filter(item => schoolTransport.test(item.row.title)).map(item => item.period));
+  let railCount = 0, rails = '';
+  for (const [person, items] of timetableGroups(s, context.filter(item => !captionedBuses.has(item)))) {
+    const layout = positions(items);
+    for (const item of items) {
+      const row = item.row, label = H(eventTitle(s,row,status(row)));
+      rails += '<button type="button" class="planner-block context-rail" ' + eventAction(row) +
+        ' data-start-minute="' + item.start + '" data-end-minute="' + item.end +
+        '" style="' + topAndHeight(item,range) + ';--track:' + (railCount + layout.get(item).column) +
+        ';--person-color:' + personColor(s,person) + '" aria-label="' + label + '" title="' + label + '">' +
+        (!week && item.end-item.start >= 75 ? '<span aria-hidden="true">' + H(row.title + ' · ' + who(s,row)) + '</span>' : '') + '</button>';
+    }
+    railCount += Math.max(...[...layout.values()].map(position => position.total));
+  }
+  const layout = positions([...foreground,...captions]);
+  const cards = activities.map(item => block(s,item,range,status,layout.get(item),layout.get(item),0,1,true)).join('');
+  const reminders = notes.map(item => {
+    const {row} = item, {column,total} = layout.get(item);
+    const label = H([clockAt(item.start),who(s,row),row.title,row.notes].join(' · '));
+    return '<button type="button" class="lesson-note" ' + eventAction(row) +
+      ' style="' + topAndHeight(item,range) + ';--left:' + percent(column/total) + ';--width:' + percent(1/total) +
+      '" title="' + label + '">' + label + '</button>';
+  }).join('');
+  const labels = captions.map(item => {
+    const {row, period} = item, {column,total} = layout.get(item);
+    const person = who(s,row), times = clockAt(period.start) + '–' + clockAt(period.end);
+    return '<button type="button" class="context-label" ' + eventAction(row) +
+      ' data-start-minute="' + period.start + '" data-end-minute="' + period.end + '" style="' + topAndHeight(item,range) + ';--left:' + percent(column/total) + ';--width:' + percent(1/total) +
+      ';--person-color:' + personColor(s,personLane(row)) + '" aria-label="' + H(eventTitle(s,row,status(row))) +
+      '"><b>' + H(row.title) + '</b> · ' + H(person) + '<small>' + H(times) + '</small></button>';
+  }).join('');
+  return '<div class="summary-timeline" style="--tracks:' + railCount + '"><div class="timeline-rails">' + rails +
+    '</div><div class="timeline-activities">' + cards + labels + reminders + '</div></div>';
+}
+function dayColumn({ s, day, lanes, range, today, now, status, summary, week }) {
+  let out = summary ? summaryColumn(s,day,range,status,week) : personColumns(s,day,lanes,range,status);
   if (day.date === today && range.lo * 60 <= now && now < range.hi * 60) {
     out +=
       '<div class="planner-now" aria-label="' +
@@ -444,14 +550,15 @@ function dayColumn({ s, day, lanes, range, today, now, status }) {
     '</div>'
   );
 }
-export function timePlanner({ s, u, dates, rows, workContext = [], status }) {
+export function timePlanner({ s, u, dates, rows, workContext = [], status, dayAgenda = '' }) {
   const local = atLocal(s.now, s.household.timezone),
     today = local.slice(0, 10),
     now = minute(local);
   const days = dates.map((d) => dayItems(d, rows, workContext)),
     lanes = lanesFor(s, u.person, days);
   const range = u.calendarPreferences?.timelineHours === 'full' ? { lo: 0, hi: 24 } : hoursFor(days, u.period, today, now),
-    week = u.period === 'week';
+    week = u.period === 'week',
+    summary = u.calendarPreferences?.schoolSchedule !== 'lessons';
   const headers = days
     .map((day) => {
       const label = H(shortDate(day.date));
@@ -487,10 +594,10 @@ export function timePlanner({ s, u, dates, rows, workContext = [], status }) {
     )
     .join('');
   const laneBars = days.map(() => '<div class="lane-captions">' + people + '</div>').join('');
-  const hcols = days.map((day) => dayColumn({ s, day, lanes, range, today, now, status })).join('');
+  const hcols = days.map((day) => dayColumn({ s, day, lanes, range, today, now, status, summary, week })).join('');
   const title = week ? 'Week time grid' : 'Day time grid';
   return (
-    '<section class="time-planner" data-period="' +
+    '<section class="time-planner" data-layout="' + (summary ? 'summary' : 'people') + '" data-period="' +
     u.period +
     '" aria-label="' +
     title +
@@ -507,13 +614,11 @@ export function timePlanner({ s, u, dates, rows, workContext = [], status }) {
     (week ? 'Week' : 'Day') +
     '</span>' +
     headers +
-    '</div><div class="planner-line lane-caption-row"><span class="ruler-cell"></span>' +
-    laneBars +
-    '</div>' +
-    allDayRow(s, days, status) +
+    '</div>' + (summary ? '' : '<div class="planner-line lane-caption-row"><span class="ruler-cell"></span>' + laneBars + '</div>') +
+    (summary && !week ? schoolHours(s,days[0],status) : '') + allDayRow(s, days, status) +
     '<div class="planner-line planner-grid-body">' +
     hourRuler(range) +
     hcols +
-    '</div></div></div></section>'
+    '</div></div></div></section>' + dayAgenda
   );
 }

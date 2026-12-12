@@ -1,3 +1,4 @@
+import { noticeSender, senderLabel } from '../shared/club-notice.js';
 import examples from './icons/fictional-clubs.json' with { type: 'json' };
 import {
   isClubImage,
@@ -32,12 +33,37 @@ import { crestPickerFields, mountCrestPicker } from './crest-picker.js';
 const sample = parseLogoPack(examples),
   noSymbols = [];
 const scopeOf = (s) => (s.household ? JSON.stringify([s.mode, s.user?.uid || '', s.household.id]) : '');
+let publicIndex, publicLoading;
 let activeScope = '',
   imported = null,
   cache,
   loading;
+function publicCrests() {
+  publicLoading ||= import('./club-crests.json',{with:{type:'json'}}).then(({default:rows}) => {
+    publicIndex = symbolIndex(rows,{strict:true});
+    cache = null;
+    return rows;
+  }).catch(() => []);
+  return publicLoading;
+}
+export async function publicSenderTeam(text, sender) {
+  const label = normalizeName(senderLabel(noticeSender(text,sender))).replace(/\b([a-z]{1,6}) (\d+)\b/g,'$1$2');
+  if (!label) return '';
+  const rows = await publicCrests();
+  const matches = rows.filter(r => r.names.some(alias => {
+    const n = normalizeName(alias);
+    return n === label || (n.length > 2 && label.startsWith(n + ' '));
+  }));
+  // A full name takes precedence over a shorter alias shared by another sport.
+  const longest = r => Math.max(...r.names.map(n => {
+    const a = normalizeName(n); return label === a || label.startsWith(a + ' ') ? a.length : 0;
+  }));
+  matches.sort((a,b) => longest(b) - longest(a));
+  return matches.length && (!matches[1] || longest(matches[0]) > longest(matches[1])) ? matches[0].names[0] : '';
+}
 export function loadSymbols(s, refresh) {
   const scope = scopeOf(s);
+  if (scope && !publicLoading) void publicCrests().then(() => { cache = null; refresh(); });
   if (scope === activeScope) return;
   activeScope = scope;
   imported = null;
@@ -64,7 +90,9 @@ function library(s) {
     if (name && isClubImage(symbol) && localMatch(name, sport)?.image !== symbol)
       rows.push({ names: [name], sport, image: symbol });
   }
-  cache = { base, clubs: s.clubs, shared: s.teamSymbols, scope: scopeOf(s), rows, match: symbolIndex(rows) };
+  const assigned = symbolIndex(rows,{strict:true});
+  const match = (name,sport) => assigned(name,sport) || publicIndex?.(name,sport);
+  cache = { base, clubs: s.clubs, shared: s.teamSymbols, scope: scopeOf(s), rows, match };
   return cache;
 }
 
@@ -175,10 +203,10 @@ export function opponents(s, activity) {
   const label = others.length !== teams.length || teams.length === 1 ? 'vs' : 'Teams';
   return '<span class="club-opponents"><small>' + label + '</small>' + named.join('') + '</span>';
 }
-export function clubField(s, selected) {
+export function clubField(s, selected, name = 'club') {
   const choices = (s.clubs || []).map((c) => [c.id, c.name]);
   if (selected && !choices.some(([id]) => id === selected)) choices.push([selected, selected]);
-  return selectField('Club', 'club', options([['', 'No club'], ...choices], selected || ''));
+  return selectField('Club', name, options([['', 'No club'], ...choices], selected || ''));
 }
 export function describedClub(s, text, validating = false) {
   const name = normalizeName(text);

@@ -22,8 +22,8 @@ android {
         applicationId = "app.family.teamsheet.demo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.3.7-demo"
+        versionCode = 11
+        versionName = "0.3.8-demo"
     }
     sourceSets.getByName("main") {
         res.srcDir(rootProject.file("shared/res"))
@@ -40,5 +40,5 @@ tasks.register<Copy>("standaloneApk") {
     dependsOn("assembleDebug")
     from(layout.buildDirectory.file("outputs/apk/debug/demo-debug.apk"))
     into(appRoot.dir("build/artifacts"))
-    rename { "family-team-sheet-demo.apk" }
+    rename { "samdag-demo.apk" }
 }

@@ -19,7 +19,7 @@ const records = {
 };
 
 async function loadFictionalSchedule(page) {
-  await openSettings(page);
+  await openSettings(page, 'files');
   const sheet = dialog(page);
   await sheet.locator('[data-action=schedule-import]').click();
   await sheet.getByLabel('Schedule or logo file').setInputFiles({
@@ -32,7 +32,7 @@ async function loadFictionalSchedule(page) {
 }
 
 async function exportSchedule(page) {
-  await openSettings(page);
+  await openSettings(page, 'files');
   const [download] = await Promise.all([page.waitForEvent('download'), dialog(page).locator('[data-action=schedule-export]').click()]);
   const chunks = [];
   for await (const chunk of await download.createReadStream()) chunks.push(chunk);
@@ -58,11 +58,13 @@ test('copying a legacy schedule to this phone preserves every collection and kee
   const before = await exportSchedule(page);
   expect(before.logos.l).toContainEqual(localLogo);
   const sheet = dialog(page);
+  await openSettings(page, 'family');
   await sheet.getByRole('button', { name: /^Copy to a private household/ }).click();
   await expect(sheet).toContainText('Your original Firebase household and sign-in account will still exist');
   await button(sheet, 'Create private copy').click();
   await expect(sheet).toBeHidden();
   expect(await exportSchedule(page)).toEqual(before);
+  await openSettings(page, 'family');
   await sheet.locator('[data-action=private-access]').click();
   await expect(button(sheet, 'Share across phones')).toBeVisible();
 
@@ -77,6 +79,7 @@ test('copying a legacy schedule to this phone preserves every collection and kee
     expect(snapshot.records).toEqual(before.records);
     expect(snapshot.family).toEqual(before.family);
     expect(snapshot.logos?.l || []).not.toContainEqual(localLogo);
+    await openSettings(original, 'family');
     await expect(dialog(original).getByRole('button', { name: /^Copy to a private household/ })).toBeVisible();
   } finally { await independent.close(); }
 });
@@ -94,6 +97,7 @@ test('enabling encrypted sharing preserves the local schedule and a fresh phone 
   await loadFictionalSchedule(page);
   const before = await exportSchedule(page);
   expect(before.logos.l).toContainEqual(localLogo);
+  await openSettings(page, 'family');
   await sheet.locator('[data-action=private-access]').click();
   await button(sheet, 'Share across phones').click();
   await button(sheet, 'Create shared copy').click();
@@ -118,6 +122,7 @@ test('enabling encrypted sharing preserves the local schedule and a fresh phone 
     expect(snapshot.records).toEqual(before.records);
     expect(snapshot.family).toEqual(before.family);
     expect(snapshot.logos?.l || []).not.toContainEqual(localLogo);
+    await openSettings(restored, 'family');
     await dialog(restored).locator('[data-action=private-access]').click();
     await expect(button(dialog(restored), 'Show recovery link')).toBeVisible();
     expect(requests.some(url => url.includes(code) || url.includes('juno-cup-fixture'))).toBe(false);

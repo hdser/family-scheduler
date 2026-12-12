@@ -16,6 +16,8 @@ export const normalizeName = (s) =>
     .replace(/\p{M}/gu, '')
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
+const sportNames = {handboll:'handball',basket:'basketball',basketboll:'basketball',volleyboll:'volleyball',fotboll:'football',simning:'swimming'};
+const sportKeyOf = sport => sportNames[normalizeName(sport)] || normalizeName(sport);
 const coreName = (s) =>
   normalizeName(s)
     .split(' ')
@@ -114,7 +116,7 @@ export function fixtureTeamNames(activity, knownTeam = () => false) {
   return [...teams.values()];
 }
 
-export function symbolIndex(rows) {
+export function symbolIndex(rows, {strict = false} = {}) {
   const exact = new Map(),
     cores = new Map();
   function add(map, key, row) {
@@ -128,8 +130,8 @@ export function symbolIndex(rows) {
       add(cores, coreName(name), row);
     }
   return (name, sport) => {
-    const sportKey = normalizeName(sport);
-    const inSport = list => sportKey && list?.filter(r => normalizeName(r.sport) === sportKey);
+    const sportKey = sportKeyOf(sport);
+    const inSport = list => sportKey && list?.filter(r => sportKeyOf(r.sport) === sportKey);
     function lookup(label, requireUnique = false) {
       const words = normalizeName(label).split(' ');
       let candidates = exact.get(words.join(' '));
@@ -138,8 +140,8 @@ export function symbolIndex(rows) {
         candidates = exact.get(words.join(' '));
       }
       const distinctive = cores.get(coreName(label));
-      for (const list of [inSport(candidates), inSport(distinctive), candidates, distinctive]) {
-        if (list?.length) return !requireUnique || list.length === 1 ? list[0] : undefined;
+      for (const list of (strict && sportKey ? [inSport(candidates), inSport(distinctive)] : [inSport(candidates), inSport(distinctive), candidates, distinctive])) {
+        if (list?.length) return (!strict && !requireUnique) || list.length === 1 || (strict && list.every(r => r.image === list[0].image)) ? list[0] : undefined;
       }
     }
     const direct = lookup(name);

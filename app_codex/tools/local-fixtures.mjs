@@ -16,7 +16,7 @@ export function localFixtureHandler({ host, port, makePacket }) {
     if (!loopbacks.has(host) || !loopbacks.has(peer) || !localAuthority || req.method !== 'GET' ||
         req.headers['sec-fetch-site'] !== 'same-origin' ||
         (req.headers.origin && req.headers.origin !== 'http://' + authority)) {
-      reply(403, {error:'Open the local KinDay preview on this computer.'}); return true;
+      reply(403, {error:'Open the local Samdag preview on this computer.'}); return true;
     }
     const match = /^\/local-fixtures\/handbollplay\/([a-z0-9_-]{1,100})\/([a-z0-9_-]{1,100})$/i.exec(path);
     if (!match) { reply(404, {error:'Unknown public competition.'}); return true; }

@@ -5,7 +5,7 @@ import { button, dialog, inviteCaregiver, newHousehold, openSettings, submitAcco
 
 const serial = process.env.ANDROID_SERIAL;
 if (!/^emulator-\d+$/.test(serial || '')) throw Error('Set ANDROID_SERIAL to a disposable Android 15 AOSP emulator.');
-const apk = fileURLToPath(new URL('../../build/artifacts/family-team-sheet-local.apk', import.meta.url));
+const apk = fileURLToPath(new URL('../../build/artifacts/samdag-local.apk', import.meta.url));
 const pkg = 'app.family.teamsheet.local';
 const browser = 'org.chromium.webview_shell';
 const origin = 'http://localhost:15000';

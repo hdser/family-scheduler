@@ -17,7 +17,7 @@ EXAMPLE = ROOT / "private.example/family.json"
 # and Commons records. It contains no household assignments or user uploads.
 # A changed directory is scanned like any other file until its sources are reviewed.
 PUBLIC_CREST_CATALOGUE = ROOT / "app_codex/web/club-crests.json"
-PUBLIC_CREST_SHA256 = "f8c1f9a73df01a4bfb831f4e3990a923f16fae15a2e556539a2e902b9aff3b47"
+PUBLIC_CREST_SHA256 = "566d5a87ba6ef672980ded207f1451cb901e230258e2729cdfcaeca3b9a00c12"
 GENERIC = {"he", "his", "him", "himself", "she", "her", "hers", "herself", "they", "their", "them",
            "themselves", "handball", "basketball", "volleyball", "swimming", "school", "both", "family"}
 SKIP_KEYS = {"match", "_readme"}  # regex patterns are covered by private_terms

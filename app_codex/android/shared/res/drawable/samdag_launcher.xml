@@ -1,4 +1,4 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item><shape><solid android:color="#254DE2" /><corners android:radius="22dp" /></shape></item>
-    <item android:drawable="@drawable/kinday_foreground" />
+    <item android:drawable="@drawable/samdag_foreground" />
 </layer-list>

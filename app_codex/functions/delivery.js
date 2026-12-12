@@ -1,4 +1,5 @@
 import { getMessaging } from 'firebase-admin/messaging';
+import { taskHistoryFor } from '../shared/task-status.js';
 import { Filter } from 'firebase-admin/firestore';
 import { db, family, board, membership, documents, siteOrigin } from './store.js';
 import { digest, opaque, id, label, nowISO, requireThat, quietAt } from './domain.js';
@@ -290,12 +291,13 @@ function dueTimes(row, timezone) {
     return [new Date(+instant(row.start, timezone) - 3600000)];
   return remindersFor(row, timezone);
 }
-function windowRows(data, date) {
+function windowRows(data, date, now) {
   const through = addDays(date, 3);
   const all = agenda(data, date, through);
+  const historyReason = taskHistoryFor(data, wallKey(now, data.household.timezone).slice(0,16));
   for (const task of data.todos || []) {
     const due = task.due?.slice(0, 10);
-    if (due && due >= date && due <= through && !task.done)
+    if (due && due >= date && due <= through && !historyReason(task))
       all.push({
         ...task,
         collection: 'todos',
@@ -320,7 +322,7 @@ export async function scheduleHousehold(h, now = Date.now()) {
   const data = await board(h),
     timezone = data.household.timezone,
     date = dayKey(new Date(now), timezone);
-  const rows = windowRows(data, date),
+  const rows = windowRows(data, date, now),
     writer = db.bulkWriter();
   const writes = [];
   for (const row of rows)
@@ -362,7 +364,7 @@ export async function deliver(ref, now = Date.now()) {
   if ((await h.get()).exists) {
     const data = await board(h),
       zone = data.household.timezone;
-    const row = windowRows(data, job.date).find(
+    const row = windowRows(data, job.date, now).find(
       (r) => r.occurrenceId === job.occurrenceId && dueTimes(r, zone).some((t) => +t === job.dueAt),
     );
     if (row) {

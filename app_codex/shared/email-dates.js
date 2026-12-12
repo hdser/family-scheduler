@@ -22,7 +22,8 @@ const shortList = new RegExp('\\b((?:' + dayNumber + ',\\s*)+)(' + dayNumber + '
 const weekdays = ['sunday söndag', 'monday måndag', 'tuesday tisdag', 'wednesday onsdag', 'thursday torsdag', 'friday fredag', 'saturday lördag'];
 const weekdaysMap = new Map(weekdays.flatMap(pair => { const [en, sv] = pair.split(' '); return [[en, en], [sv, en]]; }));
 const weekday = '(?:(?:this|next|nästa)\\s+)?(?:' + [...weekdaysMap.keys()].join('|') + ')';
-const tokens = new RegExp('(?<![\\p{L}\\p{N}/])(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?|(?:' + monthDay + '|' + dayMonth + ')' + year + '|the day after tomorrow|tomorrow|today|tonight|yesterday|i övermorgon|övermorgon|i morgon|imorgon|idag|i dag|igår|' + weekday + ')(?![\\p{L}\\p{N}/])', 'giu');
+const ordinalDay = weekday + '\\s+(?:the|den)\\s+\\d{1,2}(?:st|nd|rd|th|:[ae])?(?![\\p{L}\\d]|\\s+(?:of\\s+)?' + monthWord + '\\b)';
+const tokens = new RegExp('(?<![\\p{L}\\p{N}/])(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}/\\d{1,2}(?:/\\d{2,4})?|(?:' + monthDay + '|' + dayMonth + ')' + year + '|the day after tomorrow|tomorrow|today|tonight|yesterday|i övermorgon|övermorgon|i morgon|imorgon|idag|i dag|igår|' + ordinalDay + '|' + weekday + ')(?![\\p{L}\\p{N}/])', 'giu');
 const normalize = text => text.trim().toLowerCase().replace(/(\d)(st|nd|rd|th)\b/g, '$1');
 const rangeMark = /^\s*(?:[-–—]|to|through|till|till och med)\s*$/iu;
 
@@ -36,6 +37,15 @@ function resolve(token, reference, contextYear, swedish) {
   const relative = { 'the day after tomorrow': 2, tomorrow: 1, today: 0, tonight: 0, yesterday: -1,
     'i övermorgon': 2, övermorgon: 2, 'i morgon': 1, imorgon: 1, idag: 0, 'i dag': 0, igår: -1 };
   if (Object.hasOwn(relative, word)) return { date: addDays(reference, relative[word]), relative: true };
+  // Check both parts of “Friday the 18th” against the issue date of the bulletin.
+  const ordinal = /([\p{L}]+) (?:the|den) (\d{1,2})(?::[ae])?$/u.exec(word);
+  if (ordinal && weekdaysMap.has(ordinal[1])) {
+    const [y,m,d] = reference.split('-').map(Number);
+    const number = Number(ordinal[2]), nextMonth = number < d;
+    const date = dated(y + Number(nextMonth && m === 12), nextMonth ? m % 12 + 1 : m, number);
+    const day = weekdays.findIndex(pair => pair.split(' ').includes(ordinal[1]));
+    return {date: date && new Date(date + 'T12:00Z').getUTCDay() === day ? date : '', relative:true};
+  }
   const last = word.split(' ').at(-1);
   if (weekdaysMap.has(last)) {
     const prefix = /^(next|nästa)\b/u.test(word) ? 'next ' : '';

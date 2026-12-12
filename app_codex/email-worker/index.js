@@ -116,6 +116,7 @@ export default {
     const body = JSON.stringify({
       to: message.to,
       from,
+      fromName: parsed.from?.name || '',
       authenticated: authenticatedFrom(parsed.headers),
       sentAt: sourceInstant(parsed),
       messageId:

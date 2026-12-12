@@ -15,6 +15,7 @@ for (const [directory, prefix] of [['web/', '/'], ['web/icons/', '/icons/'], ['s
 for (const [name, path] of Object.entries(ocrAssets))
   assets.set('/ocr/' + name, new URL('node_modules/' + path, root));
 const fixture = '/tests/fixtures/autumn-cup.json';
+assets.set('/vendor/tldts.js', new URL('node_modules/tldts/dist/index.esm.min.js', root));
 assets.set(fixture, new URL(fixture.slice(1), root));
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.json': 'application/json',
   '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -30,7 +31,7 @@ createServer(async (req, res) => {
   try {
     let bytes = await readFile(file);
     if (path === '/index.html')
-      bytes = bytes.toString().replace('<script type="module"', '<script type="importmap">{"imports":{"postal-mime":"/vendor/postal-mime/postal-mime.js"}}</script><script type="module"');
+      bytes = bytes.toString().replace('<script type="module"', '<script type="importmap">{"imports":{"postal-mime":"/vendor/postal-mime/postal-mime.js","tldts":"/vendor/tldts.js"}}</script><script type="module"');
     if (path === '/firebase-config.js')
       bytes = bytes.toString().replace('__TEAM_SHEET_RUNTIME__', JSON.stringify({ firebase: null, emulators: false, vapidKey: '' }));
     if (path === '/sw.js')

@@ -8,7 +8,7 @@ const devices = await android.devices({ omitDriverInstall:true });
 const device = devices.find(item => item.serial() === serial);
 if (!device) throw Error('The selected emulator is unavailable.');
 const shell = async command => (await device.shell(command)).toString().trim();
-const apk = fileURLToPath(new URL('../../build/artifacts/family-team-sheet-local-only.apk',import.meta.url));
+const apk = fileURLToPath(new URL('../../build/artifacts/samdag-local-only.apk',import.meta.url));
 const priorAirplaneMode = await shell('settings get global airplane_mode_on');
 async function open() {
   await shell('am start -n ' + pkg + '/app.family.teamsheet.demo.DemoActivity');

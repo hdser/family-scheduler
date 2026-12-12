@@ -20,7 +20,8 @@ import {
 import { getFirestore, collection, doc, getDocFromServer, getDocsFromServer, onSnapshot, connectFirestoreEmulator } from 'firebase/firestore';
 import { getMessaging, isSupported, getToken, deleteToken, onMessage } from 'firebase/messaging';
 import { runtime } from './firebase-config.js';
-const app = initializeApp(runtime.firebase);
+const usesSamdagDomain = location.origin === 'https://samdag.com' && runtime.firebase.projectId === 'phoneapp-bf45e';
+const app = initializeApp(usesSamdagDomain ? { ...runtime.firebase, authDomain: 'samdag.com' } : runtime.firebase);
 const auth = getAuth(app);
 const db = getFirestore(app);
 if (runtime.emulators) {
@@ -44,7 +45,7 @@ function googleError(error) {
       pendingGoogleLink = { email, credential };
       return { linkEmail: email };
     }
-    throw Error('This address already has a KinDay account. Choose Continue with email to sign in.');
+    throw Error('This address already has a Samdag account. Choose Continue with email to sign in.');
   }
   const reason = {
     'auth/popup-blocked': 'Allow the Google sign-in window in your browser, then try again.',
@@ -63,7 +64,7 @@ export async function connectGoogle(password) {
     ({ user } = await signInWithEmailAndPassword(auth, link.email, password));
   } catch (error) {
     if (['auth/invalid-credential', 'auth/wrong-password'].includes(error.code))
-      throw Error('Check your existing KinDay password and try again.');
+      throw Error('Check your existing Samdag password and try again.');
     throw error;
   }
   try {
@@ -131,7 +132,7 @@ export async function verifyDeletion(uid, method, password) {
     if (['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(error.code)) return false;
     if (error.code === 'auth/user-mismatch') throw Error('Choose the Google account shown here.');
     if (['auth/invalid-credential', 'auth/wrong-password'].includes(error.code))
-      throw Error('Check your KinDay password and try again.');
+      throw Error('Check your Samdag password and try again.');
     throw error;
   }
   return true;
@@ -175,6 +176,13 @@ export function watchList(path, callback, error) {
     error,
   );
 }
+async function fundedReader(householdId, body) {
+  const { getFunctions, httpsCallable, connectFunctionsEmulator } = await import('firebase/functions');
+  const functions = getFunctions(app, 'europe-west1');
+  if (runtime.emulators) connectFunctionsEmulator(functions, location.hostname, 15001);
+  const call = httpsCallable(functions, 'householdReader', { timeout:150000 });
+  return (await call({householdId, ...body})).data;
+}
 export async function request(path, body, method = 'POST') {
   const user = auth.currentUser;
   if (!user) throw Error('Sign in to continue.');
@@ -185,12 +193,21 @@ export async function request(path, body, method = 'POST') {
   if (runtime.spark) {
     try {
       const [prefix, hid, resource, name, id] = path.split('/').map(decodeURIComponent);
+      if (runtime.fundedImports && prefix === 'households' && resource === 'funded-import' && method === 'POST')
+        return fundedReader(hid, {action:'read', input:body.input, context:body.context});
       if (prefix === 'households' && resource === 'records' && id) {
         const { recordRequest } = await import('./spark-records.js');
         return await recordRequest(db, user, hid, name, id, body, method);
       }
       const { householdRequest } = await import('./spark-households.js');
       const result = await householdRequest(db, user, path, body || {}, method);
+      if (runtime.fundedImports && prefix === 'households' && resource === 'settings' && method === 'GET') {
+        try {
+          return {...result, ...await fundedReader(hid, {action:'settings'})};
+        } catch {
+          return {...result, fundedImports:false, aiProviders:[], fundedReaderUnavailable:true};
+        }
+      }
       if (result === undefined) throw Object.assign(Error('This action requires the full-service edition.'), { status: 400 });
       return result;
     } catch (error) {
@@ -237,7 +254,7 @@ export async function foregroundNotifications() {
   onMessage(getMessaging(app), async (message) => {
     if (Notification.permission !== 'granted') return;
     const r = await navigator.serviceWorker.ready;
-    await r.showNotification(message.notification?.title || message.data?.title || 'KinDay', {
+    await r.showNotification(message.notification?.title || message.data?.title || 'Samdag', {
       body: message.notification?.body || message.data?.body,
       tag: message.data?.tag,
       data: { url: message.data?.url || message.fcmOptions?.link || '/' },

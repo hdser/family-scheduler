@@ -42,6 +42,7 @@ test('multipart email is MIME-decoded and signed over the exact payload', async 
   assert.equal(body.authenticated, true);
   assert.equal(body.sentAt, '2026-10-20T07:00:00.000Z');
   assert.equal(body.from, 'coach@example.org');
+  assert.equal(body.fromName, 'Coach');
   assert.equal(body.text.trim(), 'Practice at 08:30');
   const expected = createHmac('sha256', key)
     .update(received.headers['X-Mail-Timestamp'] + '.' + received.body)

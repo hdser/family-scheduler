@@ -134,12 +134,12 @@ function legacyFields(group, row, zone) {
 
 const comparisonGroups = ['events', 'routine', 'timetable', 'breaks', 'todos'];
 
-// Compare the fields KinDay imports. Source IDs take precedence over a unique
+// Compare the fields Samdag imports. Source IDs take precedence over a unique
 // title/person/date match for entries added independently after the first import.
 export function compareScheduleExport(document, state) {
   const source = document?.format ? document.records : document;
   const groups = comparisonGroups.filter(group => source && Object.hasOwn(source, group));
-  if (!groups.length) throw Error('Choose a board or KinDay JSON export containing schedule items.');
+  if (!groups.length) throw Error('Choose a board or Samdag JSON export containing schedule items.');
   const imported = previewHouseholdImport(document, {household:state.household, people:state.people});
   const report = {matched:0, changed:[], fileOnly:[], familyOnly:[], warnings:imported.warnings};
   const matchedEventIds = new Map();

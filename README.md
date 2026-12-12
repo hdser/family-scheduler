@@ -25,6 +25,7 @@ Gmail ──(twice a day)──► Gmail → board sync ──► board database
 
 | Path | What it is |
 |---|---|
+| [`app_codex/`](app_codex/README.md) | Samdag, the Android and web app for the shared family calendar |
 | `board/index.src.html` | The board page (HTML, CSS and JS in one file) with `{{placeholders}}` |
 | `tasks/*.md` | The scheduled tasks: settings plus the prompt template |
 | `private.example/` | What `private/` holds: a fictional `family.json`, `logos.json` and `league_games.txt`, and a README describing every field |
@@ -69,9 +70,9 @@ Colours live at the top of `board/index.src.html` (`--k1`, `--k2` for the kids, 
 
 Republishing never touches the data: the page reads everything from the artifact database.
 
-### Move a schedule to the phone app
+### Move a schedule to Samdag
 
-Open the updated board while signed in. Under **Up next**, tap **Export for Family Team Sheet**
+Open the updated board while signed in. Under **Up next**, tap **Export for Samdag**
 below the day range. Save the JSON file. In the phone app, open **Settings → Import schedule or logos**,
 choose the file and review the destination household before importing.
 

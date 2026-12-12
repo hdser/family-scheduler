@@ -3,16 +3,15 @@
   const key = 'team-sheet-theme';
   const root = document.documentElement;
   function apply(value) {
-    if (value === 'light' || value === 'dark') root.dataset.theme = value;
-    else delete root.dataset.theme;
+    root.dataset.theme = value === 'auto' || value === 'dark' ? value : 'light';
     const color = getComputedStyle(root).getPropertyValue('--bg').trim();
     for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = color;
     const picker = document.querySelector('select[name="theme"]');
-    if (picker) picker.value = root.dataset.theme || 'auto';
+    if (picker) picker.value = root.dataset.theme;
   }
   function restore() {
     let value;
-    try { value = localStorage.getItem(key); } catch { /* Device appearance is the fallback. */ }
+    try { value = localStorage.getItem(key); } catch { /* Use the default when storage is unavailable. */ }
     apply(value);
   }
   restore();

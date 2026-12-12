@@ -1,5 +1,7 @@
 import { parseEventDescription, hasRepeatPattern } from './event-description.js';
 import { emailDates } from './email-dates.js';
+import { normalizeName } from './club-symbols.js';
+import { validDate } from './records.js';
 
 const activity = /(?:\b(?:cup|match|games?|meet(?:ing)?|practice|training|party|picnic|shift|duty|tournament|tävling|assembly|concert|trip|camp|race|gala|lesson|tryout|workshop|competition|class|uppvisning|utflykt|skolavslutning|föräldramöte|övning|samling|matchen|turnering(?:en)?|träning(?:en)?|träff|kiosk(?:en)?|bemanning|arbetspass|spelpass|funktionär|sekretariat|spelas|spelar)\b|[\p{L}-]+(?:cup(?:en)?|spelen|turnering|match|träning|pass|festival)\b)/iu;
 const deadline = /\b(?:rsvp|reply by|please reply|respond by|register by|sign up by|registration deadline|payment due|deadline|svara?|osa|o\.s\.a\.?|anmäl(?:an|a|er| dig)?|meddela|betala|bekräfta)\b/iu;
@@ -15,6 +17,8 @@ const genericSubject = /^(?:(?:weekly|monthly|team|club|school)\s+)*(?:newslette
 const timeIn = /\b(?:[01]?\d|2[0-3])(?:[:.]\d{2}|\s*[ap]m\b)|\b(?:at|kl\.?|klockan)\s*\d/iu;
 const clockRange = /\b(?:[01]?\d|2[0-3])[:.][0-5]\d\s*[-–—]\s*(?:[01]?\d|2[0-3])[:.][0-5]\d\b/gu;
 const substantive = /[\p{L}]{2}/u;
+const schoolOccasion = /\b(?:lucia(?:firande(?:t)?|tåg(?:et)?)?|assembly|celebration|concert|konsert|skolavslutning)\b/iu;
+const schoolStart = /\b(?:start(?:s)? (?:the |our )?(?:school )?day|(?:school|the day|the celebration|the assembly) (?:starts|begins)|börjar (?:vi )?(?:skol)?dagen|(?:skol)?dagen (?:börjar|startar)|vi (?:börjar|startar)(?: dagen)?)\s+(?:(?:at|kl\.?|klockan)\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)\b/iu;
 const tidy = text => text.replace(/^[\s:;,.–—\-•*]+|[\s:;,.!–—\-]+$/gu, '').replace(/\s+/gu, ' ').trim();
 const cleanSubject = text => tidy(text.replace(/^(?:(?:fwd?|re|vb|sv)\s*:\s*)+/iu, ''));
 
@@ -55,6 +59,72 @@ function splitMail(raw) {
   }
   return { subject: genericSubject.test(subject) ? '' : subject, sent, clauses };
 }
+// A club can put the session time and addressee in the subject and only the day in the body.
+const addressedSession = /^(?:kallelse|invitation)\s*:?\s+(.+?)\s+(\d{4}-\d{2}-\d{2})[ T]([01]?\d|2[0-3])[:.]([0-5]\d)\s+(?:för|for)\s+([\p{L}][\p{L}\p{M} .’'&-]*)$/iu;
+
+export function invitedPeople(name, people) {
+  const invited = normalizeName(name);
+  if (/\s(?:och|and)\s/u.test(invited) || name.includes('&')) return [];
+  const exact = people.filter(p => normalizeName(p.name) === invited);
+  const matches = exact.length ? exact : people.filter(p => {
+    const profile = normalizeName(p.name);
+    return profile.split(' ')[0] === invited.split(' ')[0] && (!profile.includes(' ') || !invited.includes(' '));
+  });
+  return matches.length === 1 ? [matches[0].id] : [];
+}
+
+export function invitationSubject(text) {
+  if (!/(?:kallelse|invitation)/iu.test(text)) return null;
+  return addressedSession.exec(splitMail(text).subject);
+}
+
+// Reconcile independently printed facts before computing the email ID or matching the schedule.
+export function applyInvitationSubject(fields, subjectMatch, people) {
+  const heading = fields.title || '';
+  const inTitle = addressedSession.exec(heading);
+  const printed = subjectMatch || inTitle;
+  if (!printed) {
+    return fields.start?.length === 10 && /\b\d{4}-\d{2}-\d{2}[ T](?:[01]?\d|2[0-3])[:.][0-5]\d\b/u.test(heading) ? 'conflict' : '';
+  }
+  if (inTitle && subjectMatch && normalizeName(inTitle[0]) !== normalizeName(subjectMatch[0])) return 'conflict';
+  const [subject, title, date, hour, minute, recipient] = printed;
+  const start = date + 'T' + hour.padStart(2,'0') + ':' + minute;
+  if (!validDate(date) || (fields.start !== date && fields.start !== start) ||
+      (fields.end && fields.end !== date && (fields.end.length === 10 || fields.end < start))) return 'conflict';
+  const namesActivity = normalizeName(title).includes(normalizeName(heading)) && Boolean(normalizeName(heading));
+  if (!inTitle && !namesActivity && (fields.start === date || !fields.personIds?.length)) return 'conflict';
+  const personIds = invitedPeople(recipient,people);
+  if (!personIds.length || (fields.personIds?.length &&
+      (fields.personIds.length !== 1 || fields.personIds[0] !== personIds[0]))) return 'person';
+  fields.start = start;
+  fields.personIds = personIds;
+  if (fields.end === date) delete fields.end;
+  if (fields.title === subject || namesActivity) fields.title = title;
+  return '';
+}
+
+// A purchase timestamp often has both a date and a clock, just like an activity.
+// For a receipt, pass on only independently dated activities or outstanding actions.
+const receiptHeading = /^(?:(?:digitalt |ditt |betalnings)?kvitto(?:$|\s*[:#–—-]|\s+(?:på|för|från|nr)(?!\p{L}))|(?:(?:your|payment|purchase|sales|digital)\s+)*receipt(?:$|\s*[:#–—-]|\s+(?:for|from|no\.?)(?!\p{L}))|(?:payment received|betalning mottagen|tack för ditt köp|thank you for your purchase)\b)/iu;
+const transaction = /\b(?:köp(?:tillfälle|datum|tid)?|betald|betalades|betalningstid|transaktion(?:sdatum)?|ordernummer|orderdatum|purchase(?:d)?|payment received|paid|transaction|order placed|receipt|kvitto|subtotal|total|moms|sek)\b/iu;
+const eventLabel = /^(?:event(?: date)?|match(?: date)?|game(?: date)?|evenemang|matchstart|avkast|avspark|matchdatum|evenemangsdatum|föreställning|kickoff|kick-off|tip-off)\s*:/iu;
+
+export function schedulingText(text, context) {
+  // Avoid splitting ordinary notices twice.
+  if (!/(?:kvitto|receipt|payment received|betalning mottagen|tack för ditt köp|thank you for your purchase)/iu.test(text)) return text;
+  const {subject,sent,clauses} = splitMail(text);
+  if (!receiptHeading.test(subject) && !receiptHeading.test(clauses[0] || '')) return text;
+  const dated = clauses.filter(line => {
+    if (transaction.test(line) || receiptHeading.test(line)) return false;
+    if (!activity.test(line) && !eventLabel.test(line) && !(deadline.test(line) && deadlineTiming.test(line))) return false;
+    return emailDates(line,context.today,undefined,true,context.timezone).dates.some(Boolean);
+  });
+  if (!dated.length) return '';
+  // Retain a named fixture as context for a separately printed match date.
+  const title = receiptHeading.test(subject) ? subject.split(/\s+[-–—]\s+/u).slice(1).join(' - ') : subject;
+  return (title ? 'Subject: ' + title + '\n' : '') + (sent ? 'Date: ' + sent + '\n' : '') + '\n' + dated.join('\n');
+}
+
 function introTitle(line) {
   // Introductions commonly carry the only event name in a Swedish team notice.
   const match = /^(?:nu\s+)?(.{2,85}?)\s+(?:närmar sig|is (?:coming up|almost here)|is approaching|är snart här)\b/iu.exec(line);
@@ -86,8 +156,10 @@ function parseFields(line, date, people, fallback) {
     .replace(/^(?:(?:den|on|from|to|through|and|och|till)\s*[:–—-]?\s*)+\b/iu, ''));
   if (fallback && (!substantive.test(title) || title.length > 78 || !activity.test(title) ||
     /^(?:(?:the|our|your) (?:tournament|event|cup|match|trip|camp|meeting|practice)|turneringen|cupen|vi (?:spelar|träffas))\b/iu.test(title))) title = fallback;
+  const occasion = /\b(?:lucia(?:firande|tåg|firandet)?|celebration|assembly|concert|konsert)\b/iu.test(title + ' ' + line);
+  const atSchool = occasion && /\b(?:school|classroom|skola|skolan|skolans)\b|[\p{L}]+skolan(?:s)?\b/iu.test([title,line,fallback].join(' '));
   const kind = shifts.test(title) ? 'work' : /(?:cup(?:en)?|spelen|turnering|tournament|festival)\b/iu.test(title) ? 'tournament' :
-    /skolavslutning|föräldramöte|skolutflykt|class trip/iu.test(title) ? 'school' :
+    (atSchool || /skolavslutning|föräldramöte|skolutflykt|class trip/iu.test(title)) ? 'school' :
     /träning/iu.test(title) ? 'training' : parsed.kind;
   return { title, kind, personIds: parsed.personIds, place: parsed.place,
     start: parsed.start, end: parsed.end, needsReview: parsed.needsReview.filter(hint =>
@@ -102,9 +174,11 @@ function taskTitle(line, context) {
 
 /** Review candidates for a pasted email. An empty date must be resolved by a parent. */
 export function parseEmailEvents(text, { today, people = [], timezone }) {
+  text = schedulingText(text, {today,timezone});
+  if (!text) return [];
   const { subject, sent, clauses } = splitMail(text);
   const swedish = /\b(?:hej|föräldrar|spelas|kl|svara|skickat|senast|kioskpass|skolavslutning|föräldramöte|utflykt|den|och|till|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag)\b|(?:^|\s)(?:ämne:|på\s)/iu.test(text);
-  const sentDays = emailDates(sent, today, undefined, swedish).dates;
+  const sentDays = emailDates(sent, today, undefined, swedish, timezone).dates;
   const sentDate = /\b(?:19|20)\d{2}\b/u.test(sent) && sentDays.length === 1 && sentDays[0];
   const reference = sentDate || today;
   const intro = clauses.map(introTitle).find(Boolean);
@@ -119,7 +193,30 @@ export function parseEmailEvents(text, { today, people = [], timezone }) {
       seen.add(key);
     }
   }
-  for (const line of clauses) {
+  for (const [index, original] of clauses.entries()) {
+    let line = original, schoolNotes = [];
+    // A newsletter can name tomorrow's celebration, then give its starting time
+    // in the following sentence. A later programme time is not its finish.
+    if (schoolOccasion.test(line) && !timeIn.test(line) && clauses[index + 1] &&
+        !emailDates(clauses[index + 1], reference, contextYear, swedish, timezone).dates.length) {
+      const start = schoolStart.exec(clauses[index + 1]);
+      if (start) {
+        const time = start[1].padStart(2,'0') + ':' + start[2];
+        line += ' at ' + time;
+        if (/(?:school|day|skol|dagen)/iu.test(start[0])) schoolNotes.push('School starts at ' + time + '.');
+        for (const sentence of clauses.slice(index + 1)) {
+          if (emailDates(sentence,reference,contextYear,swedish,timezone).dates.length ||
+              /^(?:on |på |nästa |next |på den sista|on the last)/iu.test(sentence)) break;
+          if (/\b(?:procession|lucia train|luciatåg(?:et)?)\b/iu.test(sentence)) {
+            const clocks = [...sentence.matchAll(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/gu)];
+            if (clocks.length === 1) schoolNotes.push('Procession at ' + clocks[0][1].padStart(2,'0') + ':' + clocks[0][2] + '.');
+          }
+          if (/\b(?:no (?:sports|PE|physical education)|ingen idrott)\b/iu.test(sentence)) schoolNotes.push('No PE.');
+          if (/\b(?:bring (?:a |your |their )?|need (?:a |their )|behöver (?:sin |sina )?|ta med (?:sin |din )?)chromebook\b/iu.test(sentence) &&
+              !/\b(?:not|don.t|inte|ingen)\b/iu.test(sentence)) schoolNotes.push('Bring a Chromebook.');
+        }
+      }
+    }
     if (signoff.test(line)) break;
     const fromIntro = introTitle(line);
     if (fromIntro) { heading = context || fromIntro; continue; }
@@ -150,6 +247,11 @@ export function parseEmailEvents(text, { today, people = [], timezone }) {
     if (info.dates.length) { carriedDate = ''; carriedSource = ''; }
     for (const date of dateOptions) for (const timing of task ? [{ text: info.text }] : timesForRow(info.text)) {
       const { needsReview, ...fields } = parseFields(timing.text, date || reference, people, fallback);
+      if (fields.kind === 'school' && schoolNotes.length) fields.notes = [...new Set(schoolNotes)].join(' ');
+      if (fields.kind === 'school' && /\b(?:celebrate (?:saint )?lucia|firar (?:vi )?lucia|luciafirande(?:t)?)\b/iu.test(original)) {
+        fields.title = 'Lucia celebration at school';
+        if (/^(?:the school|school|skolan)$/iu.test(fields.place)) fields.place = '';
+      }
       const choices = {};
       if (info.checkZone) needsReview.push('Check the time in your household’s time zone.');
       if (!date) {
@@ -182,6 +284,12 @@ export function parseEmailEvents(text, { today, people = [], timezone }) {
     const choices = { startTime: fields.start.slice(11), endTime: fields.end?.slice(11) || '' };
     fields.start = ''; fields.end = null;
     offer('events', fields, undated.line, ['The email does not give a date.', ...needsReview], choices);
+  }
+  const events = results.filter(row => row.collection === 'events');
+  const invitation = events.length === 1 ? addressedSession.exec(subject) : null;
+  for (const row of events) {
+    const issue = applyInvitationSubject(row.fields, invitation, people);
+    if (issue) row.needsReview.push(issue === 'person' ? 'Check the invited person.' : 'Check the invitation date and time.');
   }
   return results;
 }
