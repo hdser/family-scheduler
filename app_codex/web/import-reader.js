@@ -44,34 +44,29 @@ export function readerFor(s) {
       }
     } catch { /* Browser storage can be disabled. */ }
   }
-  return session && session.household === s.household?.id && session.user === s.user?.uid
-    ? session
-    : { mode: 'rules' };
+  const providers = hostedReaders(s);
+  if (session && session.household === s.household?.id && session.user === s.user?.uid &&
+      (session.mode !== 'hosted' || providers.includes(session.provider))) return session;
+  return providers.length ? {mode:'hosted', provider:providers[0]} : {mode:'rules'};
 }
 export function hostedReaders(s) {
-  return s.mode === 'firebase' && !s.spark && !s.privateFamily
+  return s.mode === 'firebase' && canEdit(s) && !s.privateFamily && (!s.spark || s.settings?.fundedImports === true)
     ? (s.settings?.aiProviders || []).filter((p) => Object.hasOwn(aiNames, p))
     : [];
-}
-// Default to a funded reader for photos only. An explicit on-device choice still wins.
-export function imageReaderFor(s) {
-  const choice = readerFor(s);
-  const provider = hostedReaders(s)[0];
-  return choice.mode === 'rules' && !choice.household && provider
-    ? { mode: 'hosted', provider }
-    : choice;
 }
 export function readerLabel(s) {
   const { mode, provider, model, needsKey } = readerFor(s);
   return mode === 'rules'
     ? 'On-device rules'
-    : mode === 'hosted' ? aiNames[provider] + ' · Samdag API' :
+    : mode === 'hosted' ? (provider === 'anthropic' ? 'Claude' : aiNames[provider]) + ' · paid by Samdag' :
       (personalModels[provider].find(([id]) => id === model)?.[1] || model) + (needsKey ? ' · enter key' : ' · personal key');
 }
 export function readerButton(s) {
   return s.deviceOnly && !s.personalAi
     ? '<small class="hint">Read on this device.</small>'
-    : btn('Reader · ' + readerLabel(s), 'import-reader', { cls: 'text-button' });
+    : btn('Reader · ' + readerLabel(s), 'import-reader', { cls: 'text-button' }) +
+      (readerFor(s).mode === 'hosted' ? '<p class="hint">Submitting an AI import sends the selected content and relevant family details through Samdag to ' +
+        H(aiNames[readerFor(s).provider]) + ' for review.</p>' : '');
 }
 export function readerOptionsView(s, m) {
   const current = readerFor(s);
@@ -91,11 +86,12 @@ export function readerOptionsView(s, m) {
     ? '<p class="reader-hint">Reads English and Swedish text and screenshots on this device.</p>'
     : '<p class="reader-disclosure">' + (mode === 'hosted' ? 'Samdag sends' : 'Your device sends') +
       ' the selected content to ' + H(provider === 'anthropic' ? 'Anthropic' : providerName) +
-      ', including the sender’s name and address, subject and message body. First names, profile types, the date and time zone help identify events. For personal-key imports, relevant club memberships and matching calendar entries help identify the participant and activity. ' +
+      ', including the sender’s name and address, subject and message body. First names, profile types, the date and time zone help identify events. Relevant club memberships and matching calendar entries help identify the participant and activity. ' +
       '<a href="/privacy#ai" target="_blank" rel="noopener noreferrer">Privacy notice</a></p>';
   return [
     'Import reader',
     '<form data-form="reader-settings"' + (setupGmail ? ' data-setup-gmail' : '') + '>' +
+      (s.settings?.fundedReaderUnavailable ? '<p role="status">Samdag could not check household AI access. Reopen the app to try again.</p>' : '') +
       selectField('Read emails, descriptions and images with', 'reader', options(choices, choice)) +
       (mode === 'personal' ? '<div class="reader-credentials">' +
         modelFields(provider, same ? current.model : aiModels[provider]) +
@@ -244,30 +240,31 @@ const types = {
 };
 
 export async function personalRows(s, input, reference, request, sender, signal) {
+  return extractRows(s, input, reference, sender, (reader, source, context) =>
+    extractForPeople({provider:reader.provider, key:reader.key, model:reader.model, personal:true,
+      input:source, context, request, signal}), 'personal');
+}
+async function extractRows(s, input, reference, sender, extract, mode) {
   const reader = readerFor(s);
-  if (reader.mode !== 'personal' || !canEdit(s)) throw Error('Choose a personal AI reader first.');
+  const household = s.household?.id, user = s.user?.uid;
+  if (reader.mode !== mode || !canEdit(s)) throw Error('Choose an available AI reader first.');
   if (reader.needsKey) throw Error('Open Import reader and enter your API key to resume.');
   const context = {
     today: dayKey(reference || s.now || new Date(), s.household.timezone),
     timezone: s.household.timezone,
-    people: s.people,
-    clubs: mentionedClubs(s.clubs,input.text || input.imageDescription || '',sender),
+    people: s.people.map(({id,name,kind}) => ({id,name:name.trim().split(/\s+/)[0],kind})),
+    clubs: mentionedClubs(s.clubs,input.text || input.imageDescription || '',sender)
+      .map(({name,team,personIds,kids}) => ({name,team,personIds:personIds?.length ? personIds : kids})),
   };
   if (input.text && (sender || /^(?:Subject|Ämne|Sent to|Skickat till):/imu.test(input.text))) {
     context.scheduled = nearbyMailEvents(s,input.text,context.today,sender);
     context.schoolAudience = schoolAudience(input.text,s.people,s.clubs);
     context.schoolTimetable = schoolTimetableForNotice(s,input.text,context.today,context.schoolAudience);
   } else if (input.text) context.scheduled = eventsNamedInDescription(s,input.text);
-  const candidates = await extractForPeople({
-    provider: reader.provider,
-    key: reader.key,
-    model: reader.model,
-    personal: true,
-    input: sender ? { ...input, mailSender: sender } : input,
-    context,
-    request, signal,
-  });
-  if (readerFor(s) !== reader || !canEdit(s))
+  const candidates = await extract(reader, sender ? {...input,mailSender:sender} : input, context);
+  const current = readerFor(s);
+  if (s.household?.id !== household || s.user?.uid !== user || !canEdit(s) || current.mode !== mode ||
+      current.provider !== reader.provider || (mode === 'personal' && current !== reader))
     throw Error('The active reader or family changed. Reopen this import.');
   const rows = await Promise.all(
     candidates.map(async (candidate) => {
@@ -337,23 +334,25 @@ export async function personalRows(s, input, reference, request, sender, signal)
 }
 
 export async function readWithAi({ s, store, m, open }, input) {
-  const lookup = input.images?.length ? imageReaderFor : readerFor;
-  const reader = lookup(s);
+  const reader = readerFor(s);
   const household = s.household?.id, user = s.user?.uid;
   const active = () => household === s.household?.id && user === s.user?.uid && canEdit(s) &&
-    reader.mode === lookup(s).mode && reader.provider === lookup(s).provider;
+    reader.mode === readerFor(s).mode && reader.provider === readerFor(s).provider;
   if (!canEdit(s)) throw Error('Open this import with family editing access.');
   if (reader.needsKey) { open({name:'import-reader'}); return; }
   if (s.online === false) throw Error('Reconnect to use the AI reader. Your input is still here.');
-  if (reader.mode === 'hosted') {
+  if (reader.mode === 'hosted' && !s.spark) {
     const result = await store.action('submitImport', { ...input, ...(m.sender ? { mailSender: m.sender } : {}), provider: reader.provider });
     if (!active()) return;
     if (m.shareId) await store.removeDraft(m.shareId);
     if (active()) open({ name: 'review', id: result.id || result.inboxId });
     return;
   }
-  const rows = await personalRows(s, input, m.receivedAt, undefined, m.sender);
-  if (reader !== readerFor(s)) return;
+  const rows = reader.mode === 'hosted'
+    ? await extractRows(s,input,m.receivedAt,m.sender,(choice,source,context) =>
+        store.action('fundedImport',{input:{...source,provider:choice.provider},context}), 'hosted')
+    : await personalRows(s, input, m.receivedAt, undefined, m.sender);
+  if (!active()) return;
   for (const row of rows) {
     if (isMailChange(row)) continue;
     if (row.collection === 'events') {

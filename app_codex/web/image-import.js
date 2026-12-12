@@ -1,7 +1,7 @@
 import { openImageReview } from './email-review.js';
 import { aiNames, imageDescriptionFor, imageDescriptionLimit } from '../shared/ai-extract.js';
-import { imageReaderFor, readWithAi, readerButton, readerFor } from './import-reader.js';
-import { btn, field, submit, textarea } from './ui.js';
+import { readWithAi, readerButton, readerFor } from './import-reader.js';
+import { field, submit, textarea } from './ui.js';
 import { correctionTargets } from '../shared/event-notice.js';
 import { hasRepeatPattern } from '../shared/event-description.js';
 
@@ -36,8 +36,8 @@ export function canFillImport(state, modal, text) {
 
 function importSubmitLabel(state, modal, text) {
   const files = importImages(modal);
-  const reader = files.length ? imageReaderFor(state) : readerFor(state);
-  if (files.length && reader.mode === 'hosted' && state.online !== false)
+  const reader = readerFor(state);
+  if (reader.mode === 'hosted' && state.online !== false)
     return 'Send to ' + aiNames[reader.provider] + ' and review';
   if (files.length && reader.mode === 'rules') return 'Read on this device';
   if (reader.mode !== 'rules') return state.online === false ? 'Save draft on this device' : 'Read and review';
@@ -52,7 +52,7 @@ export function updateImportSubmit(form, modal, state) {
   button.textContent = importSubmitLabel(state, modal, form.elements.text.value.trim());
   button.disabled = !files.length && !form.elements.text.value.trim();
   const guidance = form.querySelector('[data-image-guidance]');
-  const reader = imageReaderFor(state);
+  const reader = readerFor(state);
   if (guidance) guidance.hidden = !files.length || reader.mode === 'rules';
   form.querySelector('[data-message-input]').hidden = Boolean(files.length);
   const caption = form.querySelector('[data-source-caption]');
@@ -65,10 +65,10 @@ export function updateImportSubmit(form, modal, state) {
 
 export function imageImportView(s, u, m) {
   const text = m.text ?? m.draft?.text ?? '';
-  const reader = imageReaderFor(s);
+  const reader = readerFor(s);
   return [
     text && !importImages(m).length ? 'Import a message' : 'Import an image',
-    '<form data-form="import">' +
+    '<form data-form="import" data-funded-provider="' + (reader.mode === 'hosted' ? reader.provider : '') + '">' +
       field('Photos or screenshots', 'files', { type: 'file', attrs: 'multiple accept="' + formats.join(',') + '"' }) +
       '<div class="source-images" data-source-images></div>' +
       '<p class="source-caption" data-source-caption hidden></p>' +
@@ -77,11 +77,7 @@ export function imageImportView(s, u, m) {
         '<div data-image-guidance' + (importImages(m).length ? '' : ' hidden') + '>' +
         textarea('What should the AI look for? (optional)', 'imageDescription', m.imageDescription ?? m.draft?.imageDescription ?? '',
           'For example, “Only add Alva’s Friday practice from this chat.”', imageDescriptionLimit) + '</div>') +
-      (reader.mode === 'hosted'
-        ? '<p class="hint">Samdag pays for the scan. Sending shares the selected images, description, any pasted message, family first names, profile types, date and time zone with ' +
-          aiNames[reader.provider] + '. You choose what goes on the calendar.</p>' +
-          btn('Photo reader · ' + aiNames[reader.provider], 'import-reader', { cls: 'text-button' })
-        : readerButton(s) + '<p class="hint">' + (readerFor(s).mode === 'personal'
+      readerButton(s) + (reader.mode === 'hosted' ? '' : '<p class="hint">' + (reader.mode === 'personal'
           ? (reader.provider === 'anthropic' ? 'Anthropic (Claude)' : aiNames[reader.provider]) +
             ' receives the selected content, your instructions, profile first names and types, date and time zone when you tap Read and review.'
           : 'Read the text in a screenshot or photo on this device and check the suggested calendar entries.') + '</p>') +
@@ -167,7 +163,7 @@ export async function submitImageImport({ store, s, u, m, open, notify }, form, 
   const text = form.elements.text.value.trim();
   if (!text && !files.length) throw Error('Choose an image or paste a message.');
   validateImages(files);
-  const reader = files.length ? imageReaderFor(s) : readerFor(s);
+  const reader = readerFor(s);
   const ai = reader.mode !== 'rules';
   if (files.length && submitter?.name === 'manualImage') {
     openImageEntry(m, u, form, open);
@@ -209,7 +205,7 @@ export async function submitImageImport({ store, s, u, m, open, notify }, form, 
     if (files.length && reader.provider !== form.dataset.photoProvider) throw Error('Confirm the current photo reader before sending.');
     const household = s.household?.id, user = s.user?.uid;
     const images = await Promise.all(files.map(fileData));
-    const current = files.length ? imageReaderFor(s) : readerFor(s);
+    const current = readerFor(s);
     if (household !== s.household?.id || user !== s.user?.uid || reader.mode !== current.mode ||
         reader.provider !== current.provider || (reader.mode === 'personal' && reader !== current))
       throw Error('The active family or reader changed. Reopen this import.');

@@ -3,7 +3,7 @@ import { reviewSeriesEndings, saveSeriesEndings, seriesEndingsView } from './ser
 import { mailChangeView, saveMailChange } from './mail-change.js';
 import { taskHistoryFor } from '../shared/task-status.js';
 import { emailCopies, pairKey } from './notice-matches.js';
-import { aiReviewView, imageReaderFor, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview } from './import-reader.js';
+import { aiReviewView, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview } from './import-reader.js';
 import { eventStates, stateChips } from './event-states.js';
 import { privateAccess, privatePanel } from './private-ui.js';
 import { reviewedEdit } from './edits.js';
@@ -86,10 +86,11 @@ function describeEvent(s, m) {
   const text = m.text || '';
   return [
     'Describe an event',
-    '<form data-form="description">' +
+    '<form data-form="description" data-funded-provider="' + (readerFor(s).mode === 'hosted' ? H(readerFor(s).provider) : '') + '">' +
       textarea('What’s happening?', 'description', text, 'Birthday party tomorrow from 5pm to 8pm at Maple Hall') +
       readerButton(s) +
-      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Fill in details</button>' +
+      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>' +
+      (readerFor(s).mode === 'hosted' ? 'Review with Samdag' : 'Fill in details') + '</button>' +
     '</form>',
   ];
 }
@@ -107,14 +108,15 @@ function forwardingStatus(s) {
 function emailEntry(s, m) {
   const text = m.text || '';
   return ['Add from email',
-    '<form data-form="email-message"><p>Paste the whole email or open the original email file.</p>' +
+    '<form data-form="email-message" data-funded-provider="' + (readerFor(s).mode === 'hosted' ? H(readerFor(s).provider) : '') + '"><p>Paste the whole email or open the original email file.</p>' +
       '<div class="field"><div class="email-field-heading"><label for="email-event-text">Email message</label>' +
         '<button type="button" class="text-button" data-action="paste-email"' + (text ? ' hidden' : '') + '>Paste</button></div>' +
         '<textarea id="email-event-text" name="description" aria-describedby="email-paste-help" placeholder="Paste your email here">' + H(text) + '</textarea>' +
         '<span class="hint" id="email-paste-help" role="status"></span></div>' +
       readerButton(s) + '<label class="email-file-picker">' + icon('upload') + 'Open an email file (.eml)' +
       '<input type="file" name="emailFile" accept=".eml,message/rfc822"></label>' +
-      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Find events and to-dos</button></form>' +
+      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>' +
+      (readerFor(s).mode === 'hosted' ? 'Send to AI and review' : 'Find events and to-dos') + '</button></form>' +
     (s.deviceOnly ? '' : rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail'))];
 }
 
@@ -1207,7 +1209,7 @@ function settings(s, group) {
     (!s.privateFamily ? rowButton('Export household data', 'Download a JSON copy.', 'export') : '') +
     (s.role === 'owner' ? rowButton('Reset schedule', 'Clear calendar items and to-dos while keeping this family.', 'review-schedule-reset', '', 'repeat') : '')];
   if (group === 'connections') {
-    const usage = !s.spark && s.settings?.usage;
+    const usage = (!s.spark || s.settings?.fundedImports) && s.settings?.usage;
     return [title, (!s.deviceOnly && (canEdit(s) || canUseFamilyGmail(s)) ?
       rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail') : '') +
       (canEdit(s) ? rowButton('Import reader', readerLabel(s), 'import-reader', '', 'note') +
@@ -1218,7 +1220,6 @@ function settings(s, group) {
   }
   const storage = s.mode === 'demo' ? 'Fictional calendar on this device' :
     s.localFamily ? 'Encrypted on this device' : s.privateFamily ? 'Encrypted sync across family devices' : 'Account-based shared calendar';
-  const photoReader = imageReaderFor(s);
   return [title, selectField('Appearance', 'theme', options([['light','Light'],['dark','Dark'],['auto','Match device']],
     globalThis.document?.documentElement.dataset.theme || 'light')) +
     (s.mode === 'firebase' ? rowButton('Schedule updates', 'Recent changes and device notifications.', 'schedule-updates', '', 'bell') : '') +
@@ -1226,9 +1227,7 @@ function settings(s, group) {
     (s.spark ? '' : rowButton('Home screen widget', 'Approve or disconnect a widget.', 'widgets', '', 'layers')) +
     rowButton(guideTitle, 'Events, a second phone and email.', 'help-guide', '', 'note') +
     section('Your privacy', attrs([['Calendar storage', storage], ['Import reader', readerLabel(s)],
-      ['Edition', s.deviceOnly ? (s.personalAi ? 'Android · on-device calendar with optional AI' : 'Android · fully offline') : ''],
-      ['Photo reader', photoReader.mode === 'hosted' && readerFor(s).mode === 'rules' ?
-        (photoReader.provider === 'anthropic' ? 'Claude' : 'OpenAI') + ' · paid by Samdag' : '']]) + privacyLink)];
+      ['Edition', s.deviceOnly ? (s.personalAi ? 'Android · on-device calendar with optional AI' : 'Android · fully offline') : '']]) + privacyLink)];
 }
 function members(s) {
   const owner = isOwner(s);
@@ -1924,13 +1923,16 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     return;
   }
   if (type === 'series-endings') return saveSeriesEndings({s,m,store,close,notify},f);
+  if (['description','email-message','import'].includes(type) && readerFor(s).mode === 'hosted' &&
+      form.dataset.fundedProvider !== readerFor(s).provider && submitter?.name !== 'manualImage')
+    throw Error('The household reader changed. Reopen this import to review the provider before sending.');
   if (type === 'description' && asksToEndSeries(v('description'))) {
     const reader = readerFor(s);
     if (reader.needsKey) return open({name:'import-reader'});
     if (reader.mode === 'personal' && s.online === false) throw Error('Reconnect to use the AI reader. Your description is still here.');
     const review = await reviewSeriesEndings(s,v('description'),reader);
     if (s.household?.id === review.household && s.user?.uid === review.user && canEdit(s) &&
-        (reader.mode === 'rules' || reader === readerFor(s))) open(review);
+        (reader.mode === 'personal' ? reader === readerFor(s) : reader.mode === readerFor(s).mode && reader.provider === readerFor(s).provider)) open(review);
     return;
   }
   if (type === 'mail-change') return saveMailChange({s,m,store,open,notify}, f);

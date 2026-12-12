@@ -246,15 +246,28 @@ test('image guidance is distinct from the original message and never required', 
   assert.throws(() => imageDescriptionFor({images, imageDescription:'x'.repeat(1001)}), /1,000/);
 });
 
-test('default funded reader applies to images only and honors an explicit local choice', async () => {
-  const { imageReaderFor } = await import('../web/import-reader.js');
-  const full = { ...family, spark:false, settings:{aiProviders:['anthropic','openai']} };
+test('a newly invited editor uses the household reader without a key and can choose local rules', async () => {
+  const full = { ...family, role:'adult', spark:false, settings:{aiProviders:['anthropic','openai']} };
+  const funded = {...full, spark:true, settings:{...full.settings,fundedImports:true}};
   clearReader();
-  assert.equal(imageReaderFor(full).provider, 'anthropic');
-  assert.equal(readerFor(full).mode, 'rules');
-  assert.equal(imageReaderFor(family).mode, 'rules');
-  selectReader(full, 'rules', '', false);
-  assert.equal(imageReaderFor(full).mode, 'rules');
+  assert.equal(readerFor(full).provider, 'anthropic');
+  assert.equal(readerFor(family).mode,'rules');
+  assert.equal(readerFor({...funded,role:'viewer'}).mode,'rules');
+  assert.equal(readerFor({...funded,privateFamily:true}).mode,'rules');
+  assert.doesNotMatch(readerOptionsView(funded,{})[1],/name="apiKey"/);
+  const review = [];
+  for (const input of [{text:'A match'}, {text:'',images:[{mediaType:'image/png',data:png}]}]) {
+    await readWithAi({s:funded, m:{}, open:value => review.push(value), store:{action:async (name,body) => {
+      assert.equal(name,'fundedImport');
+      assert.equal(body.input.provider,'anthropic');
+      assert.deepEqual(body.context.people,[{id:'secret-id',kind:'child',name:'Ava'}]);
+      assert.equal(JSON.stringify(body).includes('forwardingEmail'),false);
+      return [];
+    }}},input);
+  }
+  assert.deepEqual(review.map(r=>r.name),['ai-review','ai-review']);
+  selectReader(funded, 'rules', '', false);
+  assert.equal(readerFor(funded).mode, 'rules');
   clearReader();
 });
 

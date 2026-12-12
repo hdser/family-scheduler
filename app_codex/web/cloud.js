@@ -176,6 +176,13 @@ export function watchList(path, callback, error) {
     error,
   );
 }
+async function fundedReader(householdId, body) {
+  const { getFunctions, httpsCallable, connectFunctionsEmulator } = await import('firebase/functions');
+  const functions = getFunctions(app, 'europe-west1');
+  if (runtime.emulators) connectFunctionsEmulator(functions, location.hostname, 15001);
+  const call = httpsCallable(functions, 'householdReader', { timeout:150000 });
+  return (await call({householdId, ...body})).data;
+}
 export async function request(path, body, method = 'POST') {
   const user = auth.currentUser;
   if (!user) throw Error('Sign in to continue.');
@@ -186,12 +193,21 @@ export async function request(path, body, method = 'POST') {
   if (runtime.spark) {
     try {
       const [prefix, hid, resource, name, id] = path.split('/').map(decodeURIComponent);
+      if (runtime.fundedImports && prefix === 'households' && resource === 'funded-import' && method === 'POST')
+        return fundedReader(hid, {action:'read', input:body.input, context:body.context});
       if (prefix === 'households' && resource === 'records' && id) {
         const { recordRequest } = await import('./spark-records.js');
         return await recordRequest(db, user, hid, name, id, body, method);
       }
       const { householdRequest } = await import('./spark-households.js');
       const result = await householdRequest(db, user, path, body || {}, method);
+      if (runtime.fundedImports && prefix === 'households' && resource === 'settings' && method === 'GET') {
+        try {
+          return {...result, ...await fundedReader(hid, {action:'settings'})};
+        } catch {
+          return {...result, fundedImports:false, aiProviders:[], fundedReaderUnavailable:true};
+        }
+      }
       if (result === undefined) throw Object.assign(Error('This action requires the full-service edition.'), { status: 400 });
       return result;
     } catch (error) {

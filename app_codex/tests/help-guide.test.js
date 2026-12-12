@@ -37,7 +37,7 @@ test('Settings offers the same guide entry for every family setup, including vie
       assert.ok(body.includes(label), label);
   }
   const hosted = { ...original, spark: false, settings: { aiProviders: ['anthropic'] } };
-  assert.match(modalContent(hosted, {}, { name: 'settings-group', id: 'device' })[1], /Photo reader[\s\S]+Claude · paid by Samdag/);
+  assert.match(modalContent(hosted, {}, { name: 'settings-group', id: 'device' })[1], /Import reader[\s\S]+Claude · paid by Samdag/);
 });
 
 test('the offline Android guide teaches file transfers and manual email import', () => {

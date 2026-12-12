@@ -37,7 +37,8 @@ function configuration() {
     throw Error('GMAIL_WEB_CLIENT_ID must be a public Google OAuth web client ID.');
   const gmailSyncDeployment = process.env.SAMDAG_GMAIL_DEPLOYMENT || process.env.KINDAY_GMAIL_DEPLOYMENT || '';
   if (gmailSyncDeployment && !/^[a-zA-Z0-9_-]{20,150}$/.test(gmailSyncDeployment)) throw Error('Invalid Google sync web app deployment ID.');
-  return { firebase, emulators, spark, gmailClientId, gmailSyncDeployment, vapidKey: process.env.WEB_PUSH_VAPID_KEY || '' };
+  return { firebase, emulators, spark, gmailClientId, gmailSyncDeployment, vapidKey: process.env.WEB_PUSH_VAPID_KEY || '',
+    ...(spark && process.env.SAMDAG_FUNDED_IMPORTS === '1' ? { fundedImports:true } : {}) };
 }
 // A bundled local installation has no identity or network providers. Omit their
 // implementations (and dependent SDKs) even when esbuild sees a dynamic import.

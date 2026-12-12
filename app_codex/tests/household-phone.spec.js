@@ -12,6 +12,12 @@ async function signUp(page, email, inviteURL) {
   await verifyEmail(email);
 }
 
+async function useOnDeviceReader(sheet) {
+  await sheet.locator('button[data-action="import-reader"]').click();
+  await sheet.getByLabel('Read emails, descriptions and images with').selectOption('rules');
+  await button(sheet, 'Use this reader').click();
+}
+
 async function editVenue(page, venue) {
   const sheet = dialog(page);
   await sheet.locator('button[data-action="edit"][data-value="events"]').click();
@@ -108,6 +114,33 @@ for (const hasHousehold of [false, true]) {
   });
 }
 
+test('an invited adult imports a notice on a new phone using Samdag’s reader', async ({ browser, page }) => {
+  test.setTimeout(75_000);
+  const run = randomUUID();
+  await signUp(page, 'owner-' + run + '@example.com');
+  const household = 'Funded family ' + run.slice(0, 6);
+  await newHousehold(page, household);
+  const email = 'adult-' + run + '@example.com';
+  const invitation = await inviteCaregiver(page, email);
+  const phone = await browser.newContext({ ...devices['Pixel 7'], baseURL:origin });
+  try {
+    const adult = await phone.newPage();
+    await signUp(adult, email, invitation);
+    await button(adult, 'I verified my email').click();
+    await button(adult, 'Accept invitation').click();
+    await expect(adult.locator('.household-name')).toHaveText(household);
+    await adult.locator('#content button[data-action=add]').click();
+    const sheet = dialog(adult);
+    await button(sheet, 'Describe an event').click();
+    await expect(sheet).toContainText('Claude · paid by Samdag');
+    await sheet.getByLabel('What’s happening?').fill('Fixture: Winter Cup, 2026-12-17 at 09:00 at North Arena.');
+    await button(sheet, 'Review with Samdag').click();
+    await expect(sheet.locator('.review-item')).toContainText('Winter Cup', { timeout:45_000 });
+  } finally {
+    await phone.close();
+  }
+});
+
 test('a described weekly series survives a connected save and opens its last occurrence', async ({ page }) => {
   test.skip(process.env.RUN_HOUSEHOLD_PHONE !== '1', 'Uses the local Firebase emulator suite.');
   expect(origin).toBe('http://localhost:15000');
@@ -116,6 +149,7 @@ test('a described weekly series survives a connected save and opens its last occ
   await page.locator('#content button[data-action=add]').click();
   const sheet = dialog(page);
   await button(sheet, 'Describe an event').click();
+  await useOnDeviceReader(sheet);
   await sheet.getByLabel('What’s happening?').fill(
     'Handball training for Robin every Monday from 2031-02-03 until 2031-02-28, 16:00–18:30, club Fjord HC',
   );
@@ -238,6 +272,7 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await button(dialog(page), 'Close').click();
     await page.locator('#content button[data-action=add]').click();
     await button(dialog(page), 'Describe an event').click();
+    await useOnDeviceReader(dialog(page));
     await dialog(page).getByLabel('What’s happening?').fill('Today there is a party for Robin in South field');
     await button(dialog(page), 'Fill in details').click();
     const editor = dialog(page).locator('form[data-form=edit]');

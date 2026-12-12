@@ -1031,6 +1031,7 @@ async function action(name, p = {}) {
   }
   if (name === 'trustSource' && !('trusted' in p)) p = { ...p, trusted: true };
   const paths = {
+    fundedImport: 'funded-import',
     member: 'members',
     invite: 'invite',
     alias: 'alias',
@@ -1048,7 +1049,10 @@ async function action(name, p = {}) {
   };
   if (!paths[name]) throw Error('Unknown action.');
   if (name === 'approveWidget') p = { ...p, installationId: installationId() };
+  const household = state.household.id, active = epoch;
   const result = await live(paths[name], p, name === 'export' ? 'GET' : 'POST');
+  if (name === 'fundedImport' && epoch === active)
+    void refreshSettings(household, active).catch(() => {});
   if (name === 'approveWidget') localStorage.setItem('ts-widget:' + scope, 'yes');
   if (
     [
