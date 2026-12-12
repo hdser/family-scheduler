@@ -1219,8 +1219,8 @@ function settings(s, group) {
   const storage = s.mode === 'demo' ? 'Fictional calendar on this device' :
     s.localFamily ? 'Encrypted on this device' : s.privateFamily ? 'Encrypted sync across family devices' : 'Account-based shared calendar';
   const photoReader = imageReaderFor(s);
-  return [title, selectField('Appearance', 'theme', options([['auto','Match device'],['light','Light'],['dark','Dark']],
-    globalThis.document?.documentElement.dataset.theme || 'auto')) +
+  return [title, selectField('Appearance', 'theme', options([['light','Light'],['dark','Dark'],['auto','Match device']],
+    globalThis.document?.documentElement.dataset.theme || 'light')) +
     (s.mode === 'firebase' ? rowButton('Schedule updates', 'Recent changes and device notifications.', 'schedule-updates', '', 'bell') : '') +
     rowButton(s.spark ? 'Offline access' : 'Reminders and offline access', offlineStatus(s), 'devices', '', 'bell') +
     (s.spark ? '' : rowButton('Home screen widget', 'Approve or disconnect a widget.', 'widgets', '', 'layers')) +

@@ -106,6 +106,10 @@ test.describe('Privacy notice appearance', { tag: '@description' }, () => {
       await openSettings(page, 'device');
       const sheet = page.getByRole('dialog');
       const appearance = sheet.getByLabel('Appearance');
+      await expect(appearance).toHaveValue('light');
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+      await appearance.selectOption('auto');
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
       await appearance.selectOption('light');
       await waitForOfflineShell(page);
       const [notice] = await Promise.all([

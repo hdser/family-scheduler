@@ -28,7 +28,7 @@
   -webkit-text-size-adjust: 100%;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
+  :root[data-theme='auto'] {
     color-scheme: dark;
     --bg: #0e1117;
     --surface: #151a22;
@@ -2718,7 +2718,7 @@ form[data-form="import"] [hidden] {
   --state-work-bg: #e6eff9;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) {
+  :root[data-theme='auto'] {
     --state-alert: #ff9a90;
     --state-alert-bg: #3b1815;
     --state-possible: #d7b2fc;
