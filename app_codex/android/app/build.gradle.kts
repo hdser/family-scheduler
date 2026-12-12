@@ -48,7 +48,7 @@ android {
             configureBoard("http://localhost:15000")
             buildConfigField("boolean", "LOCAL_EMULATORS", "true")
             manifestPlaceholders["networkPolicy"] = "@xml/loopback_emulator"
-            manifestPlaceholders["schedulerLabel"] = "KinDay (local)"
+            manifestPlaceholders["schedulerLabel"] = "Samdag (local)"
         }
     }
     val uploadFile = providers.environmentVariable("SCHEDULER_UPLOAD_KEYSTORE").orNull

@@ -1,8 +1,11 @@
+import { openSettings } from './connected-household.js';
 import { expect, test } from '@playwright/test';
 import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { verifyWeeklyTraining } from './weekly-journey.js';
 import { familyMorning } from './fixtures/family-morning.js';
 const cup = 'ev-20261017-northside-cup';
+const cupRow = page => page.locator('.overview-item').filter({ has: page.locator('[data-action="event"][data-id="' + cup + '"]') });
 const partyDescription = 'Tomorrow there is a party for Alva from 5pm to 8pm in Lönnvik';
 async function openCalendarSettings(page) {
   await page.getByRole('button', { name: 'Calendar settings', exact: true }).click();
@@ -68,7 +71,7 @@ async function readCalendarDownload(page, button) {
   return { filename: download.suggestedFilename(), ics: Buffer.concat(chunks).toString('utf8') };
 }
 async function openEmailEntry(page) {
-  await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+  await openSettings(page, 'connections');
   const sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: /^Add from email/ }).click();
   await expect(sheet.getByRole('heading', { name: 'Add from email', exact: true })).toBeVisible();
@@ -80,7 +83,7 @@ test('the Settings guide opens offline, shows the guide sections and returns to 
   await waitForOfflineShell(page);
   await context.setOffline(true);
   await page.reload();
-  await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+  await openSettings(page, 'device');
   const sheet = page.getByRole('dialog');
   const guideEntry = sheet.getByRole('button', { name: /^How .+ works/ });
   await guideEntry.click();
@@ -100,9 +103,13 @@ test.describe('Privacy notice appearance', { tag: '@description' }, () => {
   for (const destination of ['privacy notice', 'deletion instructions']) {
     test(`use the saved appearance on the ${destination} page, including offline`, async ({ page, context }) => {
       await page.goto('/');
-      await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+      await openSettings(page, 'device');
       const sheet = page.getByRole('dialog');
       const appearance = sheet.getByLabel('Appearance');
+      await expect(appearance).toHaveValue('light');
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
+      await appearance.selectOption('auto');
+      await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
       await appearance.selectOption('light');
       await waitForOfflineShell(page);
       const [notice] = await Promise.all([
@@ -116,7 +123,7 @@ test.describe('Privacy notice appearance', { tag: '@description' }, () => {
         await notice.locator('a[href="/delete-account"]').click();
         await expect(notice).toHaveURL(/\/delete-account$/);
         await expect(notice.getByRole('heading', { level: 1, name: /^Delete/ })).toBeVisible();
-        await expect(notice.getByRole('link', { name: '← KinDay' })).toBeVisible();
+        await expect(notice.getByRole('link', { name: '← Samdag' })).toBeVisible();
         expect(await notice.getByRole('main').evaluate(el => el.getBoundingClientRect().width)).toBe(noticeWidth);
       }
       await expect(root).toHaveCSS('color-scheme', 'light');
@@ -149,8 +156,10 @@ test('a change from another tab produces one opted-in device update @description
   await waitForOfflineShell(page);
   const other = await context.newPage(); await other.goto('/');
   await expect(other.locator('.household-name')).toHaveText('Updates test family');
-  await page.getByRole('button',{name:'Household settings',exact:true}).click();
-  await sheet.getByRole('button',{name:/^Schedule updates/}).click();
+  const bell = page.getByRole('button',{name:'Notifications',exact:true});
+  await bell.click();
+  await expect(sheet.getByRole('heading',{name:'Notifications',exact:true})).toBeVisible();
+  await expect(sheet.getByText('No notifications yet')).toBeVisible();
   await sheet.getByRole('button',{name:'Enable update notifications'}).click();
   await expect(sheet.getByRole('button',{name:'Turn off update notifications'})).toBeVisible();
   const editor = await openAdd(other);
@@ -162,8 +171,60 @@ test('a change from another tab produces one opted-in device update @description
     const r = await navigator.serviceWorker.ready;
     return (await r.getNotifications({tag:'kinday-updates'})).map(n=>n.title);
   })).toEqual(['Added event · Evening at the library']);
+  const notifications = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready)
+    .getNotifications({tag:'kinday-updates'})).map(n=>n.title));
+  const clearAlerts = () => page.evaluate(async () => (await (await navigator.serviceWorker.ready)
+    .getNotifications({tag:'kinday-updates'})).forEach(n=>n.close()));
+  await clearAlerts();
+  await editor.getByRole('button',{name:'Going',exact:true}).click();
+  await expect(editor.getByRole('button',{name:'Going',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(other.locator('#notice')).not.toContainText('Family attendance saved');
+  await closeSheet(other);
+  await openAdd(other);
+  await editor.getByRole('button',{name:'Enter details'}).click();
+  await editor.getByLabel('Entry type').selectOption('todos');
+  await editor.getByLabel('To-do',{exact:true}).fill('Pack the library card');
+  await editor.locator('button[type="submit"]').click();
+  await expect.poll(notifications).toEqual(['Added to-do · Pack the library card']);
+  await expect(sheet.getByText('Updated event · Evening at the library')).toHaveCount(0);
+  await clearAlerts();
+  await editor.getByRole('button',{name:'Mark done',exact:true}).click();
+  await expect(editor.getByRole('button',{name:'Reopen to-do'})).toBeVisible();
+  await expect(editor.getByText('Completed',{exact:true})).toBeVisible();
+  await expect(other.locator('#notice')).not.toContainText('To-do completed');
+  // Give both tabs a complete notification batching window before reopening.
+  await page.waitForTimeout(800);
+  expect(await notifications()).toEqual([]);
+  await editor.getByRole('button',{name:'Reopen to-do'}).click();
+  await expect(editor.getByRole('button',{name:'Mark done',exact:true})).toBeVisible();
+  await page.waitForTimeout(800);
+  expect(await notifications()).toEqual([]);
+  await expect(other.locator('#notice')).not.toContainText('To-do reopened');
+  await expect(sheet.getByText(/(?:Completed|Updated to-do) · Pack the library card/)).toHaveCount(0);
   await sheet.getByRole('button',{name:'Turn off update notifications'}).click();
   await expect(sheet.getByRole('button',{name:'Enable update notifications'})).toBeVisible();
+  await closeSheet(other);
+  await openAdd(other);
+  await editor.getByRole('button',{name:'Enter details'}).click();
+  await editor.getByLabel('Event name').fill('Visit the museum');
+  await editor.getByRole('button',{name:'Add event',exact:true}).click();
+  await expect(sheet.getByText('Added event · Visit the museum',{exact:true})).toBeVisible();
+  expect(await notifications()).toEqual([]);
+  await context.setOffline(true);
+  await page.reload();
+  await expect(sheet.getByRole('heading',{name:'Notifications',exact:true})).toBeVisible();
+  const added = sheet.getByRole('button',{name:/Added event · Evening at the library/});
+  await expect(added).toHaveCount(1);
+  await expect(sheet.getByText('Added to-do · Pack the library card',{exact:true})).toHaveCount(1);
+  await added.click();
+  await expect(sheet.getByRole('heading',{name:'Evening at the library'})).toBeVisible();
+  await sheet.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(sheet.getByRole('heading',{name:'Notifications',exact:true})).toBeVisible();
+  await closeSheet(page);
+  for (const screen of ['calendar','tasks','today']) {
+    await page.locator('[data-action="nav"][data-id="'+screen+'"]:visible').click();
+    await expect(bell).toBeVisible();
+  }
 });
 test.describe('Private device agenda', { tag: '@description' }, () => {
   test.use({ serviceWorkers: 'block' });
@@ -201,18 +262,19 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
     await sheet.getByRole('button',{name:'Add event',exact:true}).click();
     await expect(sheet.getByRole('heading',{name:'Library meetup'})).toBeVisible();
     await closeSheet(page);
-    await page.getByRole('button',{name:'Household settings',exact:true}).click();
+    await openSettings(page, 'device');
     await sheet.getByRole('button',{name:/^Schedule updates/}).click();
     await expect(sheet.getByText('Added event · Library meetup',{exact:true})).toBeVisible();
-    await sheet.getByRole('button',{name:'Back',exact:true}).click();
+    await openSettings(page, 'connections');
     await sheet.getByRole('button',{name:/^Google Calendar sync/}).click();
     await sheet.getByRole('button',{name:'Connect Google Calendar',exact:true}).click();
     await sheet.getByLabel('Family activities calendar').selectOption({label:'Test Family'});
+    await sheet.getByLabel('Family event reminders').selectOption('kinday');
     await expect(sheet.getByRole('checkbox',{name:/work shifts/})).toHaveCount(0);
     expect(writes).toHaveLength(0);
     await sheet.getByRole('button',{name:'Start sync',exact:true}).click();
     await expect(sheet.getByRole('status')).toContainText('1 added');
-    expect(writes[0]).toMatchObject({summary:'Family · Library meetup',colorId:'8'});
+    expect(writes[0]).toMatchObject({summary:'Family · Library meetup',colorId:'8',reminders:{useDefault:false,overrides:[{method:'popup',minutes:360}]}});
     await sheet.getByRole('button',{name:'Save and sync now',exact:true}).click();
     await expect(sheet.getByRole('status')).toContainText('0 added');
     await sheet.getByRole('button',{name:'Stop Google Calendar sync',exact:true}).click();
@@ -231,7 +293,7 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
     await sheet.getByLabel('Place',{exact:true}).fill('Central Library');
     await sheet.locator('button[type=submit]').click();
     await expect(sheet).toBeHidden();
-    await page.getByRole('button',{name:'Household settings',exact:true}).click();
+    await openSettings(page, 'connections');
     await sheet.getByRole('button',{name:/^Google Calendar sync/}).click();
     await sheet.getByRole('button',{name:'Connect Google Calendar',exact:true}).click();
     const shifts = sheet.getByRole('checkbox',{name:'Include work shifts for Sam'});
@@ -251,6 +313,12 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
     await expect(sheet.getByRole('status')).toContainText('Family · 0 added');
     await expect(sheet.getByRole('status')).not.toContainText('Work ·');
     expect(writes).toHaveLength(2);
+    await page.goto('/?notifications=1');
+    const reports = sheet.locator('.notification-entry').filter({has:page.getByText('Google Calendar sync',{exact:true})});
+    await expect(reports.filter({hasText:'Added · Family · Library meetup'})).toContainText('Family · 1 added');
+    await expect(reports.filter({hasText:'Added · Work · Central Library'})).toContainText('Work · 1 added');
+    await expect(reports.first()).toContainText('Family · 0 added');
+    await expect(sheet.getByRole('button',{name:/Google Calendar.*Reconnect/})).toBeVisible();
   });
   test('welcome choices and storage disclosures fit phone, large text and desktop layouts', async ({ page }) => {
     test.skip(process.env.TS_DESCRIPTION_SOURCE !== '1', 'Uses the source Spark configuration.');
@@ -314,7 +382,7 @@ test.describe('Private device agenda', { tag: '@description' }, () => {
     await expect(sheet.getByRole('heading', { name: 'Library visit' })).toBeVisible();
     await closeSheet(page);
     const access = async () => {
-      await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+      await openSettings(page, 'family');
       await sheet.getByRole('button', { name: /^Private household access/ }).click();
     };
     await access();
@@ -352,8 +420,8 @@ test('a Gmail owner reviews one forwarded message, retries an edited selection a
     });
     store.readForwardedMail = async id => {
       calls.read.push(id);
-      return id === 'two' ? 'Subject: Thank you\n\nThanks for helping us.' :
-        'Subject: School update\n\nBasketball practice for Alva on 2031-02-04 from 16:00 to 18:00 at Maple Hall.\nThanks, the coach.';
+      return {sender:'Club <club@example.org>',text:id === 'two' ? 'Subject: Thank you\n\nThanks for helping us.' :
+        'Subject: School update\n\nBasketball practice for Alva on 2031-02-04 from 16:00 to 18:00 at Maple Hall.\nThanks, the coach.'};
     };
     store.saveForwardedMail = async (id, rows) => {
       calls.saved.push(rows.map(row => ({ ...row })));
@@ -365,7 +433,7 @@ test('a Gmail owner reviews one forwarded message, retries an edited selection a
   });
   const sheet = page.getByRole('dialog');
   const openMail = async () => {
-    await page.getByRole('button', { name: 'Household settings', exact: true }).click();
+    await openSettings(page, 'connections');
     await sheet.getByRole('button', { name: /^Email forwarding/ }).click();
     await sheet.getByRole('button', { name: /^Review forwarded mail/ }).click();
   };
@@ -657,7 +725,7 @@ test('a club thank-you email with no schedule does not create an event for today
 });
 test('sharing a whole club message on Android opens its calendar proposals without retyping', { tag: '@description' }, async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('.hero')).toBeVisible();
+  await expect(page.locator('.activity-overview')).toBeVisible();
   await waitForOfflineShell(page);
   await shareTextFromAndroid(page, forwardedWorkshop);
   const sheet = page.getByRole('dialog');
@@ -1084,7 +1152,7 @@ test('a parent can add and edit child and adult profiles and their colors @descr
     if (await demo.isVisible()) await demo.click();
   }
   await enterDemo();
-  await page.getByRole('button', { name: 'Household settings' }).click();
+  await openSettings(page, 'family');
   const sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: /Family members/ }).click();
   await expect(sheet.getByRole('button', { name: /Invite an adult/ })).toHaveCount(0);
@@ -1123,6 +1191,7 @@ test('a parent can add and edit child and adult profiles and their colors @descr
   await page.setViewportSize({width:1280,height:800});
   await page.emulateMedia({colorScheme:'dark'});
   await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await sheet.locator('[data-id=family][data-action=settings-group]').click();
   await sheet.getByRole('button', {name:/Family members/}).click();
   const lee = sheet.getByRole('button',{name:'Lee Adult'});
   const shortcut = sheet.getByRole('button',{name:'Change color for Lee',exact:true});
@@ -1162,7 +1231,7 @@ test('Today opens the filtered calendar on the requested date from phone and des
 
 test('the morning agenda and attendance survive reopening the exact event', async ({ page }) => {
   await page.goto('/');
-  const hero = page.locator('.hero');
+  const hero = cupRow(page);
   await expect(hero).toContainText('Autumn Cup');
   const expectedMeet = await page.evaluate(() =>
     new Intl.DateTimeFormat(undefined, {
@@ -1171,11 +1240,11 @@ test('the morning agenda and attendance survive reopening the exact event', asyn
     }).format(new Date('2000-01-01T08:30:00Z')),
   );
   await expect(hero).toContainText(expectedMeet);
-  await expect(hero.getByRole('link', { name: 'Directions' })).toHaveAttribute(
+  await expect(hero.getByRole('link', { name: 'Directions to North Arena' })).toHaveAttribute(
     'href',
     /destination=North%20Arena/,
   );
-  await hero.getByRole('button', { name: 'Details', exact: true }).click();
+  await hero.getByRole('button', { name: /Autumn Cup/ }).click();
   const sheet = page.getByRole('dialog');
   await sheet.getByRole('button', { name: 'Going', exact: true }).click();
   await expect(sheet.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute(
@@ -1196,7 +1265,7 @@ test('Today opens the exact in-progress and all-day events after a meeting time 
   const sheet = page.getByRole('dialog');
   const todayTab = page.locator('.bottom-nav [data-id="today"]');
   await page.goto('/');
-  await page.locator('.hero').getByRole('button', { name: 'Details', exact: true }).click();
+  await cupRow(page).getByRole('button', { name: /Autumn Cup/ }).click();
   await sheet.getByRole('button', { name: 'Going', exact: true }).click();
   await sheet.getByRole('button', { name: 'Edit details' }).click();
   await sheet.getByLabel('Meet time').fill('07:30'); // The fictional household's current time.
@@ -1204,13 +1273,13 @@ test('Today opens the exact in-progress and all-day events after a meeting time 
   await expect(sheet.getByRole('heading', { name: 'Autumn Cup' })).toBeVisible();
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await todayTab.click();
-  const underway = page.locator('.hero');
+  const underway = cupRow(page);
   await expect(underway).toContainText('Meeting now');
-  await expect(page.locator('.next-panel .event-row')).toBeVisible();
+  await expect(page.locator('.overview-item').nth(1)).toBeVisible();
   await expect(underway).toContainText('Autumn Cup');
-  await expect(underway.locator('.hero-time')).toContainText('Starts');
+  await expect(underway).toContainText('Starts');
   await expect(page.locator('.event-row').filter({ hasText: 'Autumn Cup' })).toHaveCount(0);
-  await underway.getByRole('button', { name: 'Details', exact: true }).click();
+  await underway.getByRole('button', { name: /Autumn Cup/ }).click();
   await expect(sheet.getByRole('button', { name: 'Going', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page).toHaveURL(new RegExp('event=' + cup));
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
@@ -1238,13 +1307,13 @@ for (const clock of [
     test.use({ locale: clock.locale, timezoneId: clock.zone });
     test('localizes displayed times and preserves the editable household wall time', async ({ page }) => {
       await page.goto('/');
-      const hero = page.locator('.hero');
-      await expect(hero.locator('.hero-time')).toContainText(clock.meet);
-      await expect(hero.locator('.hero-until')).toHaveText('until ' + clock.finish);
+      const hero = cupRow(page);
+      await expect(hero.locator('.time')).toContainText(clock.meet);
+      await expect(hero.locator('.event-title')).toContainText('until ' + clock.finish);
       if (clock.zone !== 'Europe/Stockholm')
         await expect(page.locator('.zone-note')).toContainText('Europe/Stockholm');
       else await expect(page.locator('.zone-note')).toHaveCount(0);
-      await hero.getByRole('button', { name: 'Details', exact: true }).click();
+      await hero.getByRole('button', { name: /Autumn Cup/ }).click();
       const sheet = page.getByRole('dialog');
       await expect(sheet).toContainText(clock.finish);
       await sheet.getByRole('button', { name: 'Edit details', exact: true }).click();
@@ -1592,19 +1661,88 @@ test('a new family imports its baseline and compares a later board export withou
   await expect(sheet.getByRole('button',{name:/^Email forwarding/})).toBeVisible();
   await expect(sheet.getByRole('button',{name:/^Google Calendar sync/})).toBeVisible();
   await sheet.getByRole('button',{name:'Done'}).click();
-  await page.getByRole('button',{name:'Household settings'}).click();
+  await openSettings(page, 'files');
   await sheet.getByRole('button',{name:/^Compare schedules/}).click();
   board.records.events.cup.meet = '08:45';
   await upload();
   await sheet.getByRole('button',{name:'Compare schedules',exact:true}).click();
   await expect(sheet).toContainText('Export · 08:45');
-  await expect(sheet).toContainText('KinDay · 09:00');
+  await expect(sheet).toContainText('Samdag · 09:00');
   await expect(sheet.getByRole('button',{name:'Import',exact:true})).toHaveCount(0);
   await sheet.getByRole('button',{name:'Choose another export'}).click();
   board.records.events.cup.meet = '09:00';
   await upload();
   await sheet.getByRole('button',{name:'Compare schedules',exact:true}).click();
   await expect(sheet).toContainText('1 identical');
+});
+
+test('a private household owner backs up, resets and restores a full artifact schedule @description', async ({page}) => {
+  if (process.env.TS_DESCRIPTION_SOURCE === '1') {
+    await page.route('**/firebase-config.js', route => route.fulfill({contentType:'text/javascript',
+      body:'export const runtime = { spark:true, firebase:{projectId:"demo-fresh-start"} };'}));
+  } else test.skip(!process.env.TS_TEST_URL, 'Uses the shared edition with an on-device household.');
+  await page.goto('/');
+  const create = page.getByRole('button',{name:'Create a private household'});
+  await create.or(page.getByRole('heading',{name:'Today',exact:true})).first().waitFor();
+  test.skip(!await create.isVisible(), 'The bundled demo has no household setup.');
+  await create.click();
+  const sheet = page.getByRole('dialog');
+  await sheet.getByLabel('Household name').fill('Pine trial home');
+  await sheet.getByRole('button',{name:'Create household',exact:true}).click();
+  await expect(sheet).toBeHidden();
+  const file = async path => JSON.parse(await readFile(new URL(path,import.meta.url),'utf8'));
+  const [family,records,logos] = await Promise.all(['./fixtures/family.json','./fixtures/autumn-cup.json',
+    '../web/icons/fictional-clubs.json'].map(file));
+  records.events[cup].attend = 'going';
+  records.todos['t-northside-cup-rsvp'].done = true;
+  const board = {format:'family-team-sheet',version:1,family,records,logos};
+  const settings = () => openSettings(page, 'files');
+  async function restore() {
+    await sheet.getByRole('button',{name:/^Import schedule or logos/}).click();
+    const request = sheet.getByRole('button',{name:'Copy request for Claude'});
+    await expect(request).toHaveAttribute('data-value',/same artifact.*live database.*original record IDs/);
+    await sheet.getByLabel('Schedule or logo file').setInputFiles({name:'family-team-sheet-fixture.json',
+      mimeType:'application/json',buffer:Buffer.from(JSON.stringify(board))});
+    await sheet.getByRole('button',{name:'Preview import',exact:true}).click();
+    await expect(sheet).toContainText('Pine trial home');
+    await expect(sheet).toContainText('6 events');
+    await sheet.getByRole('button',{name:'Import',exact:true}).click();
+    await expect(sheet.getByRole('heading',{name:'Import complete'})).toBeVisible();
+    await sheet.getByRole('button',{name:'Done'}).click();
+    await expect(sheet).toBeHidden();
+  }
+  async function backup() {
+    const {ics} = await readCalendarDownload(page,sheet.getByRole('button',{name:/^Export schedule and logos/}));
+    return JSON.parse(ics);
+  }
+  await settings();
+  await restore();
+  await settings();
+  const before = await backup();
+  expect(before.records.events[cup]).toMatchObject({attend:'going',meet:'08:30',club:'northside'});
+  expect(before.records.todos['t-northside-cup-rsvp']).toMatchObject({done:true,eventId:cup});
+  expect(before.records.clubs.northside.symbol).toMatch(/^data:image/);
+  const review = sheet.getByRole('button',{name:/^Reset schedule/});
+  await review.click();
+  await expect(sheet.getByRole('heading',{name:'Reset schedule?'})).toBeVisible();
+  await sheet.getByRole('button',{name:'Go back',exact:true}).click();
+  await review.click();
+  await sheet.getByRole('button',{name:'Reset schedule',exact:true}).click();
+  await expect(sheet).toBeHidden();
+  await settings();
+  const cleared = await backup();
+  expect(cleared.family).toEqual(before.family);
+  expect(cleared.records.people).toEqual(before.records.people);
+  expect(cleared.records.clubs).toEqual(before.records.clubs);
+  for (const group of ['events','routine','timetable','breaks','todos']) expect(cleared.records[group]).toEqual({});
+  await restore();
+  // The source server's offline demo shell has a different Firebase configuration from this routed test.
+  if (process.env.TS_DESCRIPTION_SOURCE !== '1') await page.reload();
+  await expect(page.locator('.household-name')).toHaveText('Pine trial home');
+  await settings();
+  const restored = await backup();
+  expect(restored.records).toEqual(before.records);
+  expect(restored.logos).toEqual(before.logos);
 });
 
 test('a calendar screenshot saves without typing and the original photo reopens offline', async ({ page, context }) => {
@@ -1656,6 +1794,7 @@ test('a school-day slot opens each original lesson and the preferred view surviv
       timetable: [
         { ...monday, id: 'bus', label: 'Bus to school', start: '07:25', end: '07:55' },
         { ...monday, id: 'art', label: 'Art', start: '08:15', end: '09:00' },
+        { ...monday, id: 'travel', label: 'Transport', start: '09:40', end: '10:20' },
         { ...monday, id: 'music', label: 'Music', start: '12:00', end: '14:20' },
       ], events: [], routine: [], todos: [], breaks: [], clubs: [], inbox: [], members: [], settings: {},
     }));
@@ -1665,12 +1804,18 @@ test('a school-day slot opens each original lesson and the preferred view surviv
   const slot = page.locator('.planner-block[data-id="school-day:alva:' + day + '"]');
   await expect(slot).toHaveAttribute('data-start-minute', '495');
   await expect(slot).toHaveAttribute('data-end-minute', '860');
-  await expect(page.locator('.planner-agenda .event-row')).toHaveCount(2);
+  await expect(page.locator('.time-planner .context-label')).toHaveCount(1);
+  await expect(page.locator('.time-planner .school-hours-card')).toHaveCount(1);
+  await expect(page.locator('.planner-block[data-id="s:travel:' + day + '"]')).toHaveCount(0);
   await slot.click();
   await expect(page.getByRole('dialog', { name: 'School day' })).toBeVisible();
   await page.reload();
   const sheet = page.getByRole('dialog');
   await expect(sheet.getByRole('heading', { name: 'School day' })).toBeVisible();
+  await sheet.getByRole('button', { name: /Transport/ }).click();
+  await expect(sheet.getByRole('heading', { name: 'Transport' })).toBeVisible();
+  await expect(sheet).toContainText('School timetable');
+  await page.goBack();
   await sheet.getByRole('button', { name: /Music/ }).click();
   await expect(page).toHaveURL(url => url.searchParams.get('event') === 's:music:' + day);
   await expect(sheet.getByRole('heading', { name: 'Music' })).toBeVisible();
@@ -1685,9 +1830,10 @@ test('a school-day slot opens each original lesson and the preferred view surviv
   const settings = await openCalendarSettings(page);
   await settings.getByRole('combobox', { name: 'School schedule' }).selectOption('lessons');
   await closeSheet(page);
-  await expect(selected).toHaveAttribute('aria-label', /3 items$/);
+  await expect(selected).toHaveAttribute('aria-label', /4 items$/);
   await page.goto('/?calendar=day&date=' + day);
-  await expect(page.locator('.planner-agenda .event-row')).toHaveCount(3);
+  await expect(page.locator('.planner-agenda .event-row')).toHaveCount(4);
+  await expect(page.locator('.planner-block[data-id="s:travel:' + day + '"]')).toBeVisible();
   await expect(page.locator('.planner-block[data-id="s:art:' + day + '"]')).toBeVisible();
 });
 
@@ -1865,42 +2011,56 @@ test('connection indicator follows the device across phone and desktop views @de
   await expect(state).toHaveText('Online');
 });
 
-test('launch icon moves its gold dot once and respects reduced motion @description', async ({page}) => {
-  // Hold the opening screen and its animation at the first frame for deterministic sampling.
+test('Samdag shows the full launch animation even when the schedule is ready @description', async ({page}) => {
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await page.goto('/');
+  const opening = page.locator('.launch-screen');
+  await expect(opening.getByRole('heading', {name:'Samdag'})).toBeVisible();
+  const frames = await opening.evaluate(el => {
+    const animation = el.parentElement.getAnimations().find(a => a.animationName === 'samdag-launch');
+    animation.pause();
+    const timing = animation.effect.getTiming();
+    const stroke = el.querySelector('.brand-stroke'), sun = el.querySelector('.brand-sun');
+    const values = [0, .35, .9].map(fraction => {
+      animation.currentTime = fraction * timing.duration;
+      return [parseFloat(getComputedStyle(stroke).strokeDashoffset), Number(getComputedStyle(sun).opacity)];
+    });
+    return {values, duration:timing.duration, iterations:timing.iterations};
+  });
+  expect(frames.duration).toBe(4200);
+  expect(frames.iterations).toBe(1);
+  expect(frames.values[0]).toEqual([1, 0]);
+  expect(frames.values[1][0]).toBeGreaterThan(0);
+  expect(frames.values[1][0]).toBeLessThan(1);
+  expect(frames.values[1][1]).toBe(0);
+  expect(frames.values[2]).toEqual([0, 1]);
+  await expect(page.locator('.connection-status')).toHaveCount(0);
+  await opening.evaluate(el => el.parentElement.getAnimations()[0].play());
+  await expect(opening).toHaveCount(0);
+  await expect(page.locator('.connection-status')).toBeVisible();
+});
+
+test('Samdag waits for slow initialization only once and honors reduced motion @description', async ({page}) => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
-  await page.route('**/main.js', async route => { await gate; await route.continue(); });
-  await page.route('**/style.css', async route => {
-    const response = await route.fetch();
-    await route.fulfill({response, body:await response.text() + '\n#app { animation-play-state: paused; }'});
-  });
+  await page.route('**/main.js', async route => { await gate; await route.continue(); }, {times:1});
   await page.emulateMedia({reducedMotion:'no-preference'});
   try {
     await page.goto('/', {waitUntil:'commit'});
-    const sun = page.locator('.launch-screen .brand-sun');
-    await expect.poll(() => sun.evaluate(el => el.getBBox().width)).toBe(16);
-    const positions = await sun.evaluate(el => {
-      const animation = document.querySelector('#app').getAnimations()[0];
-      const timing = animation.effect.getTiming();
-      const offsets = [0, .42, 1].map(fraction => {
-        animation.currentTime = fraction * timing.duration;
-        return new DOMMatrix(getComputedStyle(el).transform).m42;
-      });
-      animation.finish();
-      return {offsets, iterations:timing.iterations};
-    });
-    expect(positions).toEqual({offsets:[0, -16, 0], iterations:1});
+    const opening = page.locator('.launch-screen');
+    await expect.poll(() => opening.locator('.brand-sun').evaluate(el => el.getBBox().width)).toBeGreaterThan(0);
+    await opening.evaluate(el => el.parentElement.getAnimations()[0].finish());
+    await expect(opening.getByRole('heading')).toHaveCSS('opacity', '1');
   } finally { release(); }
   await expect(page.locator('.connection-status')).toBeVisible();
-  const demo = page.getByRole('button', {name:'Explore the demo'});
-  if (await demo.isVisible()) await demo.click();
-  await page.getByRole('button', {name:'Calendar', exact:true}).click();
-  expect(await page.locator('#app').evaluate(el => el.getAnimations().length)).toBe(0);
+  await page.reload();
+  await expect(page.locator('.launch-screen')).toBeVisible();
   await page.emulateMedia({reducedMotion:'reduce'});
+  await expect(page.locator('.connection-status')).toBeVisible();
   await page.reload();
   await expect(page.locator('.connection-status')).toBeVisible();
   await expect(page.locator('#app')).toHaveCSS('animation-name', 'none');
-  await expect(page.locator('.brand-mark:visible .brand-sun')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+  await expect(page.locator('.brand-mark:visible .brand-sun')).toHaveCSS('opacity', '1');
 });
 
 test('installed shell opens offline and Android shared text becomes a review draft', async ({
@@ -1908,11 +2068,11 @@ test('installed shell opens offline and Android shared text becomes a review dra
   context,
 }) => {
   await page.goto('/');
-  await expect(page.locator('.hero')).toBeVisible();
+  await expect(page.locator('.activity-overview')).toBeVisible();
   await waitForOfflineShell(page);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.locator('.hero')).toContainText('Autumn Cup');
+  await expect(cupRow(page)).toContainText('Autumn Cup');
   await shareTextFromAndroid(page, 'Autumn Cup meet 08:15');
   const sheet = page.getByRole('dialog');
   await expect(sheet.locator('textarea[name=text]')).toHaveValue('Autumn Cup meet 08:15');
@@ -1940,7 +2100,7 @@ test('importing then exporting a board schedule and logos on a phone preserves t
   };
   await page.goto('/');
   const sheet = page.getByRole('dialog');
-  await page.getByRole('button', { name: 'Household settings' }).click();
+  await openSettings(page, 'files');
   const review = async data => {
     await sheet.locator('[data-action=schedule-import]').click();
     await sheet.getByLabel('Schedule or logo file').setInputFiles({
@@ -1959,7 +2119,7 @@ test('importing then exporting a board schedule and logos on a phone preserves t
   await expect(sheet.getByRole('heading', { name: 'Afternoon training' })).toBeVisible();
   await expect(sheet.locator('img.club-crest').first()).toHaveAttribute('src', symbol[2]);
   await closeSheet(page);
-  await page.getByRole('button', { name: 'Household settings' }).click();
+  await openSettings(page, 'files');
   const [download] = await Promise.all([page.waitForEvent('download'), sheet.locator('[data-action=schedule-export]').click()]);
   expect(download.suggestedFilename()).toMatch(/schedule-.*\.json$/);
   const chunks = [];
@@ -1974,7 +2134,7 @@ test('importing then exporting a board schedule and logos on a phone preserves t
   await expect(sheet).toContainText('0 schedule items added');
   await expect(sheet).toContainText('3 existing clubs received logos');
   await closeSheet(page);
-  await page.getByRole('button', { name: 'Household settings' }).click();
+  await openSettings(page, 'files');
   await review(exported);
   await expect(sheet.getByRole('button', { name: 'Import', exact: true })).toHaveCount(0);
   await expect(sheet).toContainText('already exist');
@@ -1992,7 +2152,7 @@ test('choose a built-in club crest while adding a team offline @club-crest', asy
   await context.setOffline(true);
   const sheet = page.getByRole('dialog');
   const directory = async () => {
-    await page.getByRole('button', {name:'Household settings'}).click();
+    await openSettings(page, 'family');
     await sheet.getByRole('button', {name:/Club directory/}).click();
   };
   await directory();
@@ -2039,10 +2199,10 @@ test('browse, assign, upload and export a complete club symbol library on a phon
   const pack = await (await request.get('/icons/fictional-clubs.json')).json();
   const own = () => sheet.getByRole('button', { name: /Northside HK/ }).first();
   const directory = async () => {
-    await settings.click();
+    await openSettings(page, 'family');
     await sheet.getByRole('button', { name: /Club directory/ }).click();
   };
-  await expect(page.locator('.hero .club-crest')).toBeVisible();
+  await expect(cupRow(page).locator('.club-crest')).toBeVisible();
   await directory();
   await own().click();
   await sheet.getByRole('button', { name: 'Choose symbol' }).click();
@@ -2064,7 +2224,7 @@ test('browse, assign, upload and export a complete club symbol library on a phon
   expect(uploaded).not.toEqual(pack.l[3][2]);
   await sheet.getByRole('button', { name: 'Close', exact: true }).click();
   await page.reload();
-  await expect(page.locator('.hero .club-crest')).toHaveAttribute('src', uploaded);
+  await expect(cupRow(page).locator('.club-crest')).toHaveAttribute('src', uploaded);
   await directory();
   await sheet.getByRole('button', { name: 'Symbol library' }).click();
   await sheet.getByRole('button', { name: 'Import logos.json' }).click();
@@ -2138,7 +2298,7 @@ test('calendar and agenda retain readable event state labels on a 320px phone in
     expect(contrast).toBeGreaterThanOrEqual(4.5);
   }
   await closeSheet(page);
-  const row = page.locator('.event-row[data-id="' + cup + '"]');
+  const row = page.locator('.agenda-entry').filter({has:page.locator('.event-row[data-id="' + cup + '"]')});
   await expect(row.locator('[data-event-state="clash"] .state-word')).toHaveText('Clash');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await item.click();
@@ -2190,23 +2350,98 @@ test('calendar slots omit work-overlap boxes and agenda rows put the information
     await expect(slot.locator('[data-event-state="work-overlap"]')).toHaveCount(0);
     await expect(page.locator('.planner-block[data-id="cancel"] [data-event-state="cancelled"]').first()).toBeAttached();
   }
-  const row = page.locator('.event-row[data-id="practice"]');
+  const row = page.locator('.agenda-entry').filter({has:page.locator('.event-row[data-id="practice"]')});
   const badge = row.locator('[data-event-state="work-overlap"]');
   await expect(badge).toHaveText(/Work overlap · Robin/);
-  for (const [width, fontSize] of [[420, 16], [320, 24]]) {
+  for (const [width, fontSize] of [[1280,16], [420, 16], [320, 24]]) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(size => { document.documentElement.style.fontSize = size + 'px'; }, fontSize);
     const title = await row.locator('.event-title').boundingBox();
     const status = await badge.boundingBox();
-    const chevron = await row.locator(':scope > .icon').boundingBox();
-    expect(chevron.x - (status.x + status.width)).toBeGreaterThanOrEqual(0);
-    expect(chevron.x - (status.x + status.width)).toBeLessThan(16);
-    if (width === 420) expect(status.x).toBeGreaterThanOrEqual(title.x + title.width);
+    const bounds = await row.boundingBox();
+    expect(Math.abs(bounds.x + bounds.width - status.x - status.width)).toBeLessThan(2);
+    if (width === 1280) expect(status.x).toBeGreaterThanOrEqual(title.x + title.width);
     else expect(status.y).toBeGreaterThanOrEqual(title.y + title.height);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   }
-  await row.click();
+  await row.getByRole('button').click();
   await expect(page.getByRole('dialog')).toContainText('Work overlap');
+});
+
+test('upcoming match titles keep their width beside meeting times, statuses and club replies', async ({page}) => {
+  const data = familyMorning('2026-10-17'), day = '2026-10-18';
+  const match = {kid:'kid', kind:'match', club:'north', place:'Harbour Sports Hall',
+    status:'confirmed', attend:'going', start:day+'T09:40', meet:'09:00', end:day+'T11:30'};
+  data.events.push({...match,id:'orange',title:'Basketball Orange tournament morning'},
+    {...match,id:'league',title:'Handball league match day', meet:'12:15',start:day+'T13:00',end:day+'T14:30',
+      team:'Northside',games:[{home:'Northside',away:'East Harbour Juniors'}],rsvpUrl:'https://example.org/team/reply'});
+  data.timetable.push({id:'sunday',person:'adult',kind:'work',label:'Reception',place:'Reception',
+    date:day,start:'07:00',end:'16:00'});
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),data);
+  await page.goto('/');
+  const upcoming = page.locator('.upcoming-panel'), demo = page.getByRole('button',{name:'Explore the demo'});
+  await expect(demo.or(upcoming)).toBeVisible();
+  if (await demo.isVisible()) await demo.click();
+  const entries = upcoming.locator('.agenda-entry').filter({has:page.locator('[data-id="orange"], [data-id="league"]')});
+  await expect(entries).toHaveCount(2);
+  for (const [width, fontSize] of [[393,16],[360,16],[320,16],[320,24],[1280,16]]) {
+    await page.setViewportSize({width,height:840});
+    await page.evaluate(size => { document.documentElement.style.fontSize = size+'px'; },fontSize);
+    for (const entry of await entries.all()) {
+      const bounds = await entry.boundingBox(), title = await entry.locator('.event-title strong').boundingBox();
+      const status = await entry.locator('.row-states').boundingBox();
+      if (width <= 393) {
+        expect(title.width).toBeGreaterThan(bounds.width * (fontSize === 16 ? .62 : .5));
+        expect(status.y).toBeGreaterThanOrEqual(title.y + title.height - 1);
+      }
+      await expect(entry.locator('.state-word')).toHaveText(['Confirmed','Work overlap · Robin','Going']);
+      expect(status.x + status.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (width === 393 || width === 1280) {
+      await upcoming.locator('.upcoming-day').first().screenshot({path:test.info().outputPath('upcoming-'+width+'.png')});
+    }
+  }
+  const row = entries.last(), reply = row.getByRole('link',{name:'Answer club'});
+  await expect(row.locator('.time')).toContainText('Meet');
+  await expect(row.locator('.club-opponents')).toContainText('East Harbour Juniors');
+  await expect(reply).toHaveAttribute('href','https://example.org/team/reply');
+  expect((await reply.boundingBox()).height).toBeGreaterThanOrEqual(48);
+  await row.getByRole('button',{name:/Handball league/}).click();
+  await expect(page.getByRole('dialog',{name:'Handball league match day'})).toBeVisible();
+});
+
+test('overlapping activities are both visible and open the correct details on phone and desktop @description', async ({page}) => {
+  const date = '2026-10-17', data = familyMorning(date);
+  data.routine = [];
+  data.events = [
+    {id:'handball',title:'Handball',personIds:['kid'],start:date+'T16:30',end:date+'T18:00',place:'Oak Hall'},
+    {id:'basketball',title:'Basketball',personIds:['adult'],start:date+'T17:00',end:date+'T18:00',place:'Elm Hall',rsvpUrl:'https://example.org/team/reply'},
+  ];
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),data);
+  await page.goto('/');
+  const group = page.getByRole('region',{name:'Featured activities'}), demo = page.getByRole('button',{name:'Explore the demo'});
+  await expect(demo.or(group)).toBeVisible();
+  if (await demo.isVisible()) await demo.click();
+  const hand = group.getByRole('button',{name:/Handball/}), basket = group.getByRole('button',{name:/Basketball/});
+  for (const width of [320,393,1280]) {
+    await page.setViewportSize({width,height:800});
+    await expect(hand).toBeInViewport({ratio:1});
+    await expect(basket).toBeInViewport({ratio:1});
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    expect((await basket.boundingBox()).height).toBeGreaterThanOrEqual(48);
+  }
+  await expect(group.getByRole('link',{name:'Directions to Oak Hall'})).toHaveAttribute('href',/destination=/);
+  await expect(group.getByRole('link',{name:'Answer club'})).toHaveAttribute('href','https://example.org/team/reply');
+  await expect(group.locator('.agenda-member')).toHaveText(['A','R']);
+  for (const [button,title] of [[hand,'Handball'],[basket,'Basketball']]) {
+    await button.click();
+    await expect(page.getByRole('dialog').getByRole('heading',{name:title,exact:true})).toBeVisible();
+    await closeSheet(page);
+  }
+  await page.getByRole('button',{name:'Alva',exact:true}).click();
+  await expect(page.locator('.hero')).toContainText('Handball');
+  await expect(page.locator('.today-dashboard')).not.toContainText('Basketball');
 });
 
 test('the overview features the family activity with its time, school kit and work context @description', async ({page}) => {
@@ -2236,8 +2471,10 @@ test('the overview features the family activity with its time, school kit and wo
   await expect(page.getByRole('dialog').getByRole('heading', {name:'Handball'})).toBeVisible();
   await closeSheet(page);
   await page.getByRole('button', {name:'Robin', exact:true}).click();
-  await expect(hero.getByRole('heading', {name:'Reception'})).toBeVisible();
-  await expect(hero).not.toContainText('Gym clothes');
+  const shifts = page.locator('.activity-overview');
+  await expect(shifts.getByRole('button', {name:/Reception/})).toBeVisible();
+  await expect(shifts.getByRole('button', {name:/Handover/})).toBeVisible();
+  await expect(shifts).not.toContainText('Gym clothes');
 });
 
 test('today distinguishes cancellation, clash and possible with readable text in each theme', async ({
@@ -2246,22 +2483,22 @@ test('today distinguishes cancellation, clash and possible with readable text in
   await page.setViewportSize({ width: 320, height: 740 });
   await seedEventStates(page);
   await page.goto('/');
-  const hero = page.locator('.hero-states');
+  const hero = page.locator('.agenda-entry:has(.overview-event[data-id="match"]) .row-states');
   await expect(hero.locator('.state-word')).toHaveText([
     'Clash',
     'Confirmed',
     'Going',
   ]);
-  await expect(page.locator('.hero .hint-work')).toContainText('Robin · Work');
-  await expect(page.locator('.event-row[data-id="cancel"] .state-word')).toHaveText(['Cancelled']);
-  await expect(page.locator('.event-row[data-id="maybe"] .state-word')).toHaveText([
+  await expect(page.locator('.activity-overview .hint-work')).toContainText('Robin · Work');
+  await expect(page.locator('.agenda-entry:has(.event-row[data-id="cancel"]) .state-word')).toHaveText(['Cancelled']);
+  await expect(page.locator('.agenda-entry:has(.event-row[data-id="maybe"]) .state-word')).toHaveText([
     'Possible',
     'Maybe',
     'Optional',
   ]);
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme });
-    const chips = await page.locator('.hero .event-state, .event-row .event-state').evaluateAll((els) => {
+    const chips = await page.locator('.agenda-entry .event-state').evaluateAll((els) => {
       function luminance(rgb) {
         const [r, g, b] = rgb
           .match(/[\d.]+/g)
@@ -2315,7 +2552,7 @@ test('a parent reviews a team fixture, saves a portable copy and adds a possible
     {key:'maple:other',title:'City – Oak',start:'2027-01-09T15:00',home:'City',away:'Oak'},
   ]};
   await page.goto('/');
-  await page.getByRole('button',{name:'Household settings',exact:true}).click();
+  await openSettings(page, 'files');
   const sheet=page.getByRole('dialog');
   async function review() {
     await sheet.getByRole('button',{name:/^Import team fixtures/}).click();
@@ -2330,16 +2567,16 @@ test('a parent reviews a team fixture, saves a portable copy and adds a possible
   await review();
   const download=page.waitForEvent('download');
   await sheet.getByRole('button',{name:'Save selected for an offline phone'}).click();
-  expect((await download).suggestedFilename()).toBe('kinday-fixtures.json');
+  expect((await download).suggestedFilename()).toBe('samdag-fixtures.json');
   await sheet.getByRole('button',{name:'Save crests only'}).click();
   await expect(sheet.getByRole('heading',{name:'Crests saved'})).toBeVisible();
   await sheet.getByRole('button',{name:'Done',exact:true}).click();
-  await page.getByRole('button',{name:'Household settings',exact:true}).click();
+  await openSettings(page, 'files');
   await review();
   await sheet.getByRole('button',{name:'Add selected fixtures'}).click();
   await expect(sheet.getByText('1 possible fixture added.',{exact:true})).toBeVisible();
   await sheet.getByRole('button',{name:'Done',exact:true}).click();
-  await page.getByRole('button',{name:'Household settings',exact:true}).click();
+  await openSettings(page, 'files');
   await review();
   await expect(sheet.getByText(/Already on calendar/)).toBeVisible();
   await sheet.getByRole('button',{name:'Keep fixtures and save available crests'}).click();
@@ -2431,7 +2668,10 @@ test('a parent reads a photographed timetable with a session key, edits one slot
   await expect(page.locator('.planner-agenda')).toContainText('Painting workshop');
   await expect(page.locator('.planner-agenda')).not.toContainText('Music');
   await openDescription(page);
-  await expect(sheet.getByRole('button',{name:'Reader · On-device rules'})).toBeVisible();
+  await sheet.getByRole('button',{name:'Reader · GPT-4.1 · enter key'}).click();
+  await expect(sheet.getByLabel('OpenAI API key')).toHaveValue('');
+  await expect(sheet.getByLabel('OpenAI API key')).toHaveAttribute('required', '');
+  expect(await page.evaluate(() => JSON.stringify(sessionStorage))).not.toContain('fixture-key');
   expect(calls).toHaveLength(1);
 });
 
@@ -2535,15 +2775,297 @@ test('save a personal reader and open scheduled Gmail checks in the same flow', 
     store.state.settings.gmailForwarding = {status:'connected',address:'family+example@gmail.com'};
   });
   const sheet = page.getByRole('dialog');
-  await page.getByRole('button', {name:'Household settings',exact:true}).click();
+  await openSettings(page, 'connections');
   await sheet.getByRole('button', {name:/^Import reader/}).click();
   await sheet.getByLabel('Read emails, descriptions and images with').selectOption('personal-anthropic');
-  await expect(sheet.getByLabel('Model', {exact:true})).toHaveValue('claude-haiku-4-5');
-  await sheet.getByLabel('Model', {exact:true}).selectOption('claude-sonnet-4-6');
+  await expect(sheet.getByLabel('Model', {exact:true})).toHaveValue('claude-haiku-5-5');
+  await sheet.getByLabel('Model', {exact:true}).selectOption('claude-sonnet-5-5');
   await sheet.getByLabel('Anthropic API key').fill('fictional-test-key');
-  await sheet.getByLabel(/Also send approved Gmail notices/).check();
+  const toggle = sheet.getByLabel(/Use Claude for Gmail checks/);
+  for (const width of [320, 393, 1280]) {
+    await page.setViewportSize({width,height:820});
+    expect((await toggle.boundingBox()).width).toBeGreaterThanOrEqual(22);
+    expect((await sheet.locator('label.reader-mail').boundingBox()).height).toBeGreaterThanOrEqual(48);
+    expect(await sheet.locator('button[type=submit]').count()).toBe(1);
+    expect(await sheet.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  }
+  await toggle.check();
+  await expect(sheet.getByLabel('Anthropic API key')).toHaveValue('fictional-test-key');
   await sheet.getByRole('button', {name:'Save and open email checks'}).click();
   await expect(sheet.getByRole('heading',{name:'Email forwarding',exact:true})).toBeVisible();
-  await expect(sheet.getByText('Reader for these checks · claude-sonnet-4-6')).toBeVisible();
+  await expect(sheet.getByText('Reader for these checks · claude-sonnet-5-5')).toBeVisible();
   await expect(sheet.getByRole('button',{name:'Turn on checks'})).toBeVisible();
+});
+
+test('family summary fits the members, prints the overview cards and gives simultaneous activities their own space @description', async ({page}) => {
+  const day = '2026-10-17', family = familyMorning(day);
+  family.people.push({id:'sibling',name:'Theo',color:'#227249'}, {id:'parent',name:'Alexandra',color:'#36669a'});
+  family.routine = [];
+  family.events = [
+    {id:'practice-a',title:'Handball',personIds:['kid'],start:day+'T16:30',end:day+'T18:00',place:'Oak Hall',
+      games:[{home:'Northside',away:'East Harbour'}]},
+    {id:'practice-b',title:'Basketball',personIds:['sibling'],start:day+'T17:00',end:day+'T18:00',place:'Elm Hall'},
+    {id:'late',title:'Volunteer briefing',personIds:['kid'],start:day+'T18:00',end:day+'T19:00'},
+  ];
+  family.todos = [{id:'reply',title:'Reply to the club',due:day}, {id:'kit',title:'Pack a kit',due:day}];
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/');
+  const demo = page.getByRole('button',{name:'Explore the demo'}), focus = page.locator('.activity-overview');
+  await demo.or(focus).first().waitFor();
+  if (await demo.isVisible()) await demo.click();
+  const members = page.getByRole('group',{name:'People',exact:true});
+  const teams = focus.locator('[data-id="practice-a"] .club-opponents');
+  await expect(teams.locator(':scope > span').filter({hasText:'East Harbour'})).toHaveCSS('color', 'rgb(255, 255, 255)');
+  await expect(teams.getByText('vs', {exact:true})).toHaveCSS('color', 'rgb(255, 255, 255)');
+  for (const [width, font] of [[320,24],[393,16],[1280,16]]) {
+    await page.setViewportSize({width,height:850});
+    await page.evaluate(font => document.documentElement.style.fontSize = font+'px', font);
+    await expect(members.getByRole('button')).toHaveCount(5);
+    expect(await members.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    for (const b of await members.getByRole('button').all()) {
+      const box = await b.boundingBox();
+      expect(box.height).toBeGreaterThanOrEqual(48);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+    }
+    await expect(focus.locator('.overview-item')).toHaveCount(3);
+    const colors = await focus.locator('.overview-item').evaluateAll(rows => rows.map(el=>getComputedStyle(el).backgroundColor));
+    expect(colors[0]).not.toBe(colors[1]);
+    expect(colors[0]).not.toBe('rgba(0, 0, 0, 0)');
+    if (width === 393) await page.screenshot({path:test.info().outputPath('today.png')});
+  }
+  await page.emulateMedia({media:'print'});
+  await expect(page.locator('.task-cards')).toBeVisible();
+  await expect(focus.getByRole('button',{name:/Handball/})).toBeVisible();
+  await expect(page.locator('.sidebar')).toBeHidden();
+  await page.pdf({path:test.info().outputPath('today.pdf'),format:'A4'});
+  await page.emulateMedia({media:'screen'});
+  await page.locator('[data-action="nav"][data-id="calendar"]:visible').click();
+  const grid = page.locator('.time-planner'), first = grid.locator('[data-id="practice-a"]'),
+    second = grid.locator('[data-id="practice-b"]'), late = grid.locator('[data-id="late"]');
+  for (const width of [320,393,1280]) {
+    await page.setViewportSize({width,height:850});
+    const [a,b,c] = await Promise.all([first,second,late].map(block => block.boundingBox()));
+    expect(a.x + a.width).toBeLessThanOrEqual(b.x+1);
+    expect(a.y + a.height).toBeGreaterThan(b.y);
+    expect(c.width).toBeGreaterThan(a.width*1.8);
+    expect(a.width).toBeGreaterThan(92);
+    expect(await grid.locator('.planner-scroll').evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
+    if (width === 393) await grid.screenshot({path:test.info().outputPath('day.png')});
+  }
+  const school = grid.locator('.context-rail[data-id^="school-day:kid:"]');
+  await grid.getByRole('button',{name:/PE · Gym clothes/}).click();
+  await expect(page.getByRole('dialog',{name:'PE'})).toContainText('Gym clothes');
+  await closeSheet(page);
+  await school.click();
+  await expect(page.getByRole('dialog',{name:'School day'})).toContainText('PE');
+  await closeSheet(page);
+  await first.click();
+  await expect(page.getByRole('dialog',{name:'Handball'})).toContainText('Oak Hall');
+  await closeSheet(page);
+  await members.getByRole('button',{name:'Theo',exact:true}).click();
+  await expect(second).toBeVisible();
+  await expect(first).toHaveCount(0);
+});
+
+test('tomorrow’s school celebration stays on the main card in the evening and on paper @description', async ({page}) => {
+  const date = '2026-10-18', family = familyMorning('2026-10-17');
+  family.routine = [];
+  family.timetable = family.people.map(person => ({
+    id:'bus-'+person.id, person:person.id, kind:'school', date, label:'Bus to school', start:'07:00', end:'07:30',
+  }));
+  family.events = [{id:'ev-20261018-school-fair',title:'Winter celebration',kind:'school',source:'manual',personIds:['kid'],
+    start:date+'T08:30',end:date+'T10:00',place:'Maple school'}];
+  family.todos = [{id:'kit',title:'Pack a scarf'}];
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/');
+  const hero = page.locator('.hero'), demo = page.getByRole('button',{name:'Explore the demo'});
+  await demo.or(hero).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  await expect(hero.getByRole('heading',{name:'Winter celebration'})).toBeVisible();
+  await expect(hero).toContainText('Tomorrow');
+  await expect(hero).toContainText('Maple school');
+  await expect(page.getByRole('button',{name:/Bus to school/})).toHaveCount(2);
+  await page.screenshot({path:test.info().outputPath('celebration.png')});
+  await page.emulateMedia({media:'print',colorScheme:'dark'});
+  await expect(hero).toBeVisible();
+  await expect(page.locator('.task-cards')).toContainText('Pack a scarf');
+  await expect(page.locator('body')).toHaveCSS('background-color','rgb(255, 255, 255)');
+  await page.pdf({path:test.info().outputPath('celebration.pdf'),format:'A4'});
+});
+
+test('a timetable-only day groups each child’s buses and school hours together @description', async ({page}) => {
+  const date = '2026-10-17', family = familyMorning(date);
+  family.people = [{id:'a',name:'Alva',color:'#813149'},{id:'b',name:'Theo',color:'#247347'}];
+  family.events = []; family.routine = [];
+  family.timetable = family.people.flatMap(({id},index) => [
+    {label:'Bus to school',start:'07:00',end:'07:30'},
+    {label:'Maths',start:index ? '08:20' : '08:10',end:index ? '14:00' : '14:10'},
+    {label:'Bus home',start:'14:30',end:'15:00'},
+  ].map((row,i) => ({...row,id:id+i,person:id,kind:'school',date}))).reverse();
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/');
+  const demo = page.getByRole('button',{name:'Explore the demo'});
+  await demo.or(page.locator('.today-dashboard')).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  await page.locator('[data-action="nav"][data-id="calendar"]:visible').click();
+  const grid = page.locator('.time-planner[data-layout="summary"]');
+  await expect(grid.locator('.context-label b')).toHaveText(['Bus to school','Bus to school','Bus home','Bus home']);
+  for (const width of [320,393,1280]) {
+    await page.setViewportSize({width,height:820});
+    for (const child of ['Alva','Theo']) {
+      const blocks = grid.locator('.context-label').filter({hasText:child});
+      await expect(blocks).toHaveCount(2);
+      await expect(grid.locator('.school-hours-card').filter({hasText:child})).toBeVisible();
+      await expect(blocks.locator('small').first()).toHaveText(/7:00.*7:30/);
+    }
+    const buses = await grid.locator('.context-label').filter({hasText:'Bus to school'}).evaluateAll(els =>
+      els.map(el => ({left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right})).sort((a,b)=>a.left-b.left));
+    expect(buses[0].right).toBeLessThanOrEqual(buses[1].left);
+    expect(await grid.locator('.planner-scroll').evaluate(el=>el.scrollWidth <= el.clientWidth+1)).toBe(true);
+    if (width === 393) await grid.screenshot({path:test.info().outputPath('school-day.png')});
+  }
+  const slot = grid.locator('.school-hours-card[data-id="school-day:a:'+date+'"]');
+  await expect(slot).toHaveAttribute('data-start-minute','490');
+  await slot.click();
+  await expect(page.getByRole('dialog',{name:'School day'})).toContainText('Maths');
+  await closeSheet(page);
+  await page.getByRole('button',{name:'Week',exact:true}).click();
+  await expect(page.locator('.context-rail[data-id="school-day:a:'+date+'"]')).toBeVisible();
+});
+
+test('school hours stay visible for both children when PE starts with school or later @description', async ({page}) => {
+  const thu = '2026-10-15', fri = '2026-10-16', family = familyMorning(thu);
+  family.people = [{id:'a',name:'Alva',kind:'child',color:'#813149'},{id:'b',name:'Theo',kind:'child',color:'#247347'}];
+  family.events = [{id:'visitor',title:'Guest speaker',start:fri+'T08:10',end:fri+'T08:45',personIds:['a']}];
+  family.routine = [];
+  family.timetable = [thu,fri].flatMap(date => [
+    {person:'a',label:'PE',start:date === thu ? '10:20' : '08:10',end:date === thu ? '11:00' : '09:00',note:'Gym clothes'},
+    {person:'a',label:'Maths',start:date === thu ? '08:15' : '09:00',end:'14:10'},
+    {person:'b',label:'Art',start:'08:20',end:'14:00'},
+    {person:'b',label:'Bus home',start:'14:30',end:'15:00'},
+  ].map((row,i)=>({...row,date,kind:'school',id:date+'-'+i})));
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/?calendar=day&date='+thu);
+  const demo = page.getByRole('button',{name:'Explore the demo'}), grid = page.locator('.time-planner');
+  await demo.or(grid).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  const cards = grid.getByRole('region',{name:'School hours'}).getByRole('button');
+  for (const [date,first,pe] of [[thu,'495','10:20'],[fri,'490','8:10']]) {
+    if (date === fri) await page.getByRole('button',{name:/Fri, Oct 16,/}).click();
+    await expect(cards.locator('strong')).toHaveText(['Alva','Theo']);
+    await expect(cards.first()).toHaveAttribute('data-start-minute',first);
+    await expect(cards.first()).toHaveAttribute('data-end-minute','850');
+    await expect(cards.last()).toHaveAttribute('data-start-minute','500');
+    await expect(cards.last()).toHaveAttribute('data-end-minute','840');
+    await expect(grid.locator('.lesson-note')).toContainText(pe);
+    await expect(grid.locator('.context-label').filter({hasText:'Bus home'})).toBeVisible();
+    await cards.first().click();
+    await expect(page.getByRole('dialog',{name:'School day'})).toContainText('Maths');
+    await closeSheet(page);
+  }
+  await expect(grid.locator('.planner-block[data-id="visitor"]')).toBeVisible();
+  await grid.locator('.lesson-note').click();
+  await expect(page.getByRole('dialog',{name:'PE'})).toContainText('Gym clothes');
+  await closeSheet(page);
+  await page.getByRole('button',{name:'Theo',exact:true}).click();
+  await expect(cards.locator('strong')).toHaveText(['Theo']);
+  await expect(grid.locator('.lesson-note')).toHaveCount(0);
+  await page.getByLabel('School schedule').selectOption('lessons');
+  await expect(cards).toHaveCount(0);
+  await expect(grid.locator('.planner-block').filter({hasText:'Art'})).toBeVisible();
+});
+
+test('a school celebration is visible at its time with the school day collapsed @description', async ({page}) => {
+  const date = '2026-10-17', family = familyMorning(date);
+  family.timetable = [
+    {id:'pe',kind:'school',person:'kid',day:6,label:'PE',start:'08:10',end:'09:00',note:'Gym clothes'},
+    {id:'art',kind:'school',person:'kid',day:6,label:'Art',start:'09:00',end:'14:10'},
+    {id:'assembly',kind:'school',person:'kid',date,label:'School assembly',start:'11:00',end:'11:30'},
+  ];
+  family.events = [{id:'school-message-42',title:'Lucia celebration at school',kind:'school',source:'manual',
+    personIds:['kid'],start:date+'T08:30',end:date+'T10:00',place:'School hall'}];
+  await page.addInitScript(seed=>localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/?calendar=day&date='+date);
+  const demo = page.getByRole('button',{name:'Explore the demo'}), grid = page.locator('.time-planner');
+  await demo.or(grid).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  const celebration = grid.locator('.planner-block[data-id="school-message-42"]');
+  await expect(celebration).toHaveAttribute('data-start-minute','510');
+  await expect(celebration).toHaveAttribute('data-end-minute','600');
+  await expect(grid.locator('.planner-block').filter({hasText:'School assembly'})).toHaveCount(1);
+  await expect(grid.locator('.lesson-note')).toContainText('Gym clothes');
+  await expect(grid.locator('.school-hours-card')).toHaveCount(1);
+  await page.getByRole('button',{name:'Alva',exact:true}).click();
+  await expect(page.locator('.planner-agenda')).toContainText('Lucia celebration');
+  await celebration.click();
+  await expect(page.getByRole('dialog')).toContainText('School hall');
+});
+
+test('expired tasks and answered RSVPs stay in History while packing stays on Today @description', async ({page}) => {
+  const day = '2026-10-17', family = familyMorning(day);
+  family.events = [{id:'game',title:'Autumn game',start:'2026-10-18T16:30',personIds:['kid'],attendBy:{kid:{v:'going'}}},
+    {id:'off',title:'Class trip',start:'2026-10-19T13:00',status:'cancelled'}];
+  family.todos = [
+    {id:'late',title:'Buy early tickets',due:'2026-10-16'},
+    {id:'rsvp',title:'RSVP · Autumn game',eventId:'game'},
+    {id:'cancel',title:'Bring trip forms',eventId:'off'},
+    {id:'bag',title:'Pack a kit',eventId:'game',due:day},
+  ];
+  await page.addInitScript(seed => localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed)),family);
+  await page.goto('/');
+  const demo = page.getByRole('button',{name:'Explore the demo'}), today = page.locator('.today-dashboard');
+  await demo.or(today).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  await expect(today.locator('.task-cards .task-row strong')).toHaveText(['Pack a kit']);
+  await today.getByRole('button',{name:'View to-dos'}).click();
+  await expect(page.locator('.task-row strong')).toHaveText(['Pack a kit']);
+  await page.getByRole('button',{name:'History · 3'}).click();
+  await expect(page.locator('[data-action="task"][data-id="rsvp"]')).toContainText('Attendance decided');
+  await expect(page.locator('[data-action="task"][data-id="cancel"]')).toContainText('Event cancelled');
+  await page.getByRole('button',{name:/Buy early tickets/}).click();
+  await expect(page.getByRole('dialog',{name:'Buy early tickets'})).toContainText('Deadline passed');
+});
+
+test('two saved meeting notices share one block and a saved school holiday removes the buses @description', async ({page}) => {
+  const day = '2026-10-17', family = familyMorning(day);
+  family.routine = [];
+  family.events = [
+    {id:'program',title:'Northside volunteer training meeting for Vintercupen',source:'manual',personIds:['kid'],club:'north',
+      optional:true,start:day+'T18:00',end:day+'T20:30'},
+    {id:'invite',title:'Utbildningsmötet – Northside-föräldrar inför Vintercupen',source:'manual',personIds:['adult'],
+      place:'Microsoft Teams (online)',club:'north',start:day+'T18:00',end:day+'T19:30'},
+    {id:'swim',title:'Swimming',personIds:['kid'],start:day+'T19:30',end:day+'T20:15'},
+  ];
+  await page.addInitScript(seed => {
+    if (!localStorage.getItem('teamsheet-demo-v1')) localStorage.setItem('teamsheet-demo-v1',JSON.stringify(seed));
+  },family);
+  await page.goto('/');
+  const demo = page.getByRole('button',{name:'Explore the demo'});
+  await demo.or(page.locator('.today-dashboard')).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  await page.locator('[data-action="nav"][data-id="calendar"]:visible').click();
+  const grid = page.locator('.time-planner'), meeting = grid.locator('.planner-block[data-id="invite"]');
+  await expect(grid.locator('.planner-block[data-id="program"]')).toHaveCount(0);
+  await expect(grid.locator('.planner-block[data-id="swim"]')).toBeVisible();
+  await expect(meeting).toContainText('End times differ');
+  await meeting.click();
+  const sheet = page.getByRole('dialog');
+  await expect(sheet.getByRole('heading',{name:'Meeting notices'})).toBeVisible();
+  for (const time of ['7:30 PM','8:30 PM']) await expect(sheet).toContainText(time);
+  await closeSheet(page);
+  await page.goto('/?schoolBreak=2026-10-16&through=2026-10-18');
+  await demo.or(sheet).first().waitFor({timeout:30000});
+  if (await demo.isVisible()) await demo.click();
+  await expect(sheet.getByRole('heading',{name:'Review school holiday'})).toBeVisible();
+  await expect(sheet.getByLabel('From',{exact:true})).toHaveValue('2026-10-16');
+  await expect(sheet.getByRole('checkbox',{name:'Alva'})).toBeChecked();
+  await sheet.locator('button[type="submit"]').click();
+  await expect(sheet.getByRole('heading',{name:'School holiday',exact:true})).toBeVisible();
+  await closeSheet(page);
+  await page.locator('[data-action="nav"][data-id="calendar"]:visible').click();
+  await page.getByRole('button',{name:/Sat, Oct 17,/}).click();
+  await expect(grid.locator('.context-label').filter({hasText:'Bus to school'})).toHaveCount(0);
+  await expect(grid.getByRole('button',{name:/PE · Gym clothes/})).toHaveCount(0);
+  await expect(grid.locator('.context-label').filter({hasText:'Reception'})).toBeVisible();
+  await expect(grid.locator('.planner-block[data-id="swim"]')).toBeVisible();
 });

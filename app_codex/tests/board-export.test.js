@@ -79,7 +79,7 @@ test('the board downloads a complete JSON file on a phone with and without the h
         });
         await page.goto(pathToFileURL(preview).href + '#overview');
         const file = page.waitForEvent('download');
-        await page.getByRole('button', { name: 'Export for Family Team Sheet' }).click();
+        await page.getByRole('button', { name: 'Export for Samdag' }).click();
         if (!builtInDownload) {
           assert.ok(await page.getByText('This board has no club logo images.', { exact: false }).isVisible());
           await page.getByRole('link', { name: 'Download JSON' }).click();

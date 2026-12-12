@@ -1,4 +1,4 @@
-import { approvedForward, isFamilyGmailAddress, isMailboxOwner } from '../shared/gmail-approval.js';
+import { automaticLabelIds, approvedForward, isFamilyGmailAddress, isMailboxOwner } from '../shared/gmail-approval.js';
 import { gcm } from '@noble/ciphers/aes';
 import { automaticMailRows, emailIdentity } from '../shared/mail-import.js';
 
@@ -30,7 +30,7 @@ function request(url, data, token, method = 'post', form = false) {
   });
   const code = response.getResponseCode();
   if (code < 200 || code >= 300)
-    throw Object.assign(Error('KinDay connection returned HTTP ' + code + '.'), {status:code});
+    throw Object.assign(Error('Samdag connection returned HTTP ' + code + '.'), {status:code});
   return JSON.parse(response.getContentText() || '{}');
 }
 function db(config) {
@@ -105,7 +105,7 @@ export function runPage(config, state, now, google, send) {
     ' before:' +
     end;
   const page = google.list(q, state.page);
-  const trustedLabel = page.messages?.length ? google.label() : '';
+  const trustedLabel = page.messages?.length ? google.label() : [];
   for (const { id } of page.messages || []) {
     const meta = google.get(id, 'metadata');
     if (!meta || Number(meta.internalDate) < state.from * 1000 || !approvedForward(meta, config.address, trustedLabel))
@@ -131,7 +131,7 @@ const gmail = {
       fields: 'messages(id),nextPageToken',
       ...(pageToken ? { pageToken } : {}),
     }),
-  label: () => (Gmail.Users.Labels.list('me').labels || []).find((l) => l.name === 'KinDay/Auto')?.id,
+  label: () => automaticLabelIds(Gmail.Users.Labels.list('me').labels),
   get(id, format) {
     try {
       return Gmail.Users.Messages.get('me', id, {
@@ -169,7 +169,7 @@ function report(config, token) {
 }
 function syncPage(config, token) {
   const saved = readState(config,'cursor');
-  if (!saved) throw Error('Run installKinDay first.');
+  if (!saved) throw Error('Enable Gmail checks first.');
   let delivered = false;
   const next = runPage(config, JSON.parse(saved), Date.now(), gmail, ({ id, envelope }) => {
     delivered = true;
@@ -238,14 +238,14 @@ function readPair(project, householdId, key) {
   const pairPath = db(base) + '/mailSetup/current';
   let doc;
   try { doc = request(pairPath, null, null, 'get'); }
-  catch { throw Error('Setup expired or was cancelled. Open KinDay and start setup again.'); }
+  catch { throw Error('Setup expired or was cancelled. Open Samdag and start setup again.'); }
   const bytes = s => Uint8Array.from(Utilities.base64DecodeWebSafe(s + '='.repeat((4-s.length%4)%4)));
   const aad = utf8(JSON.stringify(['family-team-sheet-vault',1,householdId,0]));
   let input;
   try {
     const plain = gcm(bytes(key),bytes(doc.fields.iv.stringValue),aad).decrypt(bytes(doc.fields.ciphertext.stringValue));
     input = JSON.parse(Utilities.newBlob(signed(plain)).getDataAsString('UTF-8'));
-  } catch { throw Error('A newer setup is available. Open KinDay and start setup again.'); }
+  } catch { throw Error('A newer setup is available. Open Samdag and start setup again.'); }
   if (input.householdId !== householdId || !/^[a-f0-9]{32}$/.test(input.capability) ||
       !/^[A-Za-z0-9_-]{43}$/.test(input.deliveryKey) ||
       !isFamilyGmailAddress(input.address) ||

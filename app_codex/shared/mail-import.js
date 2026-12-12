@@ -17,8 +17,12 @@ export function emailIdentity({ collection, fields, source, startTime, endTime }
     .replace(/\s+/gu, ' ');
 }
 
+export function mailChangesSchedule(text) {
+  return /\b(?:cancel\w*|reschedul\w*|postpon\w*|moved|instead|correction|updated|changed|inställ\w*|ersätt\w*|ändr\w*|flytta\w*)\b/iu.test(text);
+}
+
 export function requiresMailReview(text) {
-  return /\b(?:cancel\w*|reschedul\w*|postpon\w*|moved|instead|correction|updated|changed|inställ\w*|ersätt\w*|ändr\w*|flytta\w*|varje|every)\b/iu.test(text);
+  return mailChangesSchedule(text) || /\b(?:varje|every)\b/iu.test(text);
 }
 
 export function automaticMailRows(text, context) {

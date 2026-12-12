@@ -15,6 +15,8 @@ const genericSubject = /^(?:(?:weekly|monthly|team|club|school)\s+)*(?:newslette
 const timeIn = /\b(?:[01]?\d|2[0-3])(?:[:.]\d{2}|\s*[ap]m\b)|\b(?:at|kl\.?|klockan)\s*\d/iu;
 const clockRange = /\b(?:[01]?\d|2[0-3])[:.][0-5]\d\s*[-–—]\s*(?:[01]?\d|2[0-3])[:.][0-5]\d\b/gu;
 const substantive = /[\p{L}]{2}/u;
+const schoolOccasion = /\b(?:lucia(?:firande(?:t)?|tåg(?:et)?)?|assembly|celebration|concert|konsert|skolavslutning)\b/iu;
+const schoolStart = /\b(?:start(?:s)? (?:the |our )?(?:school )?day|(?:school|the day|the celebration|the assembly) (?:starts|begins)|börjar (?:vi )?(?:skol)?dagen|(?:skol)?dagen (?:börjar|startar)|vi (?:börjar|startar)(?: dagen)?)\s+(?:(?:at|kl\.?|klockan)\s*)?([01]?\d|2[0-3])[:.]([0-5]\d)\b/iu;
 const tidy = text => text.replace(/^[\s:;,.–—\-•*]+|[\s:;,.!–—\-]+$/gu, '').replace(/\s+/gu, ' ').trim();
 const cleanSubject = text => tidy(text.replace(/^(?:(?:fwd?|re|vb|sv)\s*:\s*)+/iu, ''));
 
@@ -86,8 +88,10 @@ function parseFields(line, date, people, fallback) {
     .replace(/^(?:(?:den|on|from|to|through|and|och|till)\s*[:–—-]?\s*)+\b/iu, ''));
   if (fallback && (!substantive.test(title) || title.length > 78 || !activity.test(title) ||
     /^(?:(?:the|our|your) (?:tournament|event|cup|match|trip|camp|meeting|practice)|turneringen|cupen|vi (?:spelar|träffas))\b/iu.test(title))) title = fallback;
+  const occasion = /\b(?:lucia(?:firande|tåg|firandet)?|celebration|assembly|concert|konsert)\b/iu.test(title + ' ' + line);
+  const atSchool = occasion && /\b(?:school|classroom|skola|skolan|skolans)\b|[\p{L}]+skolan(?:s)?\b/iu.test([title,line,fallback].join(' '));
   const kind = shifts.test(title) ? 'work' : /(?:cup(?:en)?|spelen|turnering|tournament|festival)\b/iu.test(title) ? 'tournament' :
-    /skolavslutning|föräldramöte|skolutflykt|class trip/iu.test(title) ? 'school' :
+    (atSchool || /skolavslutning|föräldramöte|skolutflykt|class trip/iu.test(title)) ? 'school' :
     /träning/iu.test(title) ? 'training' : parsed.kind;
   return { title, kind, personIds: parsed.personIds, place: parsed.place,
     start: parsed.start, end: parsed.end, needsReview: parsed.needsReview.filter(hint =>
@@ -104,7 +108,7 @@ function taskTitle(line, context) {
 export function parseEmailEvents(text, { today, people = [], timezone }) {
   const { subject, sent, clauses } = splitMail(text);
   const swedish = /\b(?:hej|föräldrar|spelas|kl|svara|skickat|senast|kioskpass|skolavslutning|föräldramöte|utflykt|den|och|till|måndag|tisdag|onsdag|torsdag|fredag|lördag|söndag)\b|(?:^|\s)(?:ämne:|på\s)/iu.test(text);
-  const sentDays = emailDates(sent, today, undefined, swedish).dates;
+  const sentDays = emailDates(sent, today, undefined, swedish, timezone).dates;
   const sentDate = /\b(?:19|20)\d{2}\b/u.test(sent) && sentDays.length === 1 && sentDays[0];
   const reference = sentDate || today;
   const intro = clauses.map(introTitle).find(Boolean);
@@ -119,7 +123,30 @@ export function parseEmailEvents(text, { today, people = [], timezone }) {
       seen.add(key);
     }
   }
-  for (const line of clauses) {
+  for (const [index, original] of clauses.entries()) {
+    let line = original, schoolNotes = [];
+    // A newsletter can name tomorrow's celebration, then give its starting time
+    // in the following sentence. A later programme time is not its finish.
+    if (schoolOccasion.test(line) && !timeIn.test(line) && clauses[index + 1] &&
+        !emailDates(clauses[index + 1], reference, contextYear, swedish, timezone).dates.length) {
+      const start = schoolStart.exec(clauses[index + 1]);
+      if (start) {
+        const time = start[1].padStart(2,'0') + ':' + start[2];
+        line += ' at ' + time;
+        if (/(?:school|day|skol|dagen)/iu.test(start[0])) schoolNotes.push('School starts at ' + time + '.');
+        for (const sentence of clauses.slice(index + 1)) {
+          if (emailDates(sentence,reference,contextYear,swedish,timezone).dates.length ||
+              /^(?:on |på |nästa |next |på den sista|on the last)/iu.test(sentence)) break;
+          if (/\b(?:procession|lucia train|luciatåg(?:et)?)\b/iu.test(sentence)) {
+            const clocks = [...sentence.matchAll(/\b([01]?\d|2[0-3])[:.]([0-5]\d)\b/gu)];
+            if (clocks.length === 1) schoolNotes.push('Procession at ' + clocks[0][1].padStart(2,'0') + ':' + clocks[0][2] + '.');
+          }
+          if (/\b(?:no (?:sports|PE|physical education)|ingen idrott)\b/iu.test(sentence)) schoolNotes.push('No PE.');
+          if (/\b(?:bring (?:a |your |their )?|need (?:a |their )|behöver (?:sin |sina )?|ta med (?:sin |din )?)chromebook\b/iu.test(sentence) &&
+              !/\b(?:not|don.t|inte|ingen)\b/iu.test(sentence)) schoolNotes.push('Bring a Chromebook.');
+        }
+      }
+    }
     if (signoff.test(line)) break;
     const fromIntro = introTitle(line);
     if (fromIntro) { heading = context || fromIntro; continue; }
@@ -150,6 +177,11 @@ export function parseEmailEvents(text, { today, people = [], timezone }) {
     if (info.dates.length) { carriedDate = ''; carriedSource = ''; }
     for (const date of dateOptions) for (const timing of task ? [{ text: info.text }] : timesForRow(info.text)) {
       const { needsReview, ...fields } = parseFields(timing.text, date || reference, people, fallback);
+      if (fields.kind === 'school' && schoolNotes.length) fields.notes = [...new Set(schoolNotes)].join(' ');
+      if (fields.kind === 'school' && /\b(?:celebrate (?:saint )?lucia|firar (?:vi )?lucia|luciafirande(?:t)?)\b/iu.test(original)) {
+        fields.title = 'Lucia celebration at school';
+        if (/^(?:the school|school|skolan)$/iu.test(fields.place)) fields.place = '';
+      }
       const choices = {};
       if (info.checkZone) needsReview.push('Check the time in your household’s time zone.');
       if (!date) {

@@ -14,6 +14,7 @@ async function decrypt(saved) {
   const bytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: saved.iv }, saved.key, saved.ciphertext);
   return JSON.parse(decode.decode(bytes));
 }
+export { freshKey as newDeviceKey, encrypt as encryptDeviceData, decrypt as decryptDeviceData };
 export const hasDeviceFamily = async () => Boolean(await localGet(localKey));
 
 // The primary device record survives sign-out. A synced family's optional icon library

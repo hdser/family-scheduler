@@ -1,11 +1,16 @@
-import { readerFor, readWithAi } from './import-reader.js';
+import { emailCopies } from './notice-matches.js';
+import { changeSheet, mailChangeOptions } from './mail-change.js';
+import { checkClaudeForm, readerFor, readWithAi } from './import-reader.js';
+import { ReaderRequestError } from '../shared/ai-extract.js';
 import { loadSymbols, mountClubEditor, symbolResults, saveSymbols, syncScheduleSymbols } from './club-symbols.js';
 import { store } from './adapter.js';
+import { schoolNoticeDraft } from './school-notice.js';
 import { readEmailFile } from './email-file.js';
 import { pruneDrafts } from './local.js';
 import { canUseFamilyGmail, deviceChecks, familyMailAddress } from './gmail-forwarding-ui.js';
 import { calendarSyncStatus } from './calendar-connections-ui.js';
 import { bindCalendarNavigation } from './calendar-navigation.js';
+import { validDate } from '../shared/records.js';
 import { addDays, possibleEvent } from '../shared/schedule.js';
 import { shell, planner, onboarding, todayOf, monthMove, entries } from './screens.js';
 import { calendarCategories, normalizeCalendarPreferences, normalizeCalendarScopes } from './calendar.js';
@@ -23,6 +28,7 @@ const app = document.querySelector('#app'),
   sheet = document.querySelector('#sheet'),
   notice = document.querySelector('#notice');
 const openingScreen = app.innerHTML;
+let openingAnimation = app.getAnimations?.().find(animation => animation.animationName === 'samdag-launch');
 const ui = {
   view: 'today', person: 'all', date: null, period: 'day', todoView: 'open',
   calendarScopes: [], calendarPreferences: normalizeCalendarPreferences(),
@@ -44,9 +50,11 @@ let s = store.state,
   lastMarkup = openingScreen,
   sheetVersion = '',
   pendingLink = false;
-const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion'];
+const detailKeys = ['event', 'task', 'invite', 'pair', 'share', 'shareError', 'accountDeletion', 'schoolBreak', 'through', 'notifications', 'schoolNotice'];
 navigator.serviceWorker?.addEventListener('message', ({data}) => {
-  if (data?.type === 'open-schedule-updates' && s.recentUpdates?.some(batch => batch.id === data.id))
+  if (data?.type === 'open-schedule-updates' && s.household && s.role &&
+      (data.scope ? data.scope === store.notificationScope : s.recentUpdates?.some(batch => batch.id === data.id)) &&
+      stack.at(-1)?.name !== 'schedule-updates')
     open({name:'schedule-updates'});
 });
 function notify(msg, undo = null) {
@@ -108,13 +116,14 @@ window.addEventListener('storage', event => {
 function routeURL(m = null) {
   const url = new URL(location.href);
   if (s.privateFamily) {
-    url.search = '';
+    url.search = m?.name === 'schedule-updates' ? 'notifications=1' : '';
     url.hash = '';
     return url;
   }
   // Email authentication is an intermediate screen for inbound Android and web links.
   if (m?.name === 'auth') return url;
   for (const k of detailKeys) url.searchParams.delete(k);
+  if (m?.name === 'schedule-updates') url.searchParams.set('notifications','1');
   if (m && ['event', 'task'].includes(m.name)) {
     url.searchParams.set(m.name, m.id);
     if (s.household) url.searchParams.set('household', s.household.id);
@@ -134,20 +143,34 @@ function rememberEntryDraft() {
     (m.entryDrafts ||= {})[form.dataset.collection] = editData(s, form, false);
 }
 function clearForwardedReview(m) {
-  if (m?.forwardedId) m.rows = null;
+  if (m?.forwardedId) { m.rows = null; delete m.proposal; delete m.original; }
 }
-function forgetListedMail(id) {
+function forgetListedMail(id, weekOnly = false) {
   for (const modal of stack) {
-    if (modal.name === 'forwarded-mail' && modal.messages)
+    if (modal.name === 'forwarded-mail' && modal.messages && (!weekOnly || modal.weekScan))
       modal.messages = modal.messages.filter(message => message.id !== id);
   }
+}
+function clearWeekScan(list) {
+  if (!list?.weekScan) return;
+  list.scan?.abort();
+  delete list.scan;
+  list.messages = [];
+  list.loading = false;
+  delete list.totals;
+  delete list.addedPreview;
+  list.error = 'Run the scan to check again.';
 }
 function open(m, replace = false, writeRoute = true) {
   if (s.household && !canEdit(s) && ['edit', 'add', 'describe', 'calendar-entry', 'email-review', 'import', 'ai-review', 'import-reader'].includes(m.name)) {
     m = { name: 'unavailable', message: 'A caregiver with edit access can add or change household items.' };
   }
   const parent = stack.at(-1);
-  if (replace && parent?.forwardedId && !parent.rows) forgetListedMail(parent.forwardedId);
+  if (m.name === 'import-reader') m.fromSettings = parent?.name === 'settings-group' && parent.id === 'connections';
+  if (replace && parent?.forwardedId && !parent.rows) {
+    const applied = store.forwardedMailOutcome(parent.forwardedId);
+    forgetListedMail(parent.forwardedId, Boolean(applied));
+  }
   if (m.name === 'describe' && parent?.name === 'add') {
     parent.descriptionDraft ??= m;
     m = parent.descriptionDraft;
@@ -160,6 +183,11 @@ function open(m, replace = false, writeRoute = true) {
   if (replace) stack.pop();
   if (m.name === 'club-edit' && m.id) m.original = structuredClone(s.clubs.find((c) => c.id === m.id) || {});
   if (m.name === 'member-color') m.original = structuredClone(s.people.find(p => p.id === m.id));
+  if (m.name === 'event-people' || m.name === 'daily-hours') {
+    m.household = s.household?.id;
+    m.user = s.user?.uid;
+    m.original = structuredClone(s.events.find(e => e.id === m.id && !e.hidden));
+  }
   if (m.name === 'edit' && m.id)
     m.original = structuredClone((s[m.value] || []).find((x) => x.id === m.id) || {});
   const priorDepth = pageDepth(),
@@ -215,6 +243,7 @@ function forgetEmailInputs() {
   let clearedEmail = false;
   for (const trail of historyModals.values()) {
     for (const modal of trail) {
+      if (modal.name === 'mail-change') { delete modal.proposal; delete modal.original; }
       if (modal.emailReview || (modal.name === 'describe' && modal.value === 'email') ||
           (['email-review','ai-review'].includes(modal.name) && !modal.forwardedId)) {
         delete modal.text;
@@ -247,6 +276,7 @@ function dismiss() {
       if (modal.name === 'private-link') delete modal.link;
       if (modal.name === 'comparison-result') delete modal.report;
       if (modal.name === 'forwarded-mail') {
+        clearWeekScan(modal);
         delete modal.messages;
         delete modal.nextPageToken;
         delete modal.loaded;
@@ -443,6 +473,18 @@ function applyQuery() {
       });
     return;
   }
+  if (p.has('schoolNotice')) {
+    const draft = schoolNoticeDraft(location.hash,s);
+    const url = new URL(location.href);
+    url.searchParams.delete('schoolNotice'); url.hash = '';
+    history.replaceState(history.state,'',url);
+    open(canEdit(s) && draft ? draft : {name:'unavailable',message:'Open a valid school notice in a household you can edit.'},false,false);
+    return;
+  }
+  if (p.has('notifications')) {
+    open({name:'schedule-updates'},false,false);
+    return;
+  }
   if (p.has('pair')) {
     open(s.spark ? { name: 'unavailable', message: 'Widget pairing requires the full-service edition. You can install the shared agenda from your browser menu.' } : { name: 'widgets', id: p.get('pair') }, false, false);
     return;
@@ -457,6 +499,20 @@ function applyQuery() {
       });
     return;
   }
+  if (p.has('schoolBreak') && canEdit(s)) {
+    const from = p.get('schoolBreak'), to = p.get('through') || from;
+    if (!validDate(from) || !validDate(to) || to < from) {
+      open({name:'unavailable',message:'Choose valid start and end dates for the school holiday.'}, false, false);
+      return;
+    }
+    const who = s.people.filter(p => ['kid','child'].includes(p.kind)).map(p => p.id);
+    const existing = s.breaks?.find(row => row.from <= from && (row.to || row.from) >= to &&
+      (!(row.who?.length || row.personIds?.length) || who.length && who.every(id => (row.who?.length ? row.who : row.personIds).includes(id))));
+    if (existing) open({name:'event',id:'b:' + existing.id + ':' + from}, false, false);
+    else open({name:'calendar-entry',value:'breaks',description:true,needsReview:[],
+      entryDrafts:{breaks:{label:'School holiday',from,to,who}}}, false, false);
+    return;
+  }
   if (p.has('event') || p.has('task')) {
     const name = p.has('event') ? 'event' : 'task';
     open({ name, id: p.get(name) }, false, false);
@@ -466,6 +522,8 @@ const gridObserver = new ResizeObserver(entries => {
   for (const {target} of entries) target.toggleAttribute('data-horizontal-scroll', target.scrollWidth > target.clientWidth + 2);
 });
 function draw() {
+  if (openingAnimation && !s.error && !s.deletingAccount) return;
+  openingAnimation = null;
   if (s.deletingAccount) {
     if (sheet.open) dismiss();
     const progress = '<main class="boot" id="content"><h1 role="status">Deleting your account…</h1></main>';
@@ -475,6 +533,7 @@ function draw() {
   loadSymbols(s, draw);
   if (stack.some(m => (m.name === 'forwarded-mail' || m.forwardedId) &&
       (!canReadForwardedMail(s) || m.household !== s.household?.id || m.user !== s.user?.uid))) dismiss();
+  if (stack.some(m => m.weekScan && m.sourceScope !== JSON.stringify([familyMailAddress(s),s.settings?.gmailSources]))) dismiss();
   void syncScheduleSymbols(s, store.importSchedule, notify);
   if (scope && s.household?.id !== scope) {
     historyModals.clear();
@@ -582,7 +641,7 @@ function draw() {
   document.title =
     (s.household
       ? { today: 'Today', calendar: 'Calendar', tasks: 'To-dos' }[ui.view] + ' · '
-      : '') + 'KinDay';
+      : '') + 'Samdag';
   if (stack.length && s.household) drawSheet();
   applyQuery();
 }
@@ -596,6 +655,8 @@ async function loadForwardedMail(list, more) {
     if (stack.at(-1) !== list || !canReadForwardedMail(s) || s.user?.uid !== list.user || s.household?.id !== list.household) return;
     const messages = [...(more ? list.messages : []), ...result.messages];
     list.messages = [...new Map(messages.map(message => [message.id, message])).values()];
+    list.hasMatches = Boolean((more && list.hasMatches) || result.hasMatches || result.messages.length);
+    list.paged = more;
     list.nextPageToken = result.nextPageToken;
     list.loaded = true;
   } catch (error) {
@@ -603,11 +664,103 @@ async function loadForwardedMail(list, more) {
   } finally {
     list.loading = false;
     if (stack.at(-1) === list) drawSheet(true);
+    if (stack.at(-1) === list && list.refreshOnReturn) {
+      list.refreshOnReturn = false;
+      refreshVisibleForwardedMail();
+    }
   }
+}
+async function scanRecentMail(list) {
+  const scan = new AbortController();
+  list.scan = scan;
+  list.progress = {stage:'search',found:0};
+  list.totals = {checked:0,added:0,existing:0,noItems:0};
+  list.addedPreview = [];
+  list.loading = true;
+  list.messages = [];
+  list.error = '';
+  list.readerFailed = false;
+  drawSheet(true);
+  try {
+    await store.scanRecentMail(scan.signal, (result, review) => {
+      if (scan.signal.aborted || stack.at(-1) !== list) return;
+      list.totals.checked++;
+      for (const key of ['existing','noItems']) list.totals[key] += result[key] || 0;
+      if (review) list.messages.push(review);
+      drawSheet();
+    }, (title,date) => {
+      list.totals.added++;
+      if (list.addedPreview.length < 3) list.addedPreview.push({title,date});
+    }, progress => {
+      if (scan.signal.aborted || stack.at(-1) !== list) return;
+      list.progress = progress;
+      drawSheet();
+    },list.deviceOnly === true);
+  } catch (error) {
+    if (!scan.signal.aborted) {
+      list.error = error.message || 'Gmail could not finish this scan.';
+      list.readerFailed = error instanceof ReaderRequestError;
+    }
+  } finally {
+    if (list.scan === scan) {
+      delete list.scan;
+      list.loading = false;
+      if (stack.at(-1) === list) drawSheet(true);
+    }
+  }
+}
+function refreshVisibleForwardedMail() {
+  const list = stack.at(-1);
+  if (list?.name !== 'forwarded-mail' || list.weekScan || list.paged || document.hidden || !s.online ||
+      !store.gmailAuthorized || !canReadForwardedMail(s) || list.household !== s.household?.id || list.user !== s.user?.uid) return;
+  if (list.loading) list.refreshOnReturn = true;
+  else void loadForwardedMail(list, false);
 }
 async function handle(t) {
   const { action: a, id = '', value = '', person = '' } = t.dataset,
     act = (name, p = {}) => store.action(name, p);
+  if (a === 'import-reader') {
+    const family = s.household?.id, user = s.user?.uid, parent = stack.at(-1);
+    await store.readerReady;
+    if (family === s.household?.id && user === s.user?.uid && stack.at(-1) === parent) {
+      const provider = s.foregroundMail?.waitingForReader;
+      open({name:a,...(provider ? {choice:'personal-' + provider,resumeProvider:provider} : {})});
+    }
+    return;
+  }
+  if (a === 'test-claude-access' && t.form?.dataset.form === 'reader-settings') {
+    void checkClaudeForm(s,t.form).catch(fail);
+    return;
+  }
+  if (a === 'email-copies') return open({name:'email-copies',id,value});
+  if (a === 'separate-meeting') {
+    const meeting = canEdit(s) && itemFor(s,id);
+    const notice = meeting?.meetingNotices?.find(n => n.id === value && n.id !== id);
+    if (!notice) throw Error('This meeting has changed. Reopen its details.');
+    await store.patch('events',notice.id,{hidden:false,mailDuplicateOf:id},
+      {hidden:notice.hidden ?? null,mailDuplicateOf:notice.mailDuplicateOf ?? null});
+    drawSheet(true);
+    notify('Both notices now appear separately.');
+    return;
+  }
+  if (a === 'toggle-email-copy') {
+    const hide = value !== 'show';
+    const pair = canEdit(s) && emailCopies(s,id,undefined,true).find(p => !hide || p.original?.occurrenceId === value);
+    if (!pair || (hide && (pair.original?.occurrenceId !== value || s.events.some(e => e.hidden && e.mailDuplicateOf === id))) || Boolean(pair.copy.hidden) === hide)
+      throw Error('The calendar changed. Reopen Matched invitations.');
+    const fields = hide ? {hidden:true,mailDuplicateOf:value} : {hidden:false};
+    const base = hide ? {hidden:pair.copy.hidden ?? null,mailDuplicateOf:pair.copy.mailDuplicateOf ?? null} : {hidden:true};
+    await store.patch('events',id,fields,base);
+    drawSheet(true);
+    notify(hide ? 'Invitations linked in the calendar.' : 'Both entries are visible again.');
+    return;
+  }
+  if (a === 'forget-reader-key') {
+    await store.forgetReaderKey();
+    drawSheet(true);
+    notify('API key forgotten on this device.');
+    return;
+  }
   if (a === 'compare-page') {
     const m = stack.at(-1);
     if (m?.name === 'comparison-result' && m.report) {
@@ -701,9 +854,20 @@ async function handle(t) {
       });
     return;
   }
+  if (['gmail-week-scan','gmail-week-retry','gmail-week-device'].includes(a)) {
+    if (!canReadForwardedMail(s)) throw Error('Open Email forwarding as the connected household owner.');
+    if (a === 'gmail-week-scan') open({name:'forwarded-mail',weekScan:true,loading:true,
+      sourceScope:JSON.stringify([familyMailAddress(s),s.settings.gmailSources]),household:s.household.id,user:s.user.uid});
+    const list = stack.at(-1);
+    if (list?.weekScan && !list.scan) {
+      if (a === 'gmail-week-device') list.deviceOnly = true;
+      void scanRecentMail(list);
+    }
+    return;
+  }
   if (['forwarded-mail', 'refresh-forwarded-mail', 'more-forwarded-mail'].includes(a)) {
     if (!canReadForwardedMail(s)) throw Error('Open Email forwarding and connect Gmail as the household owner.');
-    if (a === 'forwarded-mail') open({ name: a, household: s.household.id, user: s.user.uid });
+    if (a === 'forwarded-mail') open({ name: a, household: s.household.id, user: s.user.uid, outcome:store.forwardedMailOutcome });
     const list = stack.at(-1);
     if (list?.name === 'forwarded-mail' && !list.loading) void loadForwardedMail(list, a === 'more-forwarded-mail');
     return;
@@ -711,15 +875,24 @@ async function handle(t) {
   if (a === 'review-forwarded-mail') {
     const list = stack.at(-1), message = list?.messages?.find(mail => mail.id === id);
     if (!canReadForwardedMail(s) || !message) throw Error('Refresh your forwarded emails and open the message again.');
+    const outcome = !list.weekScan && store.forwardedMailOutcome(id);
+    if (outcome?.action) return open({name:outcome.action,id:outcome.id});
     const active = () => stack.at(-1) === list && canReadForwardedMail(s) &&
       s.user?.uid === list.user && s.household?.id === list.household;
-    const source = await store.readForwardedMail(id);
+    const {text:source,sender} = await store.readForwardedMail(id);
     if (active() && readerFor(s).mode !== 'rules') {
-      return readWithAi({s,store,m:{forwardedId:id,receivedAt:message.receivedAt},open:next => { if (active()) open(next); }}, {text:source});
+      return readWithAi({s,store,m:{forwardedId:id,sender,receivedAt:message.receivedAt},open:next => { if (active()) open(next); }}, {text:source});
     }
-    if (active()) await openEmailReview(s, { forwardedId: id, receivedAt: message.receivedAt }, source, review => {
+    if (active()) await openEmailReview(s, { forwardedId: id, sender, receivedAt: message.receivedAt }, source, review => {
       if (active()) open(review);
     });
+    return;
+  }
+  if (a === 'choose-mail-change') {
+    const review = stack.at(-1), row = review?.rows?.[Number(id)];
+    if (!canEdit(s) || !row || row.saved || review.household !== s.household?.id || review.user !== s.user?.uid)
+      throw Error('Reopen the email in its family.');
+    open(changeSheet(s,review,row));
     return;
   }
   if (a === 'hide-forwarded-mail') {
@@ -806,7 +979,6 @@ async function handle(t) {
   }
   if (a === 'demo') {
     await store.demo();
-    close();
     return;
   }
   if (a === 'signout' || a === 'switch-invite-account') {
@@ -859,8 +1031,8 @@ async function handle(t) {
   }
   if (a === 'attend') {
     await store.patch('events', id, { ['attendBy.' + person]: value });
-    drawSheet(true);
-    notify('Family attendance saved.');
+    drawSheet();
+    sheet.querySelector('[data-action="attend"][data-person="' + CSS.escape(person) + '"][aria-pressed="true"]')?.focus({preventScroll:true});
     return;
   }
   if (a === 'task-done') {
@@ -868,13 +1040,8 @@ async function handle(t) {
       done: value === 'true',
       doneAt: value === 'true' ? new Date().toISOString() : null,
     });
-    close();
-    notify(value === 'true' ? 'To-do completed.' : 'To-do reopened.', () =>
-      store.patch('todos', id, {
-        done: value !== 'true',
-        doneAt: value === 'true' ? null : new Date().toISOString(),
-      }),
-    );
+    drawSheet();
+    sheet.querySelector('[data-action="task-done"]')?.focus({preventScroll:true});
     return;
   }
   if (a === 'cancel-event') {
@@ -979,23 +1146,30 @@ async function handle(t) {
     if (s.settings?.gmailForwarding?.status === 'connected') notify('Your household forwarding address is ready.');
     return;
   }
-  if (a === 'gmail-check-enable' || a === 'gmail-check-disable') {
-    const current = stack.at(-1);
-    if (a === 'gmail-check-enable') await store.enableForegroundMail();
-    else await store.disableForegroundMail();
-    if (current && stack.at(-1) === current) drawSheet(true);
+  if (a === 'gmail-check-enable') {
+    // The mailbox publishes progress and deduplicates taps while Google owns the window.
+    void store.enableForegroundMail().catch(fail);
     return;
   }
-  if (a === 'gmail-source-remove') {
+  if (a === 'gmail-check-disable') {
+    await store.disableForegroundMail();
+    return;
+  }
+  if (['gmail-source-remove','gmail-source-undo','gmail-source-domain'].includes(a)) {
     const current = stack.at(-1);
-    await store.updateGmailSource(value, true);
-    if (stack.at(-1) === current) drawSheet(true);
+    if (current?.name !== 'forwarding') return;
+    const remove = a === 'gmail-source-remove';
+    await store.updateGmailSource(a === 'gmail-source-undo' ? current.removedSender : value, remove);
+    if (stack.at(-1) === current) {
+      current.removedSender = remove ? value : '';
+      drawSheet(true);
+    }
     return;
   }
   if (a === 'gmail-sync-enable') {
     const modal = stack.at(-1), household = s.household.id;
     const googleTab = window.open('about:blank','_blank');
-    if (!googleTab) throw Error('Allow KinDay to open the Google approval screen and try again.');
+    if (!googleTab) throw Error('Allow Samdag to open the Google approval screen and try again.');
     googleTab.opener = null;
     try {
       const url = await store.beginGoogleMailSync();
@@ -1022,13 +1196,14 @@ async function handle(t) {
   }
   if (a === 'gmail-disconnect') {
     const household = s.household?.id, user = s.user?.uid;
-    confirm(s.privateFamily ? 'Disconnect family Gmail?' : 'Disconnect Gmail on this device?',
-      (s.privateFamily ? 'The family address will be removed from household settings. ' : '') +
-      'This clears the saved connection and hidden messages on this device. Your mail stays in Gmail.', 'Disconnect', async () => {
+    const shared = s.privateFamily && !s.localFamily;
+    confirm(shared ? 'Disconnect Gmail for this family?' : 'Disconnect Gmail on this device?',
+      'Remove ' + familyMailAddress(s) + ' and its saved senders ' + (shared ? 'from the household' : 'from this device') +
+      '? Samdag will stop checking this inbox. Existing events and Gmail messages stay where they are.', 'Disconnect Gmail', async () => {
       if (s.household?.id !== household || s.user?.uid !== user) throw Error('Reopen the intended household first.');
       await store.disconnectGmailForwarding();
       back();
-      notify('Gmail disconnected from this device.');
+      notify(shared ? 'Gmail disconnected for this family.' : 'Gmail disconnected on this device.');
     });
     return;
   }
@@ -1076,7 +1251,7 @@ async function handle(t) {
   }
   if (a === 'export') {
     const data = await act('export');
-    if (await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'kinday-' + todayOf(s) + '.json'))
+    if (await saveFile(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), 'samdag-' + todayOf(s) + '.json'))
       notify('Household export ready.');
     return;
   }
@@ -1130,6 +1305,8 @@ async function handle(t) {
     } catch {
       const box = t.closest('.result')?.querySelector('.copy-input');
       if (box) {
+        box.hidden = false;
+        box.focus();
         box.select();
         notify('Select Copy to copy this value.');
       } else throw Error('Clipboard access is unavailable.');
@@ -1138,7 +1315,7 @@ async function handle(t) {
   }
   if (a === 'share-invite') {
     try {
-      await navigator.share({ title: 'KinDay invitation', url: value });
+      await navigator.share({ title: 'Samdag invitation', url: value });
     } catch (error) {
       if (error.name !== 'AbortError') throw Error('Copy the invitation link to share it.');
     }
@@ -1213,7 +1390,7 @@ async function handle(t) {
     history.replaceState({ tsSession: sessionKey, depth: 0 }, '', '/');
     openedLink = '';
     draw();
-    notify('Your KinDay account was deleted.');
+    notify('Your Samdag account was deleted.');
     return;
   }
   if (['revoke-feed', 'revoke-widget', 'remove-member', 'leave-household'].includes(a)) {
@@ -1311,7 +1488,7 @@ document.addEventListener('submit', async (e) => {
     if (form.dataset.form === 'email-selection') forgetEmailInputs();
     if (form.dataset.form === 'google-calendar' && stack.at(-1)?.name === 'google-calendar') drawSheet(true);
     if (['connect-family-mail','gmail-source'].includes(form.dataset.form) && stack.at(-1)?.name === 'forwarding') drawSheet(true);
-    if (form.dataset.form === 'edit') remember();
+    if (['edit','school-notice'].includes(form.dataset.form)) remember();
     draw();
   } catch (err) {
     fail(err);
@@ -1330,7 +1507,16 @@ function currentSymbolSearch(target, page = 0) {
   results.innerHTML = symbolResults(s, m);
 }
 document.addEventListener('input', (e) => {
+  if (e.target.name === 'mailChangeSearch' && e.target.form?.dataset.form === 'mail-change') {
+    const m = stack.at(-1);
+    m.search = e.target.value;
+    e.target.form.elements.mailChangeTarget.innerHTML = mailChangeOptions(s,m);
+  }
   updateMemberColor(e.target);
+  if (e.target.form?.dataset.form === 'reader-settings') {
+    const status = e.target.form.querySelector('[data-claude-test]');
+    if (status) status.textContent = '';
+  }
   if (e.target.form?.dataset.form === 'gmail-filter' && e.target.name === 'sender')
     stack.at(-1).sender = e.target.value;
   if (e.target.form?.hasAttribute('data-weekly-review')) updateSeriesPreview(e.target.form, s);
@@ -1354,9 +1540,25 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', async (e) => {
   if (e.target.matches('[data-calendar-jump]') && /^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) { ui.date = e.target.value; draw(); return; }
   const el = e.target;
+  if (el.name === 'rememberGmailAccess') {
+    el.disabled = true;
+    try { await store.rememberGmailAccess(el.checked); }
+    catch (error) { el.checked = !el.checked; fail(error); }
+    finally { el.disabled = false; }
+    return;
+  }
   if (el.name === 'includeWork' && el.form?.dataset.form === 'google-calendar') {
     const fields = el.form.querySelector('#work-destination');
     fields.hidden = fields.disabled = !el.checked;
+    return;
+  }
+  if (el.name === 'mailChangeTarget' && el.form?.dataset.form === 'mail-change') {
+    stack.at(-1).original = structuredClone(s.events.find(event => event.id === el.value && !event.hidden));
+    drawSheet(true);
+    return;
+  }
+  if (el.name === 'automatic' && el.form?.hasAttribute('data-setup-gmail')) {
+    el.form.querySelector('[type=submit]').textContent = el.checked ? 'Save and open email checks' : 'Use this reader';
     return;
   }
   if (el.name === 'modelChoice' && el.form?.dataset.form === 'reader-settings') {
@@ -1484,6 +1686,7 @@ window.addEventListener('pageshow', event => {
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
+    refreshVisibleForwardedMail();
     void pruneDrafts().catch(() => {});
     if (s.household && ui.view === 'today' && !sheet.open) draw();
   }
@@ -1492,6 +1695,7 @@ window.addEventListener('popstate', () => {
   rememberEntryDraft();
   const trail = historyModals.get(pageDepth());
   const previous = stack.at(-1);
+  if (previous?.weekScan && !trail?.includes(previous)) clearWeekScan(previous);
   if (previous?.name === 'private-link' && previous !== trail?.at(-1)) delete previous.link;
   if (previous !== trail?.at(-1)) clearForwardedReview(previous);
   if (trail) {
@@ -1507,6 +1711,15 @@ window.addEventListener('popstate', () => {
 setInterval(() => {
   if (!document.hidden && s.mode !== 'demo' && s.household) draw();
 }, 60000);
+// Loading runs in parallel. Reveal the latest state when the mark has settled,
+// including when reduced motion cancels the animation during startup.
+function finishOpening() {
+  if (openingAnimation) {
+    openingAnimation = null;
+    draw();
+  }
+}
+openingAnimation?.finished.then(finishOpening, finishOpening);
 store.subscribe((state) => {
   s = state;
   draw();

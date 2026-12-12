@@ -12,6 +12,12 @@ async function signUp(page, email, inviteURL) {
   await verifyEmail(email);
 }
 
+async function useOnDeviceReader(sheet) {
+  await sheet.locator('button[data-action="import-reader"]').click();
+  await sheet.getByLabel('Read emails, descriptions and images with').selectOption('rules');
+  await button(sheet, 'Use this reader').click();
+}
+
 async function editVenue(page, venue) {
   const sheet = dialog(page);
   await sheet.locator('button[data-action="edit"][data-value="events"]').click();
@@ -23,7 +29,7 @@ test('a parent creates a personal forwarding address and checks Gmail confirmati
   expect(origin).toBe('http://localhost:15000');
   await signUp(page, 'forwarding-' + randomUUID() + '@example.com');
   await newHousehold(page, 'Fictional mail family');
-  await openSettings(page);
+  await openSettings(page, 'connections');
   const sheet = dialog(page);
   await sheet.getByRole('button', { name: /^Email forwarding\b/ }).click();
   await button(sheet, 'Create forwarding address').click();
@@ -48,7 +54,7 @@ test('a parent creates a personal forwarding address and checks Gmail confirmati
   const sender = 'coach&school+junior@club.example';
   await sheet.getByLabel('Sender email', { exact: true }).fill(sender);
   const [file] = await Promise.all([page.waitForEvent('download'), button(sheet, 'Download Gmail filter').click()]);
-  expect(file.suggestedFilename()).toBe('kinday-gmail-filter.xml');
+  expect(file.suggestedFilename()).toBe('samdag-gmail-filter.xml');
   const chunks = [];
   for await (const chunk of await file.createReadStream()) chunks.push(chunk);
   const properties = await page.evaluate(xml => {
@@ -108,6 +114,33 @@ for (const hasHousehold of [false, true]) {
   });
 }
 
+test('an invited adult imports a notice on a new phone using Samdag’s reader', async ({ browser, page }) => {
+  test.setTimeout(75_000);
+  const run = randomUUID();
+  await signUp(page, 'owner-' + run + '@example.com');
+  const household = 'Funded family ' + run.slice(0, 6);
+  await newHousehold(page, household);
+  const email = 'adult-' + run + '@example.com';
+  const invitation = await inviteCaregiver(page, email);
+  const phone = await browser.newContext({ ...devices['Pixel 7'], baseURL:origin });
+  try {
+    const adult = await phone.newPage();
+    await signUp(adult, email, invitation);
+    await button(adult, 'I verified my email').click();
+    await button(adult, 'Accept invitation').click();
+    await expect(adult.locator('.household-name')).toHaveText(household);
+    await adult.locator('#content button[data-action=add]').click();
+    const sheet = dialog(adult);
+    await button(sheet, 'Describe an event').click();
+    await expect(sheet).toContainText('Claude · paid by Samdag');
+    await sheet.getByLabel('What’s happening?').fill('Fixture: Winter Cup, 2026-12-17 at 09:00 at North Arena.');
+    await button(sheet, 'Review with Samdag').click();
+    await expect(sheet.locator('.review-item')).toContainText('Winter Cup', { timeout:45_000 });
+  } finally {
+    await phone.close();
+  }
+});
+
 test('a described weekly series survives a connected save and opens its last occurrence', async ({ page }) => {
   test.skip(process.env.RUN_HOUSEHOLD_PHONE !== '1', 'Uses the local Firebase emulator suite.');
   expect(origin).toBe('http://localhost:15000');
@@ -116,6 +149,7 @@ test('a described weekly series survives a connected save and opens its last occ
   await page.locator('#content button[data-action=add]').click();
   const sheet = dialog(page);
   await button(sheet, 'Describe an event').click();
+  await useOnDeviceReader(sheet);
   await sheet.getByLabel('What’s happening?').fill(
     'Handball training for Robin every Monday from 2031-02-03 until 2031-02-28, 16:00–18:30, club Fjord HC',
   );
@@ -191,7 +225,7 @@ test('two phones share edits and keep an offline conflict until the caregiver re
   try {
     await signUp(page, 'owner-' + run + '@example.com');
     const houseId = await newHousehold(page, household);
-    await openSettings(page);
+    await openSettings(page, 'family');
     await dialog(page).locator('[data-action=people]').click();
     await button(dialog(page), 'Add family member').click();
     await dialog(page).getByLabel('Name', { exact: true }).fill('Robin’s grandparent');
@@ -220,7 +254,7 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await expect(caregiver.locator('.household-name')).toHaveText(household);
     await expect(caregiver.locator('.filter').filter({ hasText: 'Robin’s grandparent' })).toBeVisible();
     for (const [type, name] of [['possible', 'Possible events'], ['matches', 'Matches']]) {
-      await openSettings(caregiver);
+      await openSettings(caregiver, 'connections');
       await dialog(caregiver).locator('[data-action=feeds]').click();
       const subscription = dialog(caregiver).locator('form[data-form=feed]');
       await subscription.getByLabel('Calendar', { exact: true }).selectOption(type);
@@ -238,6 +272,7 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await button(dialog(page), 'Close').click();
     await page.locator('#content button[data-action=add]').click();
     await button(dialog(page), 'Describe an event').click();
+    await useOnDeviceReader(dialog(page));
     await dialog(page).getByLabel('What’s happening?').fill('Today there is a party for Robin in South field');
     await button(dialog(page), 'Fill in details').click();
     const editor = dialog(page).locator('form[data-form=edit]');
@@ -268,7 +303,7 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await caregiver.goto(eventPath);
     await expect(button(secondSheet, 'Going')).toHaveAttribute('aria-pressed', 'true');
 
-    await openSettings(caregiver);
+    await openSettings(caregiver, 'device');
     await secondSheet.locator('[data-action=devices]').click();
     await button(secondSheet, 'Trust this device').click();
     await expect(button(secondSheet, 'Remove saved household data')).toBeVisible();
@@ -282,7 +317,7 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await caregiver.reload();
     await expect(secondSheet).toContainText('North field');
     await expect(button(secondSheet, 'Going')).toHaveAttribute('aria-pressed', 'true');
-    await openSettings(caregiver);
+    await openSettings(caregiver, 'device');
     await secondSheet.locator('[data-action=devices]').click();
     await expect(button(secondSheet, 'Remove saved household data')).toBeVisible();
     await caregiver.goto(eventPath);
@@ -297,8 +332,10 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await expect(button(firstSheet, 'Maybe')).toHaveAttribute('aria-pressed', 'true', { timeout: 25_000 });
     await openSettings(caregiver);
     await expect(secondSheet.locator('[data-action=conflicts]')).toBeVisible({ timeout: 25_000 });
+    await openSettings(caregiver, 'family');
     await secondSheet.locator('[data-action=signout]').click();
     await expect(secondSheet.locator('.error-line')).toContainText(/conflict/i);
+    await openSettings(caregiver, 'device');
     await secondSheet.locator('[data-action=devices]').click();
     await button(secondSheet, 'Remove saved household data').click();
     await expect(secondSheet.locator('.error-line')).toContainText(/conflict/i);
@@ -334,7 +371,7 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await expect(secondSheet).toContainText('South stadium');
     await expect(button(secondSheet, 'Maybe')).toHaveAttribute('aria-pressed', 'true');
 
-    await openSettings(page);
+    await openSettings(page, 'family');
     await firstSheet.locator('[data-action=people]').click();
     await button(firstSheet, 'Manage').click();
     await button(firstSheet, 'Set read-only access').click();
@@ -356,7 +393,7 @@ test('two phones share edits and keep an offline conflict until the caregiver re
     await expect(button(caregiver, 'Add to the schedule')).toBeVisible();
     await button(caregiver, 'Calendar settings').click();
     await expect(secondSheet.getByLabel('Week starts on')).toHaveValue('monday');
-    await openSettings(caregiver);
+    await openSettings(caregiver, 'family');
     await secondSheet.locator('[data-action=signout]').click();
     await expect(button(caregiver, 'Continue with email')).toBeVisible();
     await signUp(caregiver, 'outsider-' + run + '@example.com');

@@ -42,14 +42,15 @@ export async function newHousehold(page, name) {
   return (await created.json()).householdId;
 }
 
-export async function openSettings(page) {
+export async function openSettings(page, group) {
   if (await dialog(page).isVisible()) await button(dialog(page), 'Close').click();
-  await button(page, 'Household settings').click();
+  await page.locator('[data-action=settings]:visible').first().click();
   await expect(dialog(page).getByRole('heading', { name: 'Settings', exact: true })).toBeVisible();
+  if (group) await dialog(page).locator('[data-action=settings-group][data-id=' + group + ']').click();
 }
 
 export async function inviteCaregiver(page, email) {
-  await openSettings(page);
+  await openSettings(page, 'family');
   const sheet = dialog(page);
   await sheet.locator('[data-action=people]').click();
   await sheet.getByRole('button', { name: /Invite an adult/ }).click();

@@ -120,3 +120,54 @@ test('a single weekday or a club activity can still describe a one-off', () => {
     assert.deepEqual(draft.needsReview, [], input);
   }
 });
+
+test('ending two weekly activities preserves the final Sunday and earlier sessions', async () => {
+  const {asksToEndSeries,endingCandidates,endingEdit,finalSession} = await import('../shared/series-endings.js');
+  const {reviewSeriesEndings} = await import('../web/series-endings.js');
+  const {agenda} = await import('../shared/schedule.js');
+  const text = 'The swimming events for Alex ended this week and for Jo this Sunday is the last one. Update the schedule';
+  const s = {now:'2026-12-11T08:00:00Z',household:{id:'family',timezone:'Europe/Stockholm'},user:{uid:'user'},people:[
+    {id:'a',name:'Alex'},{id:'j',name:'Jo'}],routine:[
+    {id:'crawl',label:'Swimming · Crawl 1',kid:'a',day:1,start:'19:30',end:'20:15'},
+    {id:'lessons',label:'Simträning · Sjöstjärnor',personIds:['j'],day:7,start:'11:15',end:'12:00',to:'2027-01-31'},
+    {id:'volley',label:'Volleyball',personIds:['a'],day:1,start:'16:45',end:'18:00'},
+    {id:'shared',label:'Swimming',personIds:['a','other'],day:5,start:'18:00',end:'19:00'}]};
+  assert.equal(asksToEndSeries(text),true);
+  assert.equal(asksToEndSeries('Create a swimming class that starts today and ends next week'),false);
+  assert.equal(asksToEndSeries('The match ends on Sunday'),false);
+  for (const [mode,provider] of [['rules'],['personal','anthropic']]) {
+    const m = await reviewSeriesEndings(s,text,{mode,provider,key:'fixture-key'},async (_url,opts)=>{
+      const body = JSON.parse(opts.body);
+      const context = JSON.parse(body.messages[0].content[0].text);
+      assert.deepEqual(context.weeklySeries.map(r=>r.activity),['Swimming · Crawl 1','Simträning · Sjöstjärnor']);
+      assert.ok(!opts.body.includes('Volleyball'));
+      return Response.json({stop_reason:'tool_use',content:[{type:'tool_use',name:'end_weekly_series',
+        input:{changes:[{series:1,through:'2026-12-11',certain:true},{series:2,through:'2026-12-13',certain:true}]}}]});
+    });
+    assert.deepEqual(m.rows.map(r=>[r.original.id,r.date,r.selected]),[['crawl','2026-12-07',true],['lessons','2026-12-13',true]]);
+    const changed = structuredClone(s);
+    for(const row of m.rows) {
+      const current = changed.routine.find(r=>r.id===row.original.id);
+      Object.assign(current,endingEdit(current,row.original,row.date));
+      assert.equal(endingEdit(current,row.original,row.date),current);
+    }
+    const ids = (from,to)=>agenda(changed,from,to).map(r=>r.id);
+    assert.ok(ids('2026-12-07','2026-12-07').includes('crawl'));
+    assert.ok(ids('2026-12-13','2026-12-13').includes('lessons'));
+    assert.ok(!ids('2026-12-14','2026-12-20').includes('crawl'));
+    assert.ok(!ids('2026-12-14','2026-12-20').includes('lessons'));
+    assert.ok(ids('2026-12-14','2026-12-20').includes('volley'));
+    assert.throws(()=>endingEdit({...s.routine[0],to:'2026-12-15'},m.rows[0].original,m.rows[0].date),/changed/);
+  }
+  assert.equal(finalSession(endingCandidates(s,text,'2026-12-11')[0],'bad date'),'');
+  const mismatch = await reviewSeriesEndings(s,'For Alex this Sunday is the last swimming session.',{mode:'rules'});
+  assert.equal(mismatch.rows[0].selected,false);
+  assert.equal(asksToEndSeries('This Sunday is not the last one.'),false);
+  const fall = await reviewSeriesEndings(s,'The swimming sessions for Alex ended last week.',{mode:'rules'});
+  assert.equal(fall.rows[0].date,'2026-11-30');
+  const ambiguous = await reviewSeriesEndings({...s,routine:[...s.routine,{...s.routine[0],id:'swim2',day:3}]},text,{mode:'rules'});
+  assert.ok(ambiguous.rows.filter(row=>row.original.people.includes('a')).every(row=>!row.selected));
+  const noMatch = await reviewSeriesEndings(s,'Tennis for Alex ended this week.',{mode:'rules'});
+  assert.deepEqual(noMatch.rows,[]);
+  assert.deepEqual(noMatch.missing,['Alex']);
+});

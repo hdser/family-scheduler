@@ -67,7 +67,7 @@ test('the existing board, attendance, all-day dates, and separate work destinati
   assert.equal(shift.summary,'Work · Central Library'); assert.equal(shift.colorId,undefined);
   assert.equal(shift.end.dateTime,'2026-12-15T13:30:00.000Z');
 });
-test('repair existing KinDay colors in place from tagged board sessions and distinguish family-wide activities',async () => {
+test('repair existing Samdag colors in place from tagged board sessions and distinguish family-wide activities',async () => {
   const data = household(), api = fixtureApi(), styleCache = {};
   data.people.push({id:'sibling',name:'Charlie',color:'#d50000'});
   data.events.push({...event,id:'practice',title:'Swim lesson',personIds:['sibling']},
@@ -195,4 +195,113 @@ test('update summaries coalesce the event and reply, report changed fields and i
   assert.match(changeLines('events',before,after,data.people)[0].detail,/Meeting.*30.*→.*15/);
   tracker.reset();
   tracker.observe('events',[event],data.people); t.mock.timers.tick(500); assert.equal(batches.length,1);
+});
+
+test('opted-in Google reminders follow a corrected meeting on the same event, restore defaults and disappear on cancellation',async () => {
+  const data = household(), api = fixtureApi();
+  const sync = reminderChoice => syncCalendar(api,data,{...calendar,reminderChoice},now);
+  await sync();
+  const [id] = api.rows.keys();
+  assert.equal(api.rows.get(id).reminders,undefined);
+  await sync('kinday');
+  const times = () => api.rows.get(id).reminders.overrides.map(r=>r.minutes);
+  assert.deepEqual(times(),[810,60]);
+  await sync('kinday'); assert.equal(api.writes.length,2);
+  data.events[0].meet = '08:15';
+  await sync('kinday'); assert.deepEqual(times(),[795,60]); assert.equal(api.rows.size,1);
+  await sync('defaults'); assert.deepEqual(api.rows.get(id).reminders,{useDefault:true});
+  data.events[0].status = 'cancelled';
+  await sync('kinday'); assert.equal(api.rows.get(id).status,'cancelled');
+});
+
+test('a translated meeting reuses the linked Google copy and either board ID prevents a second Google entry',async () => {
+  const data = household(), api = fixtureApi(), start = '2026-12-14T18:00';
+  data.events = [{id:'original',title:'Birch HC volunteer training meeting',club:'birch',personIds:['kid'],start,end:'2026-12-14T20:30'}];
+  const sync = () => syncCalendar(api,data,calendar,now);
+  assert.equal((await sync()).added,1);
+  data.events.push({id:'invite',title:'Utbildningsmötet för Birch HC-föräldrar',club:'birch',personIds:['parent'],
+    start,end:'2026-12-14T19:30',place:'Teams'});
+  assert.equal((await sync()).added,0);
+  assert.equal(api.rows.size,1);
+  const [copy] = api.rows.values();
+  assert.match(copy.description,/19:30 \/ 20:30/);
+  const writes = api.writes.length;
+  await sync();
+  assert.equal(writes,api.writes.length);
+  api.rows.set('board',{id:'board',description:'[team-sheet:ev:original]'});
+  const result = await sync();
+  assert.equal(result.board,1);
+  assert.equal(result.removed,1);
+  assert.equal(api.rows.get('board').status,undefined);
+});
+
+test('own responses stay quiet while edits from other people still reach schedule updates', t => {
+  t.mock.timers.enable({apis:['setTimeout']});
+  const batches = [], tracker = updateTracker(batch=>batches.push(batch)), people = household().people;
+  let cup = {...event}, task = {id:'bag',title:'Pack the bag'};
+  const observe = () => {
+    tracker.observe('events',[cup],people);
+    tracker.observe('todos',[task],people);
+    t.mock.timers.tick(500);
+  };
+  observe();
+  tracker.response('first',{group:'events',id:'cup',person:'kid',value:'going'});
+  tracker.response('second',{group:'events',id:'cup',person:'kid',value:'maybe'});
+  tracker.response('done',{group:'todos',id:'bag',value:true});
+  cup = {...cup,attendBy:{kid:'maybe'}};
+  task = {...task,done:true};
+  observe();
+  assert.equal(batches.length,0);
+  // A later response from another device can legitimately equal the superseded choice.
+  cup = {...cup,attendBy:{kid:'going'}};
+  observe();
+  assert.equal(batches.length,1);
+  tracker.response('reply',{group:'events',id:'cup',person:'kid',value:'not'});
+  tracker.response('reopen',{group:'todos',id:'bag',value:false});
+  cup = {...cup,place:'New venue',attendBy:{parent:'going',kid:'not'}};
+  task = {...task,done:false};
+  observe();
+  assert.equal(batches.at(-1).count,1);
+  assert.match(batches.at(-1).lines[0].detail,/Venue .*New venue/);
+  tracker.response('again',{group:'events',id:'cup',person:'kid',value:'maybe'});
+  cup = {...cup,attendBy:{kid:'maybe',parent:'not'}};
+  observe();
+  assert.equal(batches.length,3);
+  assert.equal(batches.at(-1).lines[0].id,'cup');
+  tracker.response('failed',{group:'todos',id:'bag',value:true});
+  tracker.response('failed',null);
+  task = {...task,done:true};
+  observe();
+  assert.equal(batches.at(-1).lines[0].title,'Completed · Pack the bag');
+});
+
+test('notification history expires older batches and coalesces the same delivery across two windows', async () => {
+  const {recentNotifications,addNotification} = await import('../web/notification-history.js');
+  const now = Date.now(), batch = {id:'a',at:now,source:'tab A',count:1,lines:[{title:'School concert',group:'events',id:'concert'}]};
+  const copy = {...batch,id:'b',at:now+50,source:'tab B'};
+  assert.deepEqual(addNotification([batch],copy),[batch]);
+  assert.equal(addNotification([batch],{...copy,lines:[{...batch.lines[0],id:'second-concert'}]}).length,2);
+  assert.equal(addNotification([batch],{...batch,id:'later',at:now+20000}).length,2);
+  assert.equal(recentNotifications([{...batch,at:now-7*86400000}],now).length,0);
+  assert.equal(recentNotifications(Array.from({length:35},(_,i)=>({...batch,at:now-i})),now).length,30);
+});
+
+test('fixing a multi-day camp rewrites its Google copy, adds three sessions and is idempotent',async () => {
+  const data = household(), api = fixtureApi();
+  const camp = {id:'camp',title:'Birch Camp',personIds:['kid'],start:'2027-02-22T09:00',end:'2027-02-25T15:00'};
+  const previous = {...camp,rsvpBy:'2026-12-11T12:00'};
+  data.events = [camp];
+  const sync = () => syncCalendar(api,data,calendar,new Date('2027-02-10T12:00Z'));
+  assert.equal((await sync()).added,1);
+  const oldId = [...api.rows.keys()][0];
+  Object.assign(camp,{dailyHours:true,registrationOpens:previous.rsvpBy});
+  const result = await sync();
+  assert.equal(result.updated,1);
+  assert.equal(result.added,3);
+  assert.equal(api.rows.get(oldId).end.dateTime,'2027-02-22T14:00:00.000Z');
+  assert.equal([...api.rows.values()].filter(r=>r.start.dateTime.slice(0,10) === r.end.dateTime.slice(0,10)).length,4);
+  assert.deepEqual(await sync(),{added:0,updated:0,removed:0,board:0});
+  const [line] = changeLines('events',new Map([['camp',previous]]),new Map([['camp',camp]]),data.people);
+  assert.match(line.detail,/Feb 22.+Feb 25.+each day/);
+  assert.match(line.detail,/Registration opens/);
 });

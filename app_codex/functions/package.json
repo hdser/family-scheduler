@@ -1,5 +1,5 @@
 {
-  "name": "family-team-sheet-functions", "private": true, "type": "module", "version": "0.1.0",
+  "name": "samdag-functions", "private": true, "type": "module", "version": "0.1.0",
   "main": "index.js", "engines": {"node":"22"},
   "dependencies": {"firebase-admin":"^13.6.0", "firebase-functions":"^6.6.0"}
 }

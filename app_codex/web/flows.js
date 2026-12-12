@@ -1,4 +1,9 @@
-import { aiReviewView, imageReaderFor, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview, selectReader } from './import-reader.js';
+import { asksToEndSeries } from '../shared/series-endings.js';
+import { reviewSeriesEndings, saveSeriesEndings, seriesEndingsView } from './series-endings.js';
+import { mailChangeView, saveMailChange } from './mail-change.js';
+import { taskHistoryFor } from '../shared/task-status.js';
+import { emailCopies, pairKey } from './notice-matches.js';
+import { aiReviewView, readWithAi, readerButton, readerFor, readerLabel, readerOptionsView, saveAiReview } from './import-reader.js';
 import { eventStates, stateChips } from './event-states.js';
 import { privateAccess, privatePanel } from './private-ui.js';
 import { reviewedEdit } from './edits.js';
@@ -35,6 +40,7 @@ import {
   displayTime,
   displayDateTime,
   otherZone,
+  atLocal,
   privacyLink,
   googleSignInButton,
   personName,
@@ -51,9 +57,9 @@ import {
 import { todayOf, entries, changeLabel, invitationControls, verificationControls } from './screens.js';
 import { calendarCategories, calendarCategory, calendarLegend, normalizeCalendarPreferences, normalizeCalendarScopes, personColor, schoolDaySlots, schoolScheduleChoice } from './calendar.js';
 import { validDate } from '../shared/records.js';
-import { addDays, possibleEvent } from '../shared/schedule.js';
+import { addDays, hasDailyTimeRange, persons, possibleEvent } from '../shared/schedule.js';
 import { parseEventDescription, parseSchoolHoliday } from '../shared/event-description.js';
-import { emailReviewView, forwardedMailView, openEmailReview, saveEmailSelection } from './email-review.js';
+import { emailCopiesView, emailReviewView, forwardedMailView, openEmailReview, saveEmailSelection } from './email-review.js';
 import { looksLikeEmail } from './email-share.js';
 import { seriesSummary, weekdays, weeklyRecap, weeklySpan } from './weekly-event.js';
 import { exportPossibleEvents, possibleEventPicker, personalCalendarActions } from './match-calendars.js';
@@ -65,6 +71,7 @@ import { calendarConnectionView, googleCalendarLink, scheduleUpdatesView } from 
 import { saveFile } from './file-export.js';
 import { guideTitle, helpGuide } from './help-guide.js';
 import { memberColorPicker } from './member-colors.js';
+import { saveSchoolNotice } from './school-notice.js';
 
 const grid = (a, b) => '<div class="form-grid">' + a + b + '</div>';
 const save = (label) => '<div class="form-footer">' + submit(label) + '</div>';
@@ -79,10 +86,11 @@ function describeEvent(s, m) {
   const text = m.text || '';
   return [
     'Describe an event',
-    '<form data-form="description">' +
+    '<form data-form="description" data-funded-provider="' + (readerFor(s).mode === 'hosted' ? H(readerFor(s).provider) : '') + '">' +
       textarea('What’s happening?', 'description', text, 'Birthday party tomorrow from 5pm to 8pm at Maple Hall') +
       readerButton(s) +
-      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Fill in details</button>' +
+      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>' +
+      (readerFor(s).mode === 'hosted' ? 'Review with Samdag' : 'Fill in details') + '</button>' +
     '</form>',
   ];
 }
@@ -100,14 +108,15 @@ function forwardingStatus(s) {
 function emailEntry(s, m) {
   const text = m.text || '';
   return ['Add from email',
-    '<form data-form="email-message"><p>Paste the whole email or open the original email file.</p>' +
+    '<form data-form="email-message" data-funded-provider="' + (readerFor(s).mode === 'hosted' ? H(readerFor(s).provider) : '') + '"><p>Paste the whole email or open the original email file.</p>' +
       '<div class="field"><div class="email-field-heading"><label for="email-event-text">Email message</label>' +
         '<button type="button" class="text-button" data-action="paste-email"' + (text ? ' hidden' : '') + '>Paste</button></div>' +
         '<textarea id="email-event-text" name="description" aria-describedby="email-paste-help" placeholder="Paste your email here">' + H(text) + '</textarea>' +
         '<span class="hint" id="email-paste-help" role="status"></span></div>' +
       readerButton(s) + '<label class="email-file-picker">' + icon('upload') + 'Open an email file (.eml)' +
       '<input type="file" name="emailFile" accept=".eml,message/rfc822"></label>' +
-      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>Find events and to-dos</button></form>' +
+      '<button class="button primary" type="submit"' + (text.trim() ? '' : ' disabled') + '>' +
+      (readerFor(s).mode === 'hosted' ? 'Send to AI and review' : 'Find events and to-dos') + '</button></form>' +
     (s.deviceOnly ? '' : rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail'))];
 }
 
@@ -155,10 +164,14 @@ export function itemFor(s, id, date) {
     const [, person, day] = schoolDay;
     return schoolDaySlots(entries(s, day, day, person), person).find(row => row.id === id);
   }
-  const dated = id.match(/^[rsb]:.+:(\d{4}-\d{2}-\d{2})$/);
+  const dated = id.match(/^[rsbd]:.+:(\d{4}-\d{2}-\d{2})$/);
   const ev = s.events.find((e) => e.id === id);
+  if (ev?.hidden && (ev.mailDuplicateOf || id.startsWith('email-') || ev.source === 'email'))
+    return emailCopies(s,id)[0]?.original;
   const d = dated?.[1] || ev?.start?.slice(0, 10) || date || todayOf(s);
-  return entries(s, d, d).find((r) => itemKey(r) === id || r.id === id);
+  const rows = entries(s, d, d);
+  return rows.find(r => itemKey(r) === id || r.id === id) ||
+    rows.flatMap(r => r.meetingNotices || []).find(r => r.id === id);
 }
 function attrs(values) {
   return (
@@ -216,22 +229,26 @@ function eventDetail(s, id, date) {
   const weekly = Boolean(original.day && !original.date && (isRoutine || r.collection === 'timetable'));
   const weeklyName = isRoutine && !original.kind ? 'weekly practice' : 'weekly event';
   const rangeDate = value => dateLabel(value, { day: 'numeric', month: 'short', year: 'numeric' });
-  const time = r.allDay ? 'All day' : displayTime(r.start) + (r.end ? '–' + displayTime(r.end) : '') +
+  const time = r.allDay ? 'All day' : displayTime(r.start) + (r.differentEnds ? ' · End times differ' : r.estimatedEnd ? ' · End time unconfirmed' : r.end ? '–' + displayTime(r.end) : '') +
     (weekly && r.end?.slice(0, 10) > r.date ? ' (next day)' : '');
+  const spansDates = isEvent && !r.allDay && !original.dailyHours && r.end?.slice(0,10) > r.date;
   let b =
     savedPhotos(s, r.collection, original) +
     '<div class="toolbar">' +
     activityBadge(s, r, 'large-crest') +
     chips(s, r) +
+    (can && isEvent ? btn('Change people','event-people',{id:original.id,cls:'text-button'}) : '') +
     '</div>' +
     stateChips(eventStates(s, r), 'detail-states') +
     (r.games?.length ? '' : opponents(s, r)) +
     attrs([
       ...(r.collection === 'breaks'
-        ? [['From', rangeDate(original.from)], ['Through', rangeDate(original.to)]]
+        ? [['From', rangeDate(original.from)], ['Through', rangeDate(original.to || original.from)]]
         : [['Date', shortDate(r.date)]]),
       ['Meet', displayTime(r.meet)],
-      ['Time', time],
+      ['Time', spansDates ? displayDateTime(original.start) + ' – ' + displayDateTime(original.end) : time],
+      ['Daily sessions',original.dailyHours ? rangeDate(original.start.slice(0,10)) + ' – ' + rangeDate(original.end.slice(0,10)) : ''],
+      ...(r.collection === 'timetable' && r.kind === 'school' ? [['Schedule', 'School timetable']] : []),
       ...(weekly ? [['Repeats', 'Every ' + weekdays[original.day - 1] +
         (original.from ? ' from ' + rangeDate(original.from) : '') +
         (original.to ? ' through ' + rangeDate(original.to) : '')]] : []),
@@ -242,7 +259,10 @@ function eventDetail(s, id, date) {
       ['Changed', changeLabel(r)],
       ['Reason', r.reason || r.cancelReason],
       ['Reply by', displayDateTime(r.rsvpBy)],
+      ['Registration opens', displayDateTime(r.registrationOpens)],
     ]);
+  if (can && spansDates && hasDailyTimeRange(original.start,original.end))
+    b += btn('Use these hours each day','daily-hours',{id:original.id});
   b +=
     '<div class="actions">' +
     external('Directions', mapLink(r.place), 'location') +
@@ -250,6 +270,22 @@ function eventDetail(s, id, date) {
     external(r.infoLabel || 'More info', r.infoUrl) +
     external('Open email', r.sourceUrl, 'mail') +
     '</div>';
+  const invitations = s.events.filter(e => e.hidden && e.mailDuplicateOf === r.occurrenceId);
+  if (r.meetingNotices) b += section('Meeting notices', r.meetingNotices.map(notice =>
+    '<strong>' + H(notice.title) + '</strong>' + attrs([['Listed for',who(s,notice)],
+      ['Time',displayTime(notice.start) + (notice.estimatedEnd ? '' : '–' + displayTime(notice.end))],
+      ['Place',notice.place],['Notes',notice.notes]]) + external('Answer the club',notice.rsvpUrl) +
+    external('Open email',notice.sourceUrl,'mail')).join('') +
+    (can ? btn('Show as two separate events','separate-meeting',{id:r.id,value:r.meetingNotices[1].id,cls:'text-button'}) : ''));
+  if (invitations.length) b += section('Club invitations', invitations.map(e =>
+    '<strong>' + H(e.title) + '</strong>' + attrs([['Listed for',who(s,e)],['Meet',e.meet && e.meet !== r.meet ? displayTime(e.meet) : ''],
+      ['Invitation ends',e.end && (r.estimatedEnd || e.end !== r.end) ? displayDateTime(e.end) : ''],
+      ['Place',e.place !== r.place && e.place],['Notes',e.notes],['Reply by',displayDateTime(e.rsvpBy)]]) +
+    external('Answer the club',e.rsvpUrl) + external('Open email',e.sourceUrl,'mail')).join(''));
+  if (can && ['events','routine'].includes(r.collection) && emailCopies(s, undefined, r.date, true).some(pair =>
+    (pair.copy.id === r.id || pair.original?.occurrenceId === r.occurrenceId) &&
+    s.mailComparisons?.classifications?.[pairKey(pair)] !== 'separate'))
+    b += rowButton('Matched invitations', 'Compare both entries or undo a match.', 'email-copies', r.occurrenceId, 'calendar', r.date);
   if (!['cancelled', 'skipped'].includes(r.status)) {
     b += section('Add to your calendar', personalCalendarActions(r, s.household.timezone));
     if (can && isEvent && possibleEvent(r))
@@ -410,7 +446,7 @@ function eventDetail(s, id, date) {
     b += btn('View saved holidays', 'holidays', { cls: 'text-button' });
   return [r.title, b];
 }
-function taskDetail(s, id) {
+function taskDetail(s, id, person) {
   const t = s.todos.find((x) => x.id === id);
   if (!t) return ['To-do unavailable', empty('This to-do is unavailable')];
   return [
@@ -422,7 +458,7 @@ function taskDetail(s, id) {
         ['Deadline', t.due ? displayDateTime(t.due) : t.dueLabel],
         ['Time zone', hm(t.due) && otherZone(s.household.timezone)],
         ['Details', t.detail],
-        ['Status', t.done ? 'Completed' : 'Open'],
+        ['Status', taskHistoryFor(s, atLocal(s.now,s.household.timezone), person)(t) || 'Open'],
       ]) +
       '<div class="actions">' +
       external(t.linkLabel || 'Open link', t.url) +
@@ -528,6 +564,7 @@ function editor(s, u, collection, id, entry = null) {
       (reviewing ? '' : entryType);
     const details =
       (reviewing ? entryType + (showLastDate ? '' : lastDateField) : placeField + grid(lastDateField, endField)) +
+      '<label class="check-row"><input type="checkbox" name="dailyHours"' + (r.dailyHours ? ' checked' : '') + '>Repeat these hours each day between the two dates</label>' +
       field('Meet time', 'meet', { type: 'time', value: r.meet }) +
       textarea('What to bring or know', 'notes', r.notes) +
       grid(
@@ -804,6 +841,7 @@ export function editData(s, form, validating = true) {
       kid: people.length === 1 ? people[0] : 'both',
       start: time(v('date'), v('startTime')),
       end,
+      ...(f.has('dailyHours') || s.events?.find(e => e.id === form.dataset.id)?.dailyHours ? {dailyHours:f.has('dailyHours')} : {}),
       meet: v('meet'),
       team: v('team'),
       place: v('place'),
@@ -1134,113 +1172,62 @@ function reviewView(s, id) {
       '</form>',
   ];
 }
-function settings(s) {
-  const cfg = s.settings || {};
-  const usage = cfg.usage;
-  let body = section(
-    'Household',
-    verificationControls(s) +
-      attrs([
-        ['Name', s.household.name],
-        ['Time zone', s.household.timezone],
-        ['Edition', s.deviceOnly ? (s.personalAi ? 'Android · on-device calendar with optional AI' : 'Android · fully offline') : ''],
-        ['Your role', s.role],
-        ['Account', s.user?.email],
-      ]) +
-      rowButton(
-        'Family members',
-        s.mode === 'demo' ? 'Schedule profiles on this device' : 'Schedule profiles and household access',
-        'people',
-        '',
-        'users',
-      ),
-  );
-  if (!s.privateFamily && s.spark && s.households?.length > 1)
-    body += section('Switch household', s.households.filter(h => h.id !== s.household.id)
-      .map(h => rowButton(h.name, h.role, 'select-household', h.id, 'users')).join(''));
-  if (s.mode === 'demo')
-    body = '<p class="demo-info">This is a fictional household. Demo edits stay in this browser.</p>' + body;
-  if (isOwner(s))
-    body += section('Schedule files',
-      rowButton('Import team fixtures', s.deviceOnly ? 'Choose a saved fixture file.' : 'Use a competition link or a fixture file.', 'fixture-import', '', 'flag') +
-      rowButton('Import schedule or logos', 'Add items from a board, calendar, or logo file.', 'schedule-import', '', 'upload') +
-      rowButton('Compare schedules', 'Check this household against a fresh board export.', 'schedule-compare', '', 'calendar') +
-      rowButton('Export schedule and logos', 'Save a file to import into another KinDay household.', 'schedule-export', '', 'calendar') +
-      (s.role === 'owner' ? rowButton('Reset schedule', 'Clear calendar items and to-dos while keeping this family.', 'review-schedule-reset', '', 'repeat') : ''));
-  body += section(
-    'Clubs',
-    rowButton('Club directory', s.clubs.length + ' clubs and organisations', 'clubs', '', 'flag'),
-  );
-  body += section(
-    'Imports and calendars',
-    (canEdit(s) ? rowButton('Import reader', readerLabel(s), 'import-reader', '', 'note') : '') +
-    (canEdit(s) ? rowButton('Add from email', 'Paste a whole email or open an email file.', 'describe', '', 'mail', 'email') : '') +
-    (!s.deviceOnly && (canEdit(s) || canUseFamilyGmail(s))
-      ? rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail') : '') +
-      googleCalendarLink(s) + (s.spark ? rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar')
-        : rowButton('Calendar subscriptions', 'Subscribe on another calendar app.', 'feeds', '', 'calendar')) +
-      (!s.spark && usage
-        ? '<p>' + H(usage.count || 0) + ' of ' + H(usage.limit || 40) + ' monthly imports used.</p>'
-        : ''),
-  );
-  body += section(
-    'This phone',
-    (s.mode === 'firebase' ? rowButton('Schedule updates', 'Recent changes and device notifications.', 'schedule-updates', '', 'bell') : '') +
-    rowButton(
-      s.spark ? 'Offline access' : 'Reminders and offline access',
-      offlineStatus(s),
-      'devices',
-      '',
-      'bell',
-    ) +
-      (s.spark ? '' : rowButton(
-        'Home screen widget',
-        'Approve an Android widget or revoke its access.',
-        'widgets',
-        '',
-        'layers',
-      )) +
-      selectField(
-        'Appearance',
-        'theme',
-        options(
-          [
-            ['auto', 'Match device'],
-            ['light', 'Light'],
-            ['dark', 'Dark'],
-          ],
-          globalThis.document?.documentElement.dataset.theme || 'auto',
-        ),
-      ),
-  );
-  const conflicts = s.conflicts || [];
-  if (conflicts.length)
-    body += section(
-      'Conflicting changes',
-      rowButton(conflicts.length + ' to review', 'Choose which edit to keep.', 'conflicts', '', 'alert'),
-    );
-  body += s.privateFamily ? section('Access',
-    rowButton('Private household access', s.deviceOnly ? 'Backup, close or delete this family.' : s.localFamily ? 'Back up this device or share across phones.' :
-      isOwner(s) ? 'Sharing, recovery and deletion.' : 'Manage access on this device.', 'private-access', '', 'users')) : section(
-    'Account',
-    (isOwner(s) ? rowButton('Export household data', 'Download a JSON copy.', 'export', '', 'upload') : '') +
-      (s.mode === 'demo' ? '' : rowButton('Sign out', s.user?.email, 'signout') + rowButton(
-        'Account and membership',
-        'Manage your membership or delete your account.',
-        'account',
-        '',
-        'settings',
-      )) +
-      (s.spark && s.mode === 'firebase' && isOwner(s) ? rowButton('Copy to a private household', 'Save a copy of your schedule on this device.', 'private-migrate') : ''),
-  );
+const settingsGroups = {
+  family: ['Family & clubs', 'People, team logos and household access', 'users'],
+  connections: ['Email & calendars', 'Email forwarding, import reader and calendar sync', 'calendar'],
+  files: ['Schedule files', 'Import, export or reset your schedule', 'upload'],
+  device: ['App & privacy', 'Notifications, appearance, offline access and help', 'settings'],
+};
+function settings(s, group) {
+  const owner = isOwner(s);
+  if (!Object.hasOwn(settingsGroups, group) || (group === 'files' && !owner)) {
+    const groups = Object.entries(settingsGroups).filter(([id]) => id !== 'files' || owner);
+    const conflicts = s.conflicts || [];
+    return ['Settings', '<nav aria-label="Settings categories">' + groups.map(([id, [title, hint, glyph]]) =>
+      rowButton(title, hint, 'settings-group', id, glyph)).join('') + '</nav>' +
+      (conflicts.length ? rowButton(conflicts.length + ' conflicting changes', 'Choose which edit to keep.', 'conflicts', '', 'alert') : '')];
+  }
+  const [title] = settingsGroups[group];
+  if (group === 'family') {
+    const switches = !s.privateFamily && s.spark && s.households?.length > 1 ? section('Switch household',
+      s.households.filter(h => h.id !== s.household.id).map(h => rowButton(h.name, h.role, 'select-household', h.id, 'users')).join('')) : '';
+    return [title, rowButton('Family members', 'Profiles, colors and invitations', 'people', '', 'users') +
+      rowButton('Club directory', s.clubs.length + ' clubs and organisations', 'clubs', '', 'flag') +
+      (s.privateFamily ? rowButton('Private household access', s.deviceOnly ? 'Backup, close or delete this family.' :
+        s.localFamily ? 'Back up this device or share across phones.' : 'Sharing and access on this device.', 'private-access', '', 'users') : '') +
+      section(s.household.name, verificationControls(s) + attrs([['Time zone', s.household.timezone], ['Your role', s.role], ['Account', s.user?.email]])) +
+      switches + (!s.privateFamily && s.mode !== 'demo' ? section('Account',
+        rowButton('Account and membership', 'Manage your membership or delete your account.', 'account') +
+        (s.spark && owner ? rowButton('Copy to a private household', 'Save a copy of the schedule on this device.', 'private-migrate') : '') +
+        rowButton('Sign out', '', 'signout')) : '')];
+  }
+  if (group === 'files') return [title,
+    rowButton('Import schedule or logos', 'Add items from a board, calendar, or logo file.', 'schedule-import', '', 'upload') +
+    rowButton('Import team fixtures', s.deviceOnly ? 'Choose a saved fixture file.' : 'Use a competition link or a fixture file.', 'fixture-import', '', 'flag') +
+    rowButton('Export schedule and logos', 'Save a file to use on another device.', 'schedule-export') +
+    rowButton('Compare schedules', 'Check this household against a board export.', 'schedule-compare') +
+    (!s.privateFamily ? rowButton('Export household data', 'Download a JSON copy.', 'export') : '') +
+    (s.role === 'owner' ? rowButton('Reset schedule', 'Clear calendar items and to-dos while keeping this family.', 'review-schedule-reset', '', 'repeat') : '')];
+  if (group === 'connections') {
+    const usage = (!s.spark || s.settings?.fundedImports) && s.settings?.usage;
+    return [title, (!s.deviceOnly && (canEdit(s) || canUseFamilyGmail(s)) ?
+      rowButton('Email forwarding', forwardingStatus(s), 'forwarding', '', 'mail') : '') +
+      (canEdit(s) ? rowButton('Import reader', readerLabel(s), 'import-reader', '', 'note') +
+        rowButton('Add from email', 'Paste a message or open an email file.', 'describe', '', 'mail', 'email') : '') +
+      googleCalendarLink(s) + (s.spark ? rowButton('Export possible events', 'Download a calendar file.', 'fixtures', '', 'calendar') :
+        rowButton('Calendar subscriptions', 'Subscribe from another calendar app.', 'feeds', '', 'calendar')) +
+      (usage ? '<p>' + H(usage.count || 0) + ' of ' + H(usage.limit || 40) + ' monthly imports used.</p>' : '')];
+  }
   const storage = s.mode === 'demo' ? 'Fictional calendar on this device' :
     s.localFamily ? 'Encrypted on this device' : s.privateFamily ? 'Encrypted sync across family devices' : 'Account-based shared calendar';
-  const photoReader = imageReaderFor(s);
-  return ['Settings', section('Your privacy',
-    attrs([['Calendar storage', storage], ['Import reader', readerLabel(s)],
-      ['Photo reader', photoReader.mode === 'hosted' && readerFor(s).mode === 'rules' ?
-        (photoReader.provider === 'anthropic' ? 'Claude' : 'OpenAI') + ' · paid by KinDay' : '']]) +
-    privacyLink) + rowButton(guideTitle, 'Events, a second phone and email.', 'help-guide', '', 'note') + body];
+  return [title, selectField('Appearance', 'theme', options([['light','Light'],['dark','Dark'],['auto','Match device']],
+    globalThis.document?.documentElement.dataset.theme || 'light')) +
+    (s.mode === 'firebase' ? rowButton('Schedule updates', 'Recent changes and device notifications.', 'schedule-updates', '', 'bell') : '') +
+    rowButton(s.spark ? 'Offline access' : 'Reminders and offline access', offlineStatus(s), 'devices', '', 'bell') +
+    (s.spark ? '' : rowButton('Home screen widget', 'Approve or disconnect a widget.', 'widgets', '', 'layers')) +
+    rowButton(guideTitle, 'Events, a second phone and email.', 'help-guide', '', 'note') +
+    section('Your privacy', attrs([['Calendar storage', storage], ['Import reader', readerLabel(s)],
+      ['Edition', s.deviceOnly ? (s.personalAi ? 'Android · on-device calendar with optional AI' : 'Android · fully offline') : '']]) + privacyLink)];
 }
 function members(s) {
   const owner = isOwner(s);
@@ -1327,14 +1314,14 @@ function forwarding(s, m) {
     return ['Set up a Gmail filter',
       section('Add your address', '<p>On a computer, open the Gmail account that receives the notices. Choose <b>Add a forwarding address</b> and paste this address.</p>' +
         copyBox(addr, 'Copy address', 'Your forwarding address') + external('Open Gmail forwarding settings', 'https://mail.google.com/mail/#settings/fwdandpop')) +
-      section('Confirm in Gmail', '<p>After Gmail sends a confirmation, check for it here using the same KinDay account.</p>' +
+      section('Confirm in Gmail', '<p>After Gmail sends a confirmation, check for it here using the same Samdag account.</p>' +
         (verify ? (verify.code ? copyBox(verify.code, 'Copy code', 'Gmail confirmation code') : '') + external('Confirm address with Google', verify.url) : '') +
         btn('Check for confirmation', 'refresh-forwarding', { disabled: s.online === false })) +
       section('Choose a sender', '<form data-form="gmail-filter" data-recipient="' + H(addr) + '">' +
         field('Sender email', 'sender', { type: 'email', value: m.sender || '', required: true, attrs: 'maxlength="254" placeholder="coach@example.com"' }) +
         submit('Download Gmail filter') + '</form><p>After confirming your address in Gmail, open <b>Import filters</b>, choose the downloaded XML, review the sender and click <b>Create filters</b>. Leave forwarding for all mail turned off.</p>' +
         external('Open Gmail filters', 'https://mail.google.com/mail/#settings/filters') +
-        '<section class="form-section"><h3>Set up manually or stop forwarding</h3><p>In Gmail search options, enter the sender under <b>From</b>, choose <b>Create filter</b> and select <b>Forward it to</b> with your KinDay address. To stop, delete that filter.</p></section>')];
+        '<section class="form-section"><h3>Set up manually or stop forwarding</h3><p>In Gmail search options, enter the sender under <b>From</b>, choose <b>Create filter</b> and select <b>Forward it to</b> with your Samdag address. To stop, delete that filter.</p></section>')];
   }
   let body = section('Your forwarding address', copyBox(addr, 'Copy address', 'Your forwarding address') +
     '<p>Open a message in your mail app, choose <b>Forward</b> and paste this address. Check the household inbox for the result.</p>') +
@@ -1437,15 +1424,15 @@ function feeds(s) {
 }
 function offlineStatus(s) {
   if (s.deviceOnly) return 'Ready to open offline. Your calendar is saved on this device.';
-  if (s.offlineLaunch === 'unavailable') return 'Offline setup is incomplete. Reopen KinDay while connected.';
-  if (s.offlineLaunch !== 'ready') return 'Preparing KinDay for offline use. Keep it open until it is ready.';
+  if (s.offlineLaunch === 'unavailable') return 'Offline setup is incomplete. Reopen Samdag while connected.';
+  if (s.offlineLaunch !== 'ready') return 'Preparing Samdag for offline use. Keep it open until it is ready.';
   if (s.localFamily || s.mode === 'demo' || (s.trustedDevice ?? s.settings?.trustedDevice))
     return 'Ready to open offline. Your calendar is saved on this device.';
-  return 'KinDay can open offline. Trust this device to save your calendar here.';
+  return 'Samdag can open offline. Trust this device to save your calendar here.';
 }
 function devices(s) {
   if (s.localFamily) return ['Offline access',
-    '<p role="status">' + H(offlineStatus(s)) + '</p><p>Close KinDay, switch on airplane mode and open the home-screen icon to try it.</p>'];
+    '<p role="status">' + H(offlineStatus(s)) + '</p><p>Close Samdag, switch on airplane mode and open the home-screen icon to try it.</p>'];
   const cfg = s.settings || {},
     p = cfg.preferences || cfg,
     trust = s.trustedDevice ?? cfg.trustedDevice,
@@ -1499,7 +1486,7 @@ function widgets(s, code = '') {
     'Android widget',
     section(
       'Pair a widget',
-      '<p>Add the KinDay widget on your Android home screen. Enter the code it shows to give that widget read-only schedule access.</p><form data-form="widget">' +
+      '<p>Add the Samdag widget on your Android home screen. Enter the code it shows to give that widget read-only schedule access.</p><form data-form="widget">' +
         field('Pairing code', 'code', {
           value: code,
           required: true,
@@ -1564,12 +1551,17 @@ export function modalContent(s, u, m) {
   if (s.privateFamily && ['account', 'member', 'invite', 'invite-adult', 'devices', 'confirm-deletion', 'verify-deletion'].includes(m.name))
     return privateAccess(s);
   switch (m.name) {
+    case 'school-notice':
+      return ['Review school notice','<form data-form="school-notice"><h3>' + H(m.title) + '</h3>' +
+        attrs([['Household',s.household.name],['Starts',displayDateTime(m.start)],['Notes',m.notes]]) +
+        selectField('Student','student',options([['','Choose a student'],...s.people.filter(p => p.kind !== 'adult').map(p => [p.id,p.name])],m.student)) +
+        '<p class="hint">Samdag checks this date for an existing event before saving.</p>' + save('Open or add to calendar') + '</form>'];
     case 'fixtures':
       return possibleEventPicker(s, m);
     case 'event':
       return eventDetail(s, m.id, m.value);
     case 'task':
-      return taskDetail(s, m.id);
+      return taskDetail(s, m.id, u.person);
     case 'edit':
       return editor(s, u, m.value, m.id);
     case 'calendar-entry':
@@ -1586,9 +1578,26 @@ export function modalContent(s, u, m) {
     case 'describe':
       return m.value === 'email' ? emailEntry(s, m) : describeEvent(s, m);
     case 'import-reader': return readerOptionsView(s, m);
+    case 'daily-hours': {
+      const e = m.original;
+      if (!e || !canEdit(s) || m.household !== s.household?.id || m.user !== s.user?.uid || !hasDailyTimeRange(e.start,e.end))
+        return ['Daily hours','<p>Open the event in a household you can edit.</p>'];
+      return ['Daily hours','<form data-form="daily-hours"><h3>' + H(e.title) + '</h3>' +
+        attrs([['Dates',shortDate(e.start) + ' – ' + shortDate(e.end)],['Each day',displayTime(e.start) + '–' + displayTime(e.end)]]) +
+        (e.rsvpBy && !e.registrationOpens ? '<label class="check-row"><input type="checkbox" name="opens">Change “Reply by ' +
+          H(displayDateTime(e.rsvpBy)) + '” to “Registration opens”</label>' : '') + submit('Save daily hours') + '</form>'];
+    }
+    case 'event-people':
+      if (!m.original || !canEdit(s) || m.household !== s.household?.id || m.user !== s.user?.uid)
+        return ['Change people', '<p>Open the event in a household you can edit.</p>'];
+      return ['Change people', '<form data-form="event-people"><h3>' + H(m.original.title) + '</h3>' +
+        personCheckboxes(s,persons(m.original)) + submit('Save people') + '</form>'];
+    case 'series-endings': return seriesEndingsView(s,m);
+    case 'mail-change': return mailChangeView(s,m);
     case 'ai-review': return aiReviewView(s, m);
     case 'email-review':
       return emailReviewView(s, m);
+    case 'email-copies': return emailCopiesView(s, m.id, m.value);
     case 'forwarded-mail':
       return forwardedMailView(s, m);
     case 'import':
@@ -1597,8 +1606,8 @@ export function modalContent(s, u, m) {
       return inbox(s, m.value, m.localDrafts);
     case 'review':
       return reviewView(s, m.id);
-    case 'settings':
-      return settings(s);
+    case 'settings': return settings(s);
+    case 'settings-group': return settings(s, m.id);
     case 'schedule-reset': {
       if (!m.review || s.role !== 'owner' || m.review.household !== s.household?.id)
         return ['Reset schedule', '<p>Open the schedule reset from the owner’s Settings.</p>'];
@@ -1610,6 +1619,7 @@ export function modalContent(s, u, m) {
       return ['Reset schedule?', '<p>These items will be removed from <strong>' + H(s.household.name) + '</strong>.</p>' +
         attrs(counts) + '<p>You keep your family members, access, clubs, logos and settings. Items added or changed after this review are kept.</p>' +
         (s.mode === 'firebase' && !s.spark ? '<p>Inbox messages and pending imports stay available. New imports can add events again.</p>' : '') +
+        (s.googleCalendarAvailable ? '<p>If you plan to import a replacement, stop Google Calendar sync on each device that publishes this schedule. You can restart it after the import.</p>' : '') +
         '<p>This reset cannot be undone. You can export your schedule before continuing.</p>' +
         '<div class="actions">' + btn('Go back', 'back') + btn('Export schedule and logos', 'schedule-export') +
         btn('Reset schedule', 'apply-schedule-reset', { cls: 'button danger' }) + '</div>'];
@@ -1694,7 +1704,7 @@ export function modalContent(s, u, m) {
     case 'confirm-deletion':
       return [
         'Delete your account?',
-        '<p>This permanently deletes the KinDay account for <strong>' + H(s.user?.email) +
+        '<p>This permanently deletes the Samdag account for <strong>' + H(s.user?.email) +
         '</strong> and signs you out. Any household where you are the only member, including its schedule, will also be deleted. Other households keep their schedules.</p>' +
         (s.pending?.length || s.conflicts?.length ? '<p>Unsynced edits on this device will be discarded.</p>' : '') +
         '<div class="actions">' + btn('Cancel', 'back') +
@@ -1823,7 +1833,7 @@ export function modalContent(s, u, m) {
           '</form>',
       ];
     default:
-      return ['KinDay', empty('Unavailable')];
+      return ['Samdag', empty('Unavailable')];
   }
 }
 export async function submitFlow({ store, s, u, m, open, back, close, notify }, form, submitter) {
@@ -1833,6 +1843,18 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     f = new FormData(form),
     v = (k) => String(f.get(k) || '').trim(),
     act = (n, p) => store.action(n, p);
+  if (type === 'school-notice') {
+    const student = v('student');
+    const id = await saveSchoolNotice(store,s,m,student);
+    if (m.household === s.household?.id && m.user === s.user?.uid) {
+      if (u.calendarScopes?.length && !u.calendarScopes.includes('school'))
+        u.calendarScopes = normalizeCalendarScopes([...u.calendarScopes,'school']);
+      if (u.person !== 'all') u.person = student;
+      u.date = m.start.slice(0,10); u.period = 'day'; u.view = 'calendar';
+      open({name:'event',id,value:u.date},true);
+    }
+    return;
+  }
   if (type === 'member-color') {
     if (!m.original || !isOwner(s)) return;
     const color = submitter?.name === 'preset' ? submitter.value : v('color');
@@ -1844,7 +1866,7 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
   if (type === 'google-calendar') {
     const includeWork = f.has('includeWork');
     if (includeWork && !v('work')) throw Error('Choose a Google calendar for the work shifts.');
-    await store.startGoogleCalendar({family:v('family'),work:includeWork ? v('work') : '',person:includeWork ? v('person') : ''});
+    await store.startGoogleCalendar({family:v('family'),reminders:v('reminders'),work:includeWork ? v('work') : '',person:includeWork ? v('person') : ''});
     return;
   }
   if (type === 'connect-family-mail') {
@@ -1863,20 +1885,57 @@ export async function submitFlow({ store, s, u, m, open, back, close, notify }, 
     if ((!familyGmail && !direct) || !recipient || form.dataset.recipient !== recipient)
       throw Error('Open Email forwarding to check your receiving address.');
     const xml = gmailFilterXml(v('sender'), recipient);
-    if (await saveFile(new Blob([xml], { type: 'application/xml' }), 'kinday-gmail-filter.xml'))
+    if (await saveFile(new Blob([xml], { type: 'application/xml' }), 'samdag-gmail-filter.xml'))
       notify('Filter file ready to import in Gmail.');
     return;
   }
   if (type === 'reader-settings') {
     const model = v('modelChoice') === 'custom' ? v('customModel') : v('modelChoice');
-    selectReader(s, v('reader'), v('apiKey'), f.has('automatic'), model);
+    await store.saveReader(v('reader'), v('apiKey'), f.has('automatic'), model, f.has('rememberKey'));
     form.reset();
-    if (submitter?.name === 'openEmailChecks' && s.spark && !s.deviceOnly && s.gmailAvailable && isOwner(s))
+    if (form.hasAttribute('data-setup-gmail') && f.has('automatic') && isOwner(s))
       open({ name: 'forwarding' }, true);
     else back();
-    notify('Import reader updated for this session.');
+    notify(f.has('rememberKey') ? 'API key remembered on this device.' : 'Import reader updated.');
     return;
   }
+  if (type === 'daily-hours') {
+    const e = m.original;
+    if (!e || !canEdit(s) || m.household !== s.household?.id || m.user !== s.user?.uid) throw Error('Open the event again.');
+    const current = s.events.find(row => row.id === e.id && !row.hidden);
+    if (!current || current.start !== e.start || current.end !== e.end) throw Error('The dates have changed. Reopen the event to check its hours.');
+    const fields = {dailyHours:true,start:e.start,end:e.end}, base = {dailyHours:e.dailyHours ?? null,start:e.start,end:e.end};
+    if (f.has('opens') && e.rsvpBy && !e.registrationOpens) {
+      Object.assign(fields,{registrationOpens:e.rsvpBy,rsvpBy:null});
+      Object.assign(base,{registrationOpens:null,rsvpBy:e.rsvpBy});
+    }
+    await store.patch('events',e.id,fields,base);
+    if (m.household === s.household?.id && m.user === s.user?.uid) back();
+    return;
+  }
+  if (type === 'event-people') {
+    if (!m.original || !canEdit(s) || m.household !== s.household?.id || m.user !== s.user?.uid ||
+        !s.events.some(e => e.id === m.id && !e.hidden)) throw Error('Open the event again in its household.');
+    const personIds = f.getAll('personIds');
+    if (!personIds.every(id => s.people.some(p => p.id === id))) throw Error('The family profiles changed. Open the event again.');
+    await store.patch('events',m.id,{personIds},{personIds:m.original.personIds ?? null});
+    if (m.household === s.household?.id && m.user === s.user?.uid) back();
+    return;
+  }
+  if (type === 'series-endings') return saveSeriesEndings({s,m,store,close,notify},f);
+  if (['description','email-message','import'].includes(type) && readerFor(s).mode === 'hosted' &&
+      form.dataset.fundedProvider !== readerFor(s).provider && submitter?.name !== 'manualImage')
+    throw Error('The household reader changed. Reopen this import to review the provider before sending.');
+  if (type === 'description' && asksToEndSeries(v('description'))) {
+    const reader = readerFor(s);
+    if (reader.needsKey) return open({name:'import-reader'});
+    if (reader.mode === 'personal' && s.online === false) throw Error('Reconnect to use the AI reader. Your description is still here.');
+    const review = await reviewSeriesEndings(s,v('description'),reader);
+    if (s.household?.id === review.household && s.user?.uid === review.user && canEdit(s) &&
+        (reader.mode === 'personal' ? reader === readerFor(s) : reader.mode === readerFor(s).mode && reader.provider === readerFor(s).provider)) open(review);
+    return;
+  }
+  if (type === 'mail-change') return saveMailChange({s,m,store,open,notify}, f);
   if (type === 'ai-selection') return saveAiReview({s,m,store,close,notify}, f);
   if (readerFor(s).mode !== 'rules') {
     if (type === 'email-message' || type === 'description')

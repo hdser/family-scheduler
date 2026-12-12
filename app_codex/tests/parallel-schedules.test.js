@@ -29,7 +29,7 @@ test('a subsequent export exposes field corrections, additions and absences with
   const [title,html] = householdImportView(s,modal);
   assert.equal(title,'Compare schedules');
   assert.match(html,/08:45/); assert.match(html,/09:00/);
-  assert.match(html,/Only in export/); assert.match(html,/Only in KinDay/);
+  assert.match(html,/Only in export/); assert.match(html,/Only in Samdag/);
   assert.doesNotMatch(html,/apply-schedule-import/);
   assert.deepEqual(modal.report.changed[0].fields.sort(),['club','meet','title']);
   assert.deepEqual(s,before);

@@ -2347,7 +2347,7 @@ function boardExportControl(){
   var hint=!ready?"Waiting for all schedules to load.":logos&&logos.length?
     "Includes schedules, family profiles and "+logos.length+" club "+(logos.length===1?"logo.":"logos."):
     "Includes schedules and family profiles. This board has no club logo images.";
-  return '<div><button class="btn" data-act="board-export"'+(ready?'':' disabled')+'>'+ICON.dl+'Export for Family Team Sheet</button><p class="note">'+esc(hint)+'</p></div>';
+  return '<div><button class="btn" data-act="board-export"'+(ready?'':' disabled')+'>'+ICON.dl+'Export for Samdag</button><p class="note">'+esc(hint)+'</p></div>';
 }
 function offerBoardDownload(blob,filename){
   var url=URL.createObjectURL(blob);

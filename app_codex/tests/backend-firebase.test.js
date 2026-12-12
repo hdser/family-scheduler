@@ -16,7 +16,7 @@ test(
     process.env.GCLOUD_PROJECT = project;
     process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:19099';
     process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:18080';
-    const { auth } = await import('../functions/store.js');
+    const { auth, db, family } = await import('../functions/store.js');
     const unique = randomUUID();
     async function account(name) {
       const email = name + '-' + unique + '@example.com',
@@ -76,6 +76,20 @@ test(
     await api('invites/accept', second.token, { token: earlier.token }, 403);
     await api('invites/accept', outsider.token, { token: invite.token }, 403);
     await api('invites/accept', second.token, { token: invite.token });
+    const funding = db.collection('samdagAiHouseholds').doc(house.householdId);
+    async function fundedRead(token, action) {
+      const response = await fetch('http://127.0.0.1:15001/' + project + '/europe-west1/householdReader', {
+        method:'POST', headers:{'Content-Type':'application/json', Authorization:'Bearer ' + token},
+        body:JSON.stringify({data:{householdId:house.householdId, action,
+          input:{text:'Fixture: Autumn Cup, 2026-10-17 at 09:00, meet 08:30 at North Arena.',provider:'anthropic'},
+          context:{people:[],today:'2026-10-01'}}}),
+      });
+      return {status:response.status, data:(await response.json()).result};
+    }
+    assert.equal((await fundedRead(parent.token,'read')).status,403);
+    await funding.set({enabled:true});
+    assert.equal((await fundedRead(second.token,'read')).status,403);
+    assert.equal((await fundedRead(outsider.token,'read')).status,403);
     await api(prefix + 'invite', parent.token, { email: second.email }, 409);
     await api('invites/accept', second.token, { token: invite.token }, 403);
     assert.equal((await api(prefix + 'board', second.token)).household.id, house.householdId);
@@ -86,6 +100,15 @@ test(
       403,
     );
     await api(prefix + 'members', parent.token, { uid: second.uid, role: 'adult' });
+    assert.equal((await fundedRead(second.token,'settings')).data.fundedImports,true);
+    const imported = await fundedRead(second.token,'read');
+    assert.equal(imported.status,200);
+    assert.equal(imported.data[0].fields.title,'Autumn Cup');
+    await funding.update({count:39});
+    const lastSlot = await Promise.all([parent,second].map(u => fundedRead(u.token,'read')));
+    assert.deepEqual(lastSlot.map(r => r.status).sort(),[200,429]);
+    await funding.update({enabled:false});
+    assert.equal((await fundedRead(second.token,'read')).status,403);
     const training = { label: 'Winter training', kind: 'training', club: 'Fjord HC', personIds: ['kid'],
       day: 1, start: '16:00', end: '18:30', from: '2026-10-19', to: '2027-02-28' };
     const seriesPath = prefix + 'records/routine/winter-training';
@@ -253,7 +276,6 @@ test(
     // Exercise the scheduled dispatcher's production claim/recheck logic against Firestore, substituting
     // only the final transport. This test never contacts FCM or uses production credentials.
     process.env.FUNCTIONS_EMULATOR = 'true';
-    const { db, family } = await import('../functions/store.js');
     const { scheduleHousehold, deliver } = await import('../functions/delivery.js');
     const { digest } = await import('../functions/domain.js');
     const { wallKey, instant, addDays, dayKey } = await import('../shared/schedule.js');

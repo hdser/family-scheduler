@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { verifyWeeklyTraining } from '../../tests/weekly-journey.js';
 
 const pkg = 'app.family.teamsheet.demo';
-const apk = fileURLToPath(new URL('../../build/artifacts/family-team-sheet-demo.apk', import.meta.url));
+const apk = fileURLToPath(new URL('../../build/artifacts/samdag-demo.apk', import.meta.url));
 const serial = process.env.ANDROID_SERIAL;
 const previousApk = process.env.ANDROID_PREVIOUS_DEMO_APK;
 if (!serial?.startsWith('emulator-')) throw Error('Set ANDROID_SERIAL to a running test emulator.');

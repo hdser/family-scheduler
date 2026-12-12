@@ -1,4 +1,4 @@
-# KinDay architecture and release status
+# Samdag architecture and release status
 
 The **Spark shared agenda** is live for phone testing. Firebase Hosting serves the app. Each phone signs in with Firebase Authentication and submits edits directly to Firestore. Security rules check membership and permissions, transactions detect conflicting changes, and snapshot listeners deliver the saved result to the other phone. [Open staging](https://phoneapp-bf45e.web.app/) · [Spark setup and tests](README.md#test-the-free-shared-agenda-on-android)
 

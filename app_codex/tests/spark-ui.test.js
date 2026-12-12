@@ -15,6 +15,8 @@ const state = {
 };
 const ui = { view: 'today', person: 'all', date: '2026-10-17' };
 const modal = (s, name) => modalContent(s, ui, { name })[1];
+const settingsPages = s => ['family','files','connections','device'].map(id =>
+  modalContent(s, ui, {name:'settings-group',id})[1]).join('');
 const hasAction = (html, action) => html.includes('data-action="' + action + '"');
 
 test('free-plan household screens offer working settings, calendar export and offline access', (t) => {
@@ -25,7 +27,7 @@ test('free-plan household screens offer working settings, calendar export and of
   const full = { ...state, spark: false };
   for (const role of ['owner', 'adult', 'viewer']) {
     const s = { ...state, role };
-    const settings = modal(s, 'settings');
+    const settings = settingsPages(s);
     for (const action of ['people', 'clubs', 'fixtures', 'devices', 'signout', 'account']) assert.ok(hasAction(settings, action), action);
     assert.equal(hasAction(settings, 'export'), role === 'owner');
     for (const action of ['widgets', 'feeds']) assert.equal(hasAction(settings, action), false);
@@ -40,17 +42,17 @@ test('free-plan household screens offer working settings, calendar export and of
     assert.equal(hasAction(modal(s, 'account'), 'leave-household'), role !== 'owner');
     assert.match(modal(s, 'account'), /Delete my account/);
   }
-  assert.ok(hasAction(modal(full, 'settings'), 'widgets'));
-  assert.ok(hasAction(modal(full, 'settings'), 'forwarding'));
-  assert.match(modal(full, 'settings'), />Email forwarding</);
+  assert.ok(hasAction(settingsPages(full), 'widgets'));
+  assert.ok(hasAction(settingsPages(full), 'forwarding'));
+  assert.match(settingsPages(full), />Email forwarding</);
   for (const local of [state, { ...state, spark: false, mode: 'demo' },
     { ...full, settings: { forwardingAvailable: false } }]) {
-    const settings = modal(local, 'settings');
+    const settings = settingsPages(local);
     assert.match(settings, />Add from email</);
     assert.match(settings, />Email forwarding</);
     assert.match(settings, /No receiving address/);
   }
-  assert.ok(hasAction(modal(full, 'settings'), 'feeds'));
+  assert.ok(hasAction(settingsPages(full), 'feeds'));
   assert.ok(hasAction(shell(full, ui), 'inbox'));
 });
 

@@ -11,6 +11,26 @@ const base = Object.fromEntries(
 const zone = 'Europe/Stockholm',
   date = '2026-10-17';
 const cupId = 'ev-20261017-northside-cup';
+test('a four-day camp has four daytime sessions, stable links and no overnight hours', () => {
+  const camp = {id:'camp', title:'Birch camp', start:'2027-02-22T09:00', end:'2027-02-25T15:00',
+    dailyHours:true,personIds:['jo'],attendBy:{jo:'going'}};
+  const days = ['2027-02-22','2027-02-23','2027-02-24','2027-02-25'];
+  const schedule = {events:[camp]};
+  const rows = agenda(schedule,'2027-02-21','2027-02-26','jo');
+  assert.deepEqual(rows.map(row => [row.start,row.end]),days.map(day => [day+'T09:00',day+'T15:00']));
+  assert.deepEqual(rows.map(row => row.occurrenceId),['camp',...days.slice(1).map(day => 'd:camp:'+day)]);
+  assert.ok(rows.every(row => row.attendBy.jo === 'going'));
+  assert.equal(agenda(schedule,days[3],days[3],'jo')[0].occurrenceId,rows[3].occurrenceId);
+  const feed = calendarFeed(rows,{timezone:zone,origin:'https://example.test',householdId:'fixture'});
+  assert.equal(new Set(feed.match(/^UID:.+/gm)).size,4);
+  assert.match(feed,/DTSTART:20270225T080000Z/);
+  assert.match(feed,/DTEND:20270225T140000Z/);
+  assert.match(feed,/event=d%3Acamp%3A2027-02-25/);
+  const stay = agenda({events:[{...camp,dailyHours:false}]},days[1],days[1]);
+  assert.deepEqual(stay.map(r=>[r.start,r.end]),[[camp.start,camp.end]]);
+  const allDay = agenda({events:[{...camp,dailyHours:false,start:days[0],end:days[3]}]},days[1],days[1]);
+  assert.ok(allDay[0].allDay);
+});
 test('a bounded weekly activity keeps the same local time, occurrence links and last Monday across winter', () => {
   const routine = [{ id: 'winter-training', label: 'Handball training', kind: 'training', personIds: ['alva'],
     club: 'Fjord HC', start: '16:00', end: '18:30', day: 1, from: '2026-10-19', to: '2027-02-28' }];

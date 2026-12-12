@@ -1,5 +1,5 @@
 import { isClubImage } from './club-symbols.js';
-import { firstWeeklyDate } from './schedule.js';
+import { firstWeeklyDate, hasDailyTimeRange } from './schedule.js';
 
 export class Problem extends Error {
   constructor(status, message) {
@@ -44,7 +44,7 @@ export const collections = ['people', 'events', 'routine', 'todos', 'timetable',
 const fieldLists = {
   people: 'name kind color colour initial useProfileColor',
   events:
-    'title short personIds kid club kind start end meet place notes optional status team series games rsvpBy rsvpUrl infoUrl infoLabel attend attendBy attendAt hidden hiddenAt cancelReason statusByHand cancelsRoutine overrideRoutine',
+    'title short personIds kid club kind start end dailyHours meet place notes optional status team series games rsvpBy registrationOpens rsvpUrl infoUrl infoLabel attend attendBy attendAt hidden hiddenAt mailDuplicateOf cancelReason statusByHand cancelsRoutine overrideRoutine',
   routine: 'kid personIds club kind label day start end place note yieldsTo from to',
   todos: 'title kid personIds club priority due dueLabel detail url linkLabel eventId done doneAt',
   timetable: 'person personId personIds club kind label day date start end place note from to',
@@ -59,11 +59,11 @@ export function scheduleFields(collection, row) {
     .map(key => [key, row[key]]));
 }
 const humanOnly = new Set(
-  'attend attendBy attendAt statusByHand hidden hiddenAt cancelReason yieldsTo done doneAt cancelsRoutine overrideRoutine useProfileColor'.split(
+  'attend attendBy attendAt statusByHand hidden hiddenAt mailDuplicateOf cancelReason yieldsTo done doneAt cancelsRoutine overrideRoutine useProfileColor'.split(
     ' ',
   ),
 );
-const dateFields = new Set(['from', 'to', 'date', 'due', 'rsvpBy']);
+const dateFields = new Set(['from', 'to', 'date', 'due', 'rsvpBy','registrationOpens']);
 const urlFields = new Set(['web', 'rsvpUrl', 'infoUrl', 'url']);
 export function cleanFields(collection, fields, imported = false) {
   requireThat(
@@ -107,7 +107,7 @@ export function cleanFields(collection, fields, imported = false) {
           400,
           'Invalid attendance.',
         );
-      else if (['done', 'optional', 'hidden', 'statusByHand', 'useProfileColor'].includes(k))
+      else if (['done', 'optional', 'dailyHours', 'hidden', 'statusByHand', 'useProfileColor'].includes(k))
         requireThat(typeof v === 'boolean', 400, 'Invalid choice.');
       else if (k === 'order') requireThat(Number.isFinite(v), 400, 'Invalid order.');
       else if (k === 'day') requireThat(Number.isInteger(v) && v >= 1 && v <= 7, 400, 'Choose a weekday.');
@@ -118,7 +118,7 @@ export function cleanFields(collection, fields, imported = false) {
           'Invalid ' + k + '.',
         );
         if (v && dateFields.has(k))
-          requireThat(validDate(v) || ((k === 'rsvpBy' || k === 'due') && wall(v)), 400, 'Invalid date.');
+          requireThat(validDate(v) || (['rsvpBy','due','registrationOpens'].includes(k) && wall(v)), 400, 'Invalid date.');
         if (v && ['start', 'end'].includes(k))
           requireThat(collection === 'events' ? wall(v) : time(v), 400, 'Invalid start or end.');
         if (v && k === 'meet') requireThat(time(v), 400, 'Invalid meeting time.');
@@ -135,6 +135,8 @@ export function cleanFields(collection, fields, imported = false) {
   return out;
 }
 export function complete(collection, value) {
+  if (collection === 'events' && value.dailyHours)
+    requireThat(hasDailyTimeRange(value.start,value.end),400,'Daily sessions need a first and last date and a finish time after the start time.');
   if (collection === 'teamSymbols') {
     label(value.name, 280);
     requireThat(typeof value.sport === 'string' && value.sport.length <= 100 && isClubImage(value.symbol),

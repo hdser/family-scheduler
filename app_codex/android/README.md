@@ -1,16 +1,20 @@
-# KinDay for Android
+# Samdag for Android
+
+On Android, open Samdag in Chrome and choose **Install app** or **Add to Home screen**. An existing Chrome installation receives updates at the same address. You can keep a household on your phone, enable family sharing, and choose a personal Claude key inside the app. [Open Samdag](https://phoneapp-bf45e.web.app/)
+
+## Native Android development
 
 The Play package opens the scheduler’s HTTPS site in a Trusted Web Activity, handles shared text and PNG, JPEG or WebP images, and provides a Jetpack Glance home-screen widget. The widget shows one household per device. Its compact size shows the next activity, person and practical time. Resizing adds the venue and later commitments.
 
-## Install a private calendar on one phone
+### Test the network-disabled package
 
-From `app_codex`, run `npm run android:local-only`. Copy `build/artifacts/family-team-sheet-local-only.apk` to an Android 8 or newer phone, open it in Downloads and tap **Install**. Open **KinDay** to create your household. Settings lists the edition. If updating from Family Team Sheet Local, tap **Update** and open your existing family. The guide is in **Settings → How KinDay works**. You can import an existing schedule or start with an empty calendar.
+From `app_codex`, run `npm run android:local-only`. Copy `build/artifacts/samdag-local-only.apk` to an Android 8 or newer phone, open it in Downloads and tap **Install**. Open **Samdag** to create your household. Settings lists the edition. If updating from Family Team Sheet Local, tap **Update** and open your existing family. The guide is in **Settings → How Samdag works**. You can import an existing schedule or start with an empty calendar.
 
-This internal debug package uses the application ID `app.family.teamsheet.localonly`. Its interface and calendar storage live on the device. Android reports connectivity changes to the header through the network-state permission. The APK requests no Internet permission and disables Android backup. Export your schedule before uninstalling or clearing app storage.
+This internal debug package uses the application ID `app.family.teamsheet.localonly`. Its interface and calendar storage live on the device. Android reports connectivity changes to the header through the network-state permission. The APK requests no Internet permission and disables Android backup. If you previously saved a family in a standalone test APK, export its schedule in Settings, then import the file into Samdag. Android isolates the data for each package. Keep the original until you have checked your calendar in Samdag.
 
-## Open the offline demo on your phone
+### Test the bundled demo
 
-On Android 8 or newer, open the APK from **Downloads**, tap **Install** or **Update**, then open **Family Team Sheet Demo**. Today opens to Alva’s Autumn Cup. Family profiles, club symbols and attendance edits stay on this phone. [Download family-team-sheet-demo.apk](https://github.com/hdser/family-scheduler/releases/download/app-codex-android-demo-v0.3.7/family-team-sheet-demo.apk)
+On Android 8 or newer, open the APK from **Downloads**, tap **Install** or **Update**, then open **Samdag Demo**. Today opens to Alva’s Autumn Cup. Family profiles, club symbols and attendance edits stay on this phone. Build the current demo with `npm run android:demo` and install `build/artifacts/samdag-demo.apk`.
 
 Tap **+** and choose **Describe an event**, **Enter details** or **Import an image**. For a description, tap **Fill in details**, review it, then tap **Add event** or **Save series**. In **Calendar settings** you can change the first weekday, timeline hours, categories and event visibility. Open **Calendar subscriptions → Export possible events** to pick dates for another calendar. To remove an event, open its details.
 
@@ -20,7 +24,7 @@ To exercise the Android Files picker, start a disposable Android emulator with t
 
 ## Try the connected APK over USB
 
-The debug APK at `../build/artifacts/family-team-sheet-local.apk` connects to the Firebase emulators on your computer. It installs alongside the Play package as **KinDay (local)**. Use an Android 8 or newer phone with Chrome, enable USB debugging, connect the USB cable, and accept the debugging prompt on the phone.
+The debug APK at `../build/artifacts/samdag-local.apk` connects to the Firebase emulators on your computer. It installs alongside the Play package as **Samdag (local)**. Use an Android 8 or newer phone with Chrome, enable USB debugging, connect the USB cable, and accept the debugging prompt on the phone.
 
 Start the emulators from the app_codex directory with `npm run emulators` and keep that process running. In another terminal, from this Android directory, run the following:
 
@@ -29,7 +33,7 @@ adb devices
 adb reverse tcp:15000 tcp:15000
 adb reverse tcp:19099 tcp:19099
 adb reverse tcp:18080 tcp:18080
-adb install -r ../build/artifacts/family-team-sheet-local.apk
+adb install -r ../build/artifacts/samdag-local.apk
 adb shell am start -n app.family.teamsheet.local/app.family.teamsheet.BoardActivity
 ```
 
