@@ -1,8 +1,0 @@
-{
-  "timeZone": "Etc/UTC",
-  "runtimeVersion": "V8",
-  "webapp": { "access": "ANYONE_ANONYMOUS", "executeAs": "USER_DEPLOYING" },
-  "oauthScopes": ["https://www.googleapis.com/auth/script.external_request"],
-  "urlFetchWhitelist": ["https://firestore.googleapis.com/v1/projects/", "https://api.anthropic.com/v1/messages"],
-  "exceptionLogging": "NONE"
-}
